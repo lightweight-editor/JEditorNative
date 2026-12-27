@@ -2,6 +2,8 @@
 
 #include "core/GitParse.h"
 #include "core/GitRepository.h"
+#include "core/LaunchRequest.h"
+#include "core/Settings.h"
 #include "core/WorktreeCleanup.h"
 #include "ui/GitWorktreeDialogs.h"
 #include "ui/WorktreeCleanupDialog.h"
@@ -376,7 +378,12 @@ private slots:
         QVERIFY(QFile::exists(work.folder("topic") + "/done.py"));
         QVERIFY(QFile::exists(work.folder("topic") + "/.git"));
         const auto* status = dialog.findChild<QLabel*>("cleanupStatus");
-        QVERIFY2(status->text().contains("In use here or by an agent"), qPrintable(status->text()));
+        QVERIFY2(status->text().contains("In use by an editor or agent"), qPrintable(status->text()));
+        auto* row = dialog.findChild<QTreeWidget*>("cleanupList")->topLevelItem(0);
+        QCOMPARE(row->text(2), QString("In use by an editor or agent"));
+        QVERIFY(!(row->flags() & Qt::ItemIsUserCheckable));
+        QVERIFY(!remove->isEnabled());
+        QVERIFY(!status->text().contains("Removed 0"));
     }
 
     void branchCheckedOutElsewhereSurvivesCleanup() {
@@ -406,6 +413,33 @@ private slots:
         work.repo.git({"branch", "-f", "main", start});
         QVERIFY(!je::removeWorktree(work.repo.context(), topic, false, &reviewed).isEmpty());
         QVERIFY(QFile::exists(topic.path + "/feature.py"));
+    }
+
+    void aNewEditorWindowKeepsTheWorktree() {
+        const WithWorktrees work;
+        work.init();
+        work.add("topic");
+        work.commit("topic", "pkg/done.py");
+        work.merge("topic");
+        const auto topic = work.worktree("topic");
+        const auto reviewed = work.judge("topic");
+        QCOMPARE(reviewed.state, State::Finished);
+        QFileSystemWatcher watcher;
+        je::ProjectInstance window(QDir(je::configDirectory()).filePath("instances"), &watcher);
+        window.claim(topic.path + "/pkg");
+        QVERIFY(window.isClaimed());
+        QSignalSpy requests(&window, &je::ProjectInstance::requested);
+        const auto git = work.repo.context();
+        const auto result = je::removeWorktree(git, topic, false, &reviewed);
+        QVERIFY(!result.isEmpty());
+        QVERIFY(!je::removeWorktree(git, topic, false).isEmpty());
+        QVERIFY(!je::removeWorktree(git, topic, true).isEmpty());
+        QVERIFY(QFile::exists(topic.path + "/pkg/done.py"));
+        QCOMPARE(work.judge("topic", {}, je::activeWorktreeFolders(git.root)).state, State::InUse);
+        QCOMPARE(requests.size(), 0);
+        window.claim({});
+        QCOMPARE(je::removeWorktree(git, topic, false, &reviewed), QString());
+        QVERIFY(!QDir(topic.path).exists());
     }
 
     void finishedWorktreesAreRemovedTogether() {

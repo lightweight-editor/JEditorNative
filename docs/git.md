@@ -215,13 +215,14 @@ comments in the text, mostly parts of a template, are left out, and so is what g
 **Clean Up…** in the worktree list finds the worktrees that are done, and removes the ticked ones at once. A worktree is done when
 
 - its pull request is merged, or its commits are in the main branch, and
-- it has no uncommitted changes, is not locked, and neither this window nor an agent uses it.
+- it has no uncommitted changes, is not locked and has no detected agent or editor window using it.
 
 The others are listed too, in grey, with the reason why they stay. Below a finished worktree you see the files that Git ignores and that
 exist nowhere else, such as a changed `.env` or a folder with notes. Such a worktree is not ticked, so look at the files first. Folders that
 are made again, such as `.venv`, `node_modules` and `build`, are not mentioned.
 
-**Refresh** checks the worktrees, merges, running agents and ignored files again. Select the worktrees you want to remove again.
+Choose **Refresh** to check the worktrees, merges, open windows, running agents and ignored files. The refreshed list starts with
+all boxes clear. If removal stopped, check the **State** column on that row. Point at the text for the full message.
 Batch cleanup leaves a worktree in place if it detects an agent using it, the local merge no longer holds or ignored files unique to
 it have changed. The list shows up to 200 entries. The check covers paths, sizes and modification times, plus the contents of files
 up to 4 MiB each within a 16 MiB total. Back up any files you need before removing the worktree.
@@ -231,7 +232,9 @@ at, so `git branch <name> <commit>` brings it back. A branch that has moved or i
 Nothing is ever removed on its own.
 
 **Remove…** deletes the folder and keeps the branch. It asks again when the folder has changes that are not committed.
-Both removal commands wait for the editor’s Git processes to leave that folder. Switching branches, making a new commit or locking
+Both removal commands wait for the editor's Git processes to leave that folder. Close any editor window using the worktree or one
+of its subfolders and stop agents working there. The check can see windows sharing this settings directory and agents whose folders
+the editor can identify. Switching branches, making a new commit or locking
 the worktree after it was listed prevents its removal. Review the updated list before trying again.
 
 ## Submodules

@@ -68,6 +68,10 @@ public:
     void claim(const QString& projectRoot);
     bool isClaimed() const { return lock_ != nullptr; }
 
+    /// 只看仍在執行的視窗登記，不傳要求，也不取得視窗的鎖。
+    /// Read live project registrations without sending requests or taking a window's lock.
+    static QStringList openProjects(const QString& parentFolder);
+
     /// 交給已經開著這個專案的視窗；它接手了才回傳 true / Give the request to the window that has the project open; true once it
     /// has taken it.
     static bool handOver(const QString& parentFolder, const LaunchRequest& request, int timeoutMs = kHandOverMs);

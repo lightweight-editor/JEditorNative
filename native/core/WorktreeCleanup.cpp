@@ -2,10 +2,12 @@
 
 #include "core/AgentUsage.h"
 #include "core/ClientProcess.h"
+#include "core/LaunchRequest.h"
 #include "core/LspTypes.h"
 #include "core/ProjectLayout.h"
 #include "core/RemoteJobs.h"
 #include "core/RunningAgents.h"
+#include "core/Settings.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -191,9 +193,6 @@ ClientReply ask(const RequestClient& client, const GitContext& git, const QStrin
 }
 
 QString verifyCleanup(const GitContext& git, const GitWorktree& worktree, const QString& mainPath, const WorktreeVerdict& reviewed) {
-    if (inUseBy(worktree.path, activeWorktreeFolders(git.root))) {
-        return QCoreApplication::translate("WorktreeCleanup", "In use here or by an agent");
-    }
     if (reviewed.state != WorktreeVerdict::State::Finished || (!reviewed.base.isEmpty() && !contains(git, reviewed.base, worktree.head))) {
         return QCoreApplication::translate("WorktreeCleanup", "it changed in the meantime");
     }
@@ -243,7 +242,8 @@ std::optional<BranchRequest> readBranchRequest(const RequestClient& client, cons
 }
 
 QStringList activeWorktreeFolders(const QString& open) {
-    QStringList inUse{open};
+    auto inUse = ProjectInstance::openProjects(QDir(configDirectory()).filePath(QStringLiteral("instances")));
+    inUse.append(open);
     for (const auto& agent : AgentScanner(UsageFolders::ofThisComputer()).scan().agents) {
         if (!agent.folder.isEmpty()) {
             inUse.append(agent.folder);
@@ -294,6 +294,9 @@ QString removeWorktree(const GitContext& git, const GitWorktree& worktree, bool 
     const auto access = gitFolderAccess(worktree.path);
     const QWriteLocker lock(access.get());
     if (!worktree.missing) {
+        if (inUseBy(worktree.path, activeWorktreeFolders(git.root))) {
+            return QCoreApplication::translate("WorktreeCleanup", "In use by an editor or agent");
+        }
         // 等待期間可能換到另一個指向同一提交的分支。拆連結以前，連工作樹的身分一起比對。
         // A branch switch can leave HEAD unchanged while we wait. Check the whole worktree before detaching any link.
         const auto listed = runGitWorker(git, worktreeListArguments());

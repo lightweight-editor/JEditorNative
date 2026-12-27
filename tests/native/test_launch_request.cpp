@@ -122,6 +122,43 @@ private slots:
         QVERIFY(!window.isClaimed());
     }
 
+    void onlyLiveWindowRegistrationsAreListed() {
+        const QString store = path("readers");
+        const QString root = path("project");
+        QFileSystemWatcher watcher;
+        je::ProjectInstance window(store, &watcher);
+        window.claim(root);
+        QVERIFY(window.isClaimed());
+        QSignalSpy requests(&window, &je::ProjectInstance::requested);
+        QCOMPARE(je::ProjectInstance::openProjects(store), QStringList{root});
+        QCOMPARE(requests.size(), 0);
+        const auto folders = QDir(store).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+        QCOMPARE(folders.size(), 1);
+        const auto record = QDir(store).filePath(folders.first());
+        QFile lock(record + "/window.lock");
+        QVERIFY(lock.open(QIODevice::ReadOnly));
+        const auto contents = lock.readAll();
+        lock.close();
+        window.claim({});
+        QVERIFY(je::ProjectInstance::openProjects(store).isEmpty());
+
+        // 模擬上一次非正常關閉留下的紀錄，編號已重用。
+        // An old registration left by a crashed process whose PID was reused.
+        QVERIFY(QDir().mkpath(record));
+        QFile project(record + "/project");
+        QVERIFY(project.open(QIODevice::WriteOnly));
+        QCOMPARE(project.write(root.toUtf8()), root.toUtf8().size());
+        project.close();
+        QVERIFY(lock.open(QIODevice::WriteOnly));
+        QCOMPARE(lock.write(contents), contents.size());
+        QVERIFY(lock.flush());
+        QVERIFY(lock.setFileTime(QDateTime::currentDateTimeUtc().addDays(-1), QFile::FileModificationTime));
+        lock.close();
+        QVERIFY(je::ProjectInstance::openProjects(store).isEmpty());
+        QVERIFY(lock.exists() && project.exists());
+        QCOMPARE(requests.size(), 0);
+    }
+
     void aWindowThatDoesNotAnswerIsNotWaitedForForever() {
         const QString store = path("stuck");
         QFileSystemWatcher watcher;

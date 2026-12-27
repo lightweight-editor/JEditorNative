@@ -1,6 +1,7 @@
 #include "core/LaunchRequest.h"
 
 #include "core/LspTypes.h"
+#include "core/ProcessList.h"
 #include "core/ProjectRoot.h"
 
 #include <QCryptographicHash>
@@ -29,6 +30,8 @@ namespace {
 
 constexpr int kHashLength = 16;
 constexpr int kPollMs = 5;
+// 某些檔案系統的修改時間只精確到兩秒 / Some file systems record modification times in two-second steps.
+constexpr int kFileTimeSlackSeconds = 2;
 constexpr qint64 kMaxFileBytes = 64 * 1024;
 constexpr char kLockName[] = "/window.lock";
 constexpr char kProjectName[] = "/project";
@@ -231,6 +234,32 @@ void ProjectInstance::readRequests() {
             emit requested(*request);
         }
     }
+}
+
+QStringList ProjectInstance::openProjects(const QString& parentFolder) {
+    QStringList roots;
+    for (const QFileInfo& entry : QDir(parentFolder).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks)) {
+        const QString folder = entry.absoluteFilePath();
+        const QString root = QString::fromUtf8(readSmallFile(folder + QLatin1StringView(kProjectName)));
+        if (root.isEmpty() || pathKey(folder) != pathKey(folderFor(parentFolder, root))) {
+            continue;
+        }
+        const QString path = folder + QLatin1StringView(kLockName);
+        QLockFile lock(path);
+        qint64 pid = 0;
+        QString host;
+        QString app;
+        if (!lock.getLockInfo(&pid, &host, &app) || pid <= 0) {
+            continue;
+        }
+        // 異常結束後可能留下舊鎖，程序編號也可能已被別人使用。
+        // A crash can leave a lock behind and the process number may have been reused.
+        const auto started = processUse(pid).started;
+        if (started.isValid() && started <= QFileInfo(path).lastModified().addSecs(kFileTimeSlackSeconds)) {
+            roots.append(root);
+        }
+    }
+    return roots;
 }
 
 bool ProjectInstance::handOver(const QString& parentFolder, const LaunchRequest& request, int timeoutMs) {

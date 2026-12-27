@@ -33,6 +33,9 @@ constexpr int kWidth = 860;
 constexpr int kHeight = 420;
 constexpr int kRowRole = Qt::UserRole;
 constexpr int kShortCommit = 8;
+constexpr int kBranchWidth = 132;
+constexpr int kReasonWidth = 224;
+constexpr qsizetype kMaxReason = 160;
 enum Column { FolderColumn, BranchColumn, ReasonColumn, SizeColumn };
 
 QThreadPool* cleanupPool() {
@@ -81,6 +84,10 @@ WorktreeCleanupDialog::WorktreeCleanupDialog(GitRepository* repository, Options 
     list_->header()->setStretchLastSection(false);
     list_->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
     list_->header()->setSectionResizeMode(FolderColumn, QHeaderView::Stretch);
+    list_->header()->setSectionResizeMode(BranchColumn, QHeaderView::Interactive);
+    list_->header()->setSectionResizeMode(ReasonColumn, QHeaderView::Interactive);
+    list_->setColumnWidth(BranchColumn, scaled(kBranchWidth));
+    list_->setColumnWidth(ReasonColumn, scaled(kReasonWidth));
     branches_->setObjectName(QStringLiteral("cleanupBranches"));
     branches_->setChecked(true);
     refresh_->setObjectName(QStringLiteral("cleanupRefresh"));
@@ -172,7 +179,7 @@ QString WorktreeCleanupDialog::reason(const Row& row) const {
     using State = WorktreeVerdict::State;
     switch (row.verdict.state) {
     case State::Finished: return row.verdict.base.isEmpty() ? requestText(*row.request, row.forge) : tr("In %1 already").arg(row.verdict.base);
-    case State::InUse: return tr("In use here or by an agent");
+    case State::InUse: return tr("In use by an editor or agent");
     case State::Locked: return tr("Locked");
     case State::Detached: return tr("On no branch");
     case State::Changed: return tr("Has changes that are not committed");
@@ -189,7 +196,8 @@ void WorktreeCleanupDialog::addRow(const Row& row) {
     auto* item = new QTreeWidgetItem({QDir::toNativeSeparators(row.worktree.path), row.worktree.branch, reason(row), finished ? QLocale().formattedDataSize(row.verdict.bytes) : QString()});
     item->setData(FolderColumn, kRowRole, rows_.size());
     item->setToolTip(FolderColumn, Qt::convertFromPlainText(item->text(FolderColumn)));
-    item->setToolTip(ReasonColumn, Qt::convertFromPlainText(row.verdict.error));
+    item->setToolTip(BranchColumn, Qt::convertFromPlainText(row.worktree.branch));
+    item->setToolTip(ReasonColumn, Qt::convertFromPlainText(row.verdict.error.isEmpty() ? item->text(ReasonColumn) : row.verdict.error));
     item->setTextAlignment(SizeColumn, Qt::AlignRight | Qt::AlignVCenter);
     rows_.append(row);
     if (!finished) {
@@ -221,7 +229,7 @@ QList<WorktreeCleanupDialog::Row> WorktreeCleanupDialog::checked() const {
     for (int at = 0; at < list_->topLevelItemCount(); ++at) {
         const QTreeWidgetItem* item = list_->topLevelItem(at);
         const Row& row = rows_.at(item->data(FolderColumn, kRowRole).toInt());
-        if (isFinished(row.verdict) && item->checkState(FolderColumn) == Qt::Checked) {
+        if ((item->flags() & Qt::ItemIsUserCheckable) && isFinished(row.verdict) && item->checkState(FolderColumn) == Qt::Checked) {
             rows.append(row);
         }
     }
@@ -256,6 +264,12 @@ void WorktreeCleanupDialog::removeRows(const GitContext& git, const QList<Row>& 
             }
         }
         if (!error.isEmpty()) {
+            const auto key = pathKey(row.worktree.path);
+            if (result.gone.contains(key)) {
+                result.keptBranches.append(row.worktree.branch);
+            } else {
+                result.kept.insert(key, error);
+            }
             result.failed.append(tr("%1: %2").arg(folder, error));
         }
     }
@@ -286,18 +300,45 @@ void WorktreeCleanupDialog::removeChecked() {
     });
 }
 
-void WorktreeCleanupDialog::showResult(const Result& result) {
-    removing_ = false;
+void WorktreeCleanupDialog::updateRows(const Result& result) {
     const QSignalBlocker quiet(list_);
     for (int at = list_->topLevelItemCount() - 1; at >= 0; --at) {
-        if (result.gone.contains(pathKey(rows_.at(list_->topLevelItem(at)->data(FolderColumn, kRowRole).toInt()).worktree.path))) {
+        auto* item = list_->topLevelItem(at);
+        const auto& row = rows_.at(item->data(FolderColumn, kRowRole).toInt());
+        const auto key = pathKey(row.worktree.path);
+        if (result.gone.contains(key)) {
             delete list_->takeTopLevelItem(at);
-        } else if (list_->topLevelItem(at)->checkState(FolderColumn) == Qt::Checked) {
-            list_->topLevelItem(at)->setCheckState(FolderColumn, Qt::Unchecked);
+        } else if (result.kept.contains(key)) {
+            // 舊清單的勾選不再代表現在的內容。重查後才能重新選擇。
+            // An old tick no longer covers what is here. Let the user select again after a fresh check.
+            const auto error = result.kept.value(key);
+            item->setFlags(item->flags() & ~Qt::ItemIsUserCheckable);
+            item->setData(FolderColumn, Qt::CheckStateRole, QVariant());
+            item->setText(ReasonColumn, error.simplified());
+            item->setToolTip(ReasonColumn, Qt::convertFromPlainText(error));
+            item->setText(SizeColumn, {});
+            qDeleteAll(item->takeChildren());
         }
     }
-    const QString done = tr("Removed %n worktree(s), which freed %1.", nullptr, static_cast<int>(result.gone.size())).arg(QLocale().formattedDataSize(result.bytes));
-    status_->setText(result.failed.isEmpty() ? done : done + u'\n' + tr("Not removed:") + u'\n' + result.failed.join(u'\n'));
+}
+
+void WorktreeCleanupDialog::showResult(const Result& result) {
+    removing_ = false;
+    updateRows(result);
+    QStringList lines;
+    if (!result.gone.isEmpty()) {
+        lines.append(tr("Removed %n worktree(s), which freed %1.", nullptr, static_cast<int>(result.gone.size())).arg(QLocale().formattedDataSize(result.bytes)));
+    }
+    if (!result.kept.isEmpty()) {
+        const QString reason = result.kept.size() == 1 ? result.kept.constBegin().value().simplified() : QString();
+        lines.append(!reason.isEmpty() && reason.size() <= kMaxReason
+                         ? tr("Not removed:") + u' ' + reason
+                         : tr("Some worktrees were kept. Check the State column and refresh the list."));
+    }
+    if (!result.keptBranches.isEmpty()) {
+        lines.append(tr("Branches kept: %1").arg(result.keptBranches.join(QStringLiteral(", "))));
+    }
+    status_->setText(lines.join(u'\n'));
     updateButton();
     emit removed();
 }

@@ -613,6 +613,8 @@ minutes, and judges whether a worktree is finished. Git workers share access to 
 `removeWorktree` waits on the worker thread for that folder's subprocesses to exit. New workers cannot enter the folder until removal
 finishes. This prevents Windows from keeping the directory open during deletion. Both single and batch removal check the current worktree
 record, including its branch and commit, before detaching junctions. Git on Windows could otherwise follow a junction outside the worktree.
+`ProjectInstance::openProjects` reads project registrations in this settings directory, checking lock owners against their start times.
+When the worktree or a project beneath it has an editor window or a recognized agent, both removal commands leave the folder alone.
 For batch cleanup, `WorktreeCleanupDialog` offers a fresh listing without carrying over ticks. A worker checks again for active agents,
 verified local merges and ignored files. The dialog keeps a digest of unique ignored entries. It covers names, sizes, modification times
 and the contents of files up to 4 MiB within a 16 MiB total. It includes nested files beyond the 200 paths displayed.
