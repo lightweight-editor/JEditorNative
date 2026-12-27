@@ -150,6 +150,9 @@ void MainWindow::answerReviewComments(std::function<void(const QJsonObject&)> re
                     entry.insert(QStringLiteral("end_line"), qint64(line) + comment.lines - 1);
                 }
                 entry.insert(comment.deletedLine ? QStringLiteral("deleted_code") : QStringLiteral("code"), comment.code);
+                if (!comment.replyRevision.isEmpty()) {
+                    entry.insert(QStringLiteral("reply_revision"), comment.replyRevision);
+                }
                 if (!locations.contains(comment.id)) {
                     entry.insert(QStringLiteral("changed_since"), true);
                 }
@@ -172,7 +175,9 @@ void MainWindow::answerReviewComments(std::function<void(const QJsonObject&)> re
 }
 
 void MainWindow::resolveReviewComment(const QJsonObject& arguments, std::function<void(const QJsonObject&)> reply) {
-    comments_->whenLoaded(this, [this, id = arguments.value("id").toInt(), note = arguments.value("note").toString().trimmed().left(kMaxNoteChars), reply = std::move(reply)] {
+    const auto note = arguments.value("note").toString().trimmed().left(kMaxNoteChars);
+    const auto revision = arguments.value("reply_revision");
+    comments_->whenLoaded(this, [this, id = arguments.value("id").toInt(), note, revision, reply = std::move(reply)] {
         if (!comments_->storageError().isEmpty()) {
             reply(commentStorageError());
             return;
@@ -180,6 +185,14 @@ void MainWindow::resolveReviewComment(const QJsonObject& arguments, std::functio
         const ReviewComment* comment = comments_->find(id);
         if (comment == nullptr || note.isEmpty()) {
             reply(mcpTextResult(comment == nullptr ? QStringLiteral("There is no review comment with this id.") : QStringLiteral("The note is empty."), true));
+            return;
+        }
+        if (comment->replyRevision.isEmpty() ? !revision.isUndefined() : revision != QJsonValue(comment->replyRevision)) {
+            reply(mcpTextResult(QStringLiteral("Review round changed. Call get_review_comments and pass the current reply_revision before replying."), true));
+            return;
+        }
+        if (comment->handled && comment->note != note) {
+            reply(mcpTextResult(QStringLiteral("This comment already has a different reply. Ask the reviewer to reopen it if more work is needed."), true));
             return;
         }
         comments_->setHandled(id, true, note, [this, reply](bool saved) {

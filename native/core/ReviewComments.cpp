@@ -5,6 +5,7 @@
 #include <QCoreApplication>
 #include <QHash>
 #include <QPointer>
+#include <QUuid>
 
 #include <algorithm>
 #include <cstdlib>
@@ -276,6 +277,16 @@ void ReviewCommentStore::remove(int id) {
 void ReviewCommentStore::setHandled(int id, bool isHandled, const QString& note, std::function<void(bool)> saved) {
     for (ReviewComment& comment : comments_) {
         if (comment.id == id) {
+            if (comment.handled == isHandled && comment.note == note) {
+                // 重送時仍核對儲存結果，只通知一次 / Verify the write on retry without another notification.
+                if (saved) {
+                    persist(std::move(saved));
+                }
+                return;
+            }
+            if (comment.handled && !isHandled) {
+                comment.replyRevision = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            }
             comment.handled = isHandled;
             comment.note = note;
             const ReviewComment copy = comment;

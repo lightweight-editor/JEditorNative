@@ -356,6 +356,12 @@ It applies the handoff path rules and review limits (2,000 paths in first occurr
 64 MiB total). Only one file is held at a time. MCP reconstructs the original order, marking unverifiable
 locations with `changed_since` and preserving their original line numbers.
 
+The first MCP reply closes the current round of a comment. Retrying identical text verifies the file without
+sending a second notification. A different reply cannot overwrite the first one through MCP. Reopening from
+Review keeps the item id and assigns a fresh UUID in `replyRevision`. The file stores this value across restarts.
+`get_review_comments` includes it as `reply_revision` only for reopened comments. A stale or missing revision
+leaves those comments open. The revision identifies a round and does not grant permissions.
+
 `HandoffHistory` keeps a per-receipt confirmation from the loaded `Review::to`. Incremental review uses that tree
 as the comparison base. Only the full review supplies the unseen count for acceptance. `AgentHandoffTerms` records
 relative scope paths and links criteria to comment IDs or test nodes. `AgentHandoffAcceptance` samples the saved

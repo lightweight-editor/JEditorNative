@@ -9,6 +9,7 @@
 #include <QLockFile>
 #include <QSaveFile>
 #include <QSet>
+#include <QUuid>
 
 #include <algorithm>
 #include <limits>
@@ -22,18 +23,22 @@ constexpr char kFileName[] = "/comments.json";
 constexpr qint64 kMaxFileBytes = 8LL * 1024 * 1024;
 
 QJsonObject toJson(const ReviewComment& comment) {
-    return {{"id", comment.id},
-            {"path", comment.path},
-            {"line", comment.line},
-            {"lines", comment.lines},
-            {"code", comment.code},
-            {"deletedLine", comment.deletedLine},
-            {"text", comment.text},
-            {"tree", comment.tree},
-            {"written", comment.written.toString(Qt::ISODate)},
-            {"handled", comment.handled},
-            {"note", comment.note},
-            {"source", comment.source}};
+    QJsonObject row{{"id", comment.id},
+                    {"path", comment.path},
+                    {"line", comment.line},
+                    {"lines", comment.lines},
+                    {"code", comment.code},
+                    {"deletedLine", comment.deletedLine},
+                    {"text", comment.text},
+                    {"tree", comment.tree},
+                    {"written", comment.written.toString(Qt::ISODate)},
+                    {"handled", comment.handled},
+                    {"note", comment.note},
+                    {"source", comment.source}};
+    if (!comment.replyRevision.isEmpty()) {
+        row.insert(QStringLiteral("replyRevision"), comment.replyRevision);
+    }
+    return row;
 }
 
 bool validFields(const QJsonObject& object) {
@@ -46,6 +51,9 @@ bool validFields(const QJsonObject& object) {
         if (object.contains(key) && !object.value(key).isBool()) {
             return false;
         }
+    }
+    if (object.contains("replyRevision") && QUuid::fromString(object.value("replyRevision").toString()).isNull()) {
+        return false;
     }
     const int line = object.contains("line") ? object.value("line").toInt(-1) : 1;
     const int lines = object.contains("lines") ? object.value("lines").toInt(-1) : 1;
@@ -66,6 +74,7 @@ ReviewComment fromJson(const QJsonObject& object) {
     comment.handled = object.value("handled").toBool();
     comment.note = object.value("note").toString();
     comment.source = object.value("source").toString();
+    comment.replyRevision = object.value("replyRevision").toString();
     return comment;
 }
 

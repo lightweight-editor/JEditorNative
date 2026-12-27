@@ -127,6 +127,12 @@ Comments from a pull request can be shown here too: see [Git](git.md#github-pull
 
 When an agent calls `get_review_comments`, the editor checks the saved files for the quoted code. If the code cannot be located, the reply keeps the original line and sets `changed_since`. This also applies to missing files, paths outside the project and files beyond the review limits of 1 MiB per file, 64 MiB or 2,000 paths per request. Check the location before editing.
 
+### When two agents answer the same comment
+
+The first reply stays on the comment. Sending it again checks that it was saved without notifying you twice. A different reply gets a conflict notice. If more work is needed, choose **Not Done** in Review to reopen the comment.
+
+For MCP clients, call `get_review_comments` again after reopening. Pass the item's `reply_revision` to `resolve_review_comment` alongside its `id` and `note` whenever the field is present. The number stays the same, but each new round gets a fresh value. A reply from the previous round cannot close it.
+
 ### Recover comments after a save error
 
 Use **Copy Path** to find this project's `comments.json`. Keep a backup before making changes. If the file cannot be read, repair it or restore a valid backup, then choose **Retry**. Your unfinished comment stays in the editor.

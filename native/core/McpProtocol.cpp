@@ -46,15 +46,67 @@ QJsonObject initializeResult(const QJsonObject& params, bool notifies) {
                              "chooses which tools are available. When you finish a piece of work, say so with report_progress."}};
 }
 
+QList<Tool> debugTools(const QJsonObject& path, const QJsonObject& line, const QJsonObject& text) {
+    const QJsonObject frame{{"type", "integer"}, {"minimum", 0}, {"description", "A frame's number in the call stack."}};
+    const QJsonObject wait{{"type", "integer"}, {"minimum", 0}, {"maximum", kMaxMcpWaitSeconds}, {"description", "Wait this long for the program to stop."}};
+    return {
+        {McpAccess::Run, "start_debugging",
+         "Start the debugger on a Python file or a test and wait until it stops, on a breakpoint or an exception that leaves the project's code. The user sees "
+         "the same session and can take over at any time.",
+         schema({{"target", QJsonObject{{"type", "string"}, {"description", "A Python file, run as a script, or a pytest node id such as tests/test_a.py::test_b."}}},
+                 {"configuration", QJsonObject{{"type", "string"}, {"description", "The name of one of the user's saved run configurations, instead of a target."}}},
+                 {"parameters", QJsonObject{{"type", "string"}, {"description", "Command line parameters for the target."}}},
+                 {"stop_on", QJsonObject{{"type", "string"}, {"enum", QJsonArray{"unhandled", "raised"}}, {"description", "Which exceptions stop the program. Default: unhandled."}}},
+                 {"wait_seconds", wait}}),
+         false},
+        {McpAccess::Run, "get_debug_state",
+         "Return whether the program is running or stopped and why, who controls the session, the call stack, one frame's variables and new output.",
+         schema({{"wait_seconds", wait}, {"frame", frame}})},
+        {McpAccess::Run, "debug_control", "Continue, step, pause or stop the debugged program, and return where it stops next.",
+         schema({{"action", QJsonObject{{"type", "string"}, {"enum", QJsonArray{"continue", "step_over", "step_into", "step_out", "pause", "stop"}}}}, {"wait_seconds", wait}},
+                {"action"}),
+         false},
+        {McpAccess::Run, "evaluate", "Evaluate a Python expression in the stopped program. This runs code.",
+         schema({{"expression", text}, {"frame", frame}}, {"expression"}), false},
+        {McpAccess::Run, "list_breakpoints", "List the breakpoints, the user's included.", schema({})},
+        {McpAccess::Run, "set_breakpoint", "Set a breakpoint, or change its condition. The user sees it in the editor, so remove yours when you are done.",
+         schema({{"path", path}, {"line", line}, {"condition", QJsonObject{{"type", "string"}, {"description", "Stop only when this expression is true."}}},
+                 {"log_message", QJsonObject{{"type", "string"}, {"description", "Print this instead of stopping. {expressions} are filled in."}}}},
+                {"path", "line"}),
+         false},
+        {McpAccess::Run, "remove_breakpoint", "Remove a breakpoint.", schema({{"path", path}, {"line", line}}, {"path", "line"}), false},
+    };
+}
+
+QList<Tool> reviewTools() {
+    return {
+        {McpAccess::Read, "get_review_comments",
+         "Return the comments the user wrote while reviewing changes, with their current path and 1-based line. Handle each one, then report it with "
+         "resolve_review_comment. Include reply_revision when present.",
+         schema({})},
+        {McpAccess::Read, "resolve_review_comment",
+         "Report how you handled an open review comment. Repeating the same note is safe. A different reply cannot replace it.",
+         schema({{"id", QJsonObject{{"type", "integer"}}},
+                 {"note", QJsonObject{{"type", "string"}, {"description", "One or two sentences on what was done."}}},
+                 {"reply_revision", QJsonObject{{"type", "string"}, {"description", "For reopened comments, copy reply_revision from get_review_comments."}}}},
+                {"id", "note"}),
+         false},
+        {McpAccess::Read, "report_progress",
+         "Tell the user in one short line what you are doing or have finished. Set ready_for_review when your changes are complete. The user sees it in "
+         "the list of worktrees. Nothing is written to the repository.",
+         schema({{"note", QJsonObject{{"type", "string"}, {"description", "One line, at most 200 characters."}}}, {"ready_for_review", QJsonObject{{"type", "boolean"}}}},
+                {"note"}),
+         false},
+    };
+}
+
 const QList<Tool>& tools() {
     static const QJsonObject path{{"type", "string"}, {"description", "A path relative to the project root, or absolute inside it."}};
     static const QJsonObject limit{{"type", "integer"}, {"minimum", 1}, {"maximum", kMaxListLimit}};
     static const QJsonObject text{{"type", "string"}};
     static const QJsonObject line{{"type", "integer"}, {"minimum", 1}};
     static const QJsonObject id{{"type", "integer"}, {"minimum", 1}};
-    static const QJsonObject frame{{"type", "integer"}, {"minimum", 0}, {"description", "A frame's number in the call stack."}};
-    static const QJsonObject wait{{"type", "integer"}, {"minimum", 0}, {"maximum", kMaxMcpWaitSeconds}, {"description", "Wait this long for the program to stop."}};
-    static const QList<Tool> all{
+    static const QList<Tool> all = QList<Tool>{
         {McpAccess::Read, "get_open_files", "List the files open in the editor, marking the current one.", schema({})},
         {McpAccess::Read, "get_current_editor", "Return the current file, caret line and column (1-based) and the selected text.", schema({})},
         {McpAccess::Read, "read_file", "Read a project file, including unsaved editor changes. At most 1 MiB.", schema({{"path", path}}, {"path"})},
@@ -87,46 +139,7 @@ const QList<Tool>& tools() {
                  {"wait_seconds", QJsonObject{{"type", "integer"}, {"minimum", 0}, {"maximum", kMaxMcpWaitSeconds}, {"description", "Wait this long for the run to end."}}},
                  {"limit", limit}})},
         {McpAccess::Run, "stop_tests", "Stop a test run.", schema({{"run_id", id}}, {"run_id"}), false},
-        {McpAccess::Run, "start_debugging",
-         "Start the debugger on a Python file or a test and wait until it stops, on a breakpoint or an exception that leaves the project's code. The user sees "
-         "the same session and can take over at any time.",
-         schema({{"target", QJsonObject{{"type", "string"}, {"description", "A Python file, run as a script, or a pytest node id such as tests/test_a.py::test_b."}}},
-                 {"configuration", QJsonObject{{"type", "string"}, {"description", "The name of one of the user's saved run configurations, instead of a target."}}},
-                 {"parameters", QJsonObject{{"type", "string"}, {"description", "Command line parameters for the target."}}},
-                 {"stop_on", QJsonObject{{"type", "string"}, {"enum", QJsonArray{"unhandled", "raised"}}, {"description", "Which exceptions stop the program. Default: unhandled."}}},
-                 {"wait_seconds", wait}}),
-         false},
-        {McpAccess::Run, "get_debug_state",
-         "Return whether the program is running or stopped and why, who controls the session, the call stack, one frame's variables and new output.",
-         schema({{"wait_seconds", wait}, {"frame", frame}})},
-        {McpAccess::Run, "debug_control", "Continue, step, pause or stop the debugged program, and return where it stops next.",
-         schema({{"action", QJsonObject{{"type", "string"}, {"enum", QJsonArray{"continue", "step_over", "step_into", "step_out", "pause", "stop"}}}}, {"wait_seconds", wait}},
-                {"action"}),
-         false},
-        {McpAccess::Run, "evaluate", "Evaluate a Python expression in the stopped program. This runs code.",
-         schema({{"expression", text}, {"frame", frame}}, {"expression"}), false},
-        {McpAccess::Run, "list_breakpoints", "List the breakpoints, the user's included.", schema({})},
-        {McpAccess::Run, "set_breakpoint", "Set a breakpoint, or change its condition. The user sees it in the editor, so remove yours when you are done.",
-         schema({{"path", path}, {"line", line}, {"condition", QJsonObject{{"type", "string"}, {"description", "Stop only when this expression is true."}}},
-                 {"log_message", QJsonObject{{"type", "string"}, {"description", "Print this instead of stopping. {expressions} are filled in."}}}},
-                {"path", "line"}),
-         false},
-        {McpAccess::Run, "remove_breakpoint", "Remove a breakpoint.", schema({{"path", path}, {"line", line}}, {"path", "line"}), false},
-        {McpAccess::Read, "get_review_comments",
-         "Return the comments the user wrote while reviewing changes, with their current path and 1-based line. Handle each one, then report it with "
-         "resolve_review_comment.",
-         schema({})},
-        {McpAccess::Read, "resolve_review_comment", "Tell the user that a review comment has been dealt with, and how.",
-         schema({{"id", QJsonObject{{"type", "integer"}}}, {"note", QJsonObject{{"type", "string"}, {"description", "One or two sentences on what was done."}}}},
-                {"id", "note"}),
-         false},
-        {McpAccess::Read, "report_progress",
-         "Tell the user in one short line what you are doing or have finished. Set ready_for_review when your changes are complete. The user sees it in "
-         "the list of worktrees. Nothing is written to the repository.",
-         schema({{"note", QJsonObject{{"type", "string"}, {"description", "One line, at most 200 characters."}}}, {"ready_for_review", QJsonObject{{"type", "boolean"}}}},
-                {"note"}),
-         false},
-    };
+    } + debugTools(path, line, text) + reviewTools();
     return all;
 }
 

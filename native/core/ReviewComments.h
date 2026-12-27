@@ -37,6 +37,8 @@ struct ReviewComment {
     QString note;  ///< 處理的說明 / How it was dealt with.
     /// Pull Request 上那串意見的網址；自己寫的是空的 / The link of the conversation on the pull request; empty for the user's own.
     QString source;
+    /// 退回後才需要，舊回覆不能再結案 / Required only after reopening so a late reply cannot close a new round.
+    QString replyRevision;
 
     bool operator==(const ReviewComment&) const = default;
 };

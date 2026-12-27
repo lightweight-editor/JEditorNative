@@ -463,6 +463,92 @@ private slots:
         QVERIFY(store->comments().last().note.isEmpty());
     }
 
+    void twoAgentsKeepTheFirstReply_data() {
+        QTest::addColumn<bool>("replay");
+        QTest::newRow("same note resent") << true;
+        QTest::newRow("different note") << false;
+    }
+
+    void twoAgentsKeepTheFirstReply() {
+        QFETCH(bool, replay);
+        QTemporaryDir dir;
+        const RestoreWorkingDirectory restore;
+        je::MainWindow window;
+        window.startWith(dir.path());
+        Client first(dir.path());
+        Client second(dir.path());
+        QVERIFY(first.call("get_review_comments").contains("no open review comments"));
+        auto* store = window.findChild<je::ReviewCommentStore*>();
+        QVERIFY(store);
+        const auto id = store->add({.path = "main.py", .line = 1, .text = "Check the fix"});
+        QVERIFY(id > 0);
+        const auto pending = first.call("get_review_comments");
+        QCOMPARE(second.call("get_review_comments"), pending);
+        QSignalSpy handled(store, &je::ReviewCommentStore::handled);
+        const QJsonObject sent{{"id", id}, {"note", "Added a regression test"}};
+        QVERIFY(first.call("resolve_review_comment", sent).contains("left: 0"));
+        const auto other = second.call("resolve_review_comment", replay ? sent : QJsonObject{{"id", id}, {"note", "A different result"}});
+        QCOMPARE(second.failed, !replay);
+        if (!replay) {
+            QVERIFY(other.contains("different reply"));
+            QVERIFY(!other.contains(sent.value("note").toString()));
+        }
+        QCOMPARE(handled.size(), 1);
+        QCOMPARE(store->find(id)->note, sent.value("note").toString());
+        QFile disk(store->storagePath());
+        QVERIFY(disk.open(QIODevice::ReadOnly));
+        QCOMPARE(je::readReviewComments(disk.readAll()).value(0).note, store->find(id)->note);
+    }
+
+    void staleReplyCannotCloseTheNextReviewRound() {
+        QTemporaryDir dir;
+        const RestoreWorkingDirectory restore;
+        je::MainWindow window;
+        window.startWith(dir.path());
+        Client first(dir.path());
+        Client second(dir.path());
+        QVERIFY(first.call("get_review_comments").contains("no open review comments"));
+        auto* store = window.findChild<je::ReviewCommentStore*>();
+        QVERIFY(store);
+        const auto listing = first.ask("tools/list").value("result").toObject().value("tools").toArray();
+        QJsonObject schema;
+        for (const auto& tool : listing) {
+            if (tool.toObject().value("name") == "resolve_review_comment") {
+                schema = tool.toObject().value("inputSchema").toObject();
+            }
+        }
+        QCOMPARE(schema.value("properties").toObject().value("reply_revision").toObject().value("type").toString(), QString("string"));
+        QVERIFY(!schema.value("required").toArray().contains("reply_revision"));
+        const int id = store->add({.path = "main.py", .line = 1, .text = "Check refunds"});
+        QVERIFY(id > 0);
+        QJsonObject answer{{"id", id}, {"note", "Covered the rounding case"}};
+        QVERIFY(first.call("resolve_review_comment", answer).contains("left: 0"));
+        for (int round = 0; round < 2; ++round) {
+            store->setHandled(id, false);
+            const auto result = second.call("resolve_review_comment", answer);
+            QVERIFY2(second.failed && result.contains("get_review_comments"), qPrintable(result));
+            QCOMPARE(store->openCount(), 1);
+            QVERIFY(store->find(id)->note.isEmpty());
+            const auto pending = QJsonDocument::fromJson(first.call("get_review_comments").toUtf8()).array();
+            QCOMPARE(pending.size(), 1);
+            const auto item = pending.first().toObject();
+            QCOMPARE(item.value("id").toInt(), id);
+            const auto revision = item.value("reply_revision").toString();
+            QVERIFY(!revision.isEmpty() && revision != answer.value("reply_revision").toString());
+            QFile disk(store->storagePath());
+            QVERIFY(disk.open(QIODevice::ReadOnly));
+            const auto original = disk.readAll();
+            const auto copy = je::readReviewComments(original);
+            QCOMPARE(copy, store->comments());
+            QCOMPARE(je::serializeReviewComments(copy), original);
+            disk.close();
+            answer.insert("reply_revision", revision);
+            QVERIFY(first.call("resolve_review_comment", answer).contains("left: 0"));
+            QVERIFY(!first.failed);
+            QCOMPARE(store->openCount(), 0);
+        }
+    }
+
     void reviewCommentsUseOnlyAvailableProjectText() {
         QTemporaryDir dir;
         const RestoreWorkingDirectory restore;

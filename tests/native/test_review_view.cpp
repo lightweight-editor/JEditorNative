@@ -578,6 +578,7 @@ private slots:
         QTest::newRow("empty file") << QByteArray();
         QTest::newRow("invalid text") << QByteArray(R"([{"id":7,"path":"a","text":23}])");
         QTest::newRow("duplicate id") << QByteArray(R"([{"id":1,"path":"a"},{"id":1,"path":"b"}])");
+        QTest::newRow("invalid reply revision") << QByteArray(R"([{"id":3,"path":"a","replyRevision":"truncated"}])");
         QTest::newRow("bad counter") << QByteArray(R"([{"lastIssuedId":-5}])");
         QTest::newRow("partial row") << QByteArray(R"([{"id":8,"path":"a"},{"id":7}])");
         QTest::newRow("oversize") << (QByteArray("[]") + QByteArray(8 * 1024 * 1024, ' '));
