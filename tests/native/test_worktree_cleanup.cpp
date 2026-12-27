@@ -287,6 +287,127 @@ private slots:
         QVERIFY(QDir(before.path).exists());
     }
 
+    void refreshAfterAnIgnoredFileChanges() {
+        const WithWorktrees work;
+        work.init();
+        work.add("topic");
+        work.commit("topic", "done.py");
+        work.merge("topic");
+        work.write("topic", ".env", "TOKEN=1");
+        je::GitRepository repository;
+        repository.setProjectRoot(work.repo.dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(repository.hasStatus(), kTimeoutMs);
+        je::WorktreeCleanupDialog dialog(&repository, {je::parseWorktrees(work.repo.git(je::worktreeListArguments())), {}});
+        dialog.show();
+        auto* list = dialog.findChild<QTreeWidget*>("cleanupList");
+        auto* remove = dialog.findChild<QPushButton*>("cleanupRemove");
+        QTRY_VERIFY_WITH_TIMEOUT(remove->isEnabled(), kTimeoutMs);
+        QCOMPARE(list->topLevelItem(0)->childCount(), 0);
+        QSignalSpy completed(&dialog, &je::WorktreeCleanupDialog::removed);
+        work.write("topic", ".env", "TOKEN=2");
+        remove->click();
+        QVERIFY(completed.wait(kTimeoutMs));
+        QVERIFY(QFile::exists(work.folder("topic") + "/.env"));
+        QVERIFY(QFile::exists(work.folder("topic") + "/done.py"));
+        QVERIFY(!remove->isEnabled());
+        auto* refresh = dialog.findChild<QPushButton*>("cleanupRefresh");
+        QVERIFY(refresh && refresh->isEnabled());
+        work.add("z-next");
+        work.commit("z-next", "next.py");
+        work.merge("z-next");
+        refresh->click();
+        QVERIFY(!refresh->isEnabled() && !remove->isEnabled());
+        QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), kTimeoutMs);
+        QCOMPARE(list->topLevelItemCount(), 2);
+        auto* row = list->topLevelItem(0);
+        QCOMPARE(row->text(1), QString("topic"));
+        QCOMPARE(list->topLevelItem(1)->text(1), QString("z-next"));
+        QCOMPARE(list->topLevelItem(1)->checkState(0), Qt::Unchecked);
+        QVERIFY(!remove->isEnabled());
+        QCOMPARE(row->child(0)->text(0), QString(".env"));
+        QCOMPARE(row->checkState(0), Qt::Unchecked);
+        row->setCheckState(0, Qt::Checked);
+        QFile unique(work.folder("topic") + "/.env");
+        const auto previousTime = QFileInfo(unique).lastModified();
+        work.write("topic", ".env", "TOKEN=3");
+        QVERIFY(unique.open(QIODevice::ReadWrite));
+        QVERIFY(unique.setFileTime(previousTime, QFile::FileModificationTime));
+        unique.close();
+        remove->click();
+        QVERIFY(completed.wait(kTimeoutMs));
+        QVERIFY(QFile::exists(work.folder("topic") + "/.env"));
+        refresh->click();
+        QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), kTimeoutMs);
+        list->topLevelItem(0)->setCheckState(0, Qt::Checked);
+        remove->click();
+        QVERIFY(completed.wait(kTimeoutMs));
+        QVERIFY(!QDir(work.folder("topic")).exists());
+        QVERIFY(QDir(work.folder("z-next")).exists());
+    }
+
+    void newlyStartedAgentKeepsItsWorktree() {
+        const auto python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (!QFileInfo::exists(python)) {
+            QSKIP("needs a test interpreter (JEDITOR_TEST_PYTHON)");
+        }
+        const WithWorktrees work;
+        work.init();
+        work.add("topic");
+        work.commit("topic", "done.py");
+        work.merge("topic");
+        je::GitRepository repository;
+        repository.setProjectRoot(work.repo.dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(repository.hasStatus(), kTimeoutMs);
+        je::WorktreeCleanupDialog dialog(&repository, {je::parseWorktrees(work.repo.git(je::worktreeListArguments())), {}});
+        dialog.show();
+        auto* remove = dialog.findChild<QPushButton*>("cleanupRemove");
+        QTRY_VERIFY_WITH_TIMEOUT(remove->isEnabled(), kTimeoutMs);
+        work.repo.write("codex.py", "import sys\nprint('ready', flush=True)\nsys.stdin.read()\n");
+        QProcess agent;
+        agent.setWorkingDirectory(work.folder("topic"));
+        agent.start(python, {work.repo.dir.filePath("codex.py")});
+        QVERIFY(agent.waitForReadyRead(kTimeoutMs));
+        QSignalSpy completed(&dialog, &je::WorktreeCleanupDialog::removed);
+        remove->click();
+        const bool notified = completed.wait(kTimeoutMs);
+        agent.closeWriteChannel();
+        QVERIFY(agent.waitForFinished(kTimeoutMs));
+        QVERIFY(notified);
+        QVERIFY(QFile::exists(work.folder("topic") + "/done.py"));
+        QVERIFY(QFile::exists(work.folder("topic") + "/.git"));
+        const auto* status = dialog.findChild<QLabel*>("cleanupStatus");
+        QVERIFY2(status->text().contains("In use here or by an agent"), qPrintable(status->text()));
+    }
+
+    void branchCheckedOutElsewhereSurvivesCleanup() {
+        const WithWorktrees work;
+        work.init();
+        work.add("topic");
+        const auto topic = work.worktree("topic");
+        QCOMPARE(je::removeWorktree(work.repo.context(), topic, false), QString());
+        work.repo.git({"worktree", "add", "-q", work.folder("elsewhere"), "topic"});
+        QVERIFY(!je::deleteFinishedBranch(work.repo.context(), topic.branch, topic.head).isEmpty());
+        QCOMPARE(work.head("topic"), topic.head);
+        QCOMPARE(work.worktree("topic").path, work.folder("elsewhere"));
+    }
+
+    void cleanupRejectsAMovedBase() {
+        const WithWorktrees work;
+        work.init();
+        const auto start = work.head("main");
+        work.add("topic");
+        work.commit("topic", "feature.py");
+        work.merge("topic");
+        const auto topic = work.worktree("topic");
+        const auto reviewed = work.judge("topic");
+        QCOMPARE(reviewed.state, State::Finished);
+        QCOMPARE(reviewed.base, QString("main"));
+        work.repo.git({"checkout", "-q", "--detach"});
+        work.repo.git({"branch", "-f", "main", start});
+        QVERIFY(!je::removeWorktree(work.repo.context(), topic, false, &reviewed).isEmpty());
+        QVERIFY(QFile::exists(topic.path + "/feature.py"));
+    }
+
     void finishedWorktreesAreRemovedTogether() {
         const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
         if (python.isEmpty() || !QFile::exists(python)) {

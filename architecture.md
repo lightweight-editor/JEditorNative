@@ -613,7 +613,11 @@ minutes, and judges whether a worktree is finished. Git workers share access to 
 `removeWorktree` waits on the worker thread for that folder's subprocesses to exit. New workers cannot enter the folder until removal
 finishes. This prevents Windows from keeping the directory open during deletion. Both single and batch removal check the current worktree
 record, including its branch and commit, before detaching junctions. Git on Windows could otherwise follow a junction outside the worktree.
-A branch is deleted only while it is still at the commit that was judged. Reviewing another worktree
+For batch cleanup, `WorktreeCleanupDialog` offers a fresh listing without carrying over ticks. A worker checks again for active agents,
+verified local merges and ignored files. The dialog keeps a digest of unique ignored entries. It covers names, sizes, modification times
+and the contents of files up to 4 MiB within a 16 MiB total. It includes nested files beyond the 200 paths displayed.
+Before deleting a branch, the worker checks for a new checkout and asks Git to compare the expected commit when deleting the ref.
+These checks coordinate this editor's workers. Other processes can still change the repository between Git calls. Reviewing another worktree
 uses the window that has it open, in this process or, through `ProjectInstance::handOver`, in another one. The status is read with `--ignore-submodules=dirty`, so a
 submodule is a change only when its commit moved; rolling it back also runs `git submodule update` without `--force`. Submodules
 are never updated automatically after a pull. In a linked worktree `.git` is a file, so only `GitRepository::gitDir()` may be

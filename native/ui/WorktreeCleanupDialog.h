@@ -59,7 +59,8 @@ private:
         qint64 bytes = 0;
     };
 
-    void read(const std::optional<RequestClient>& client);
+    void refresh();
+    void read();
     void addRow(const Row& row);
     QString reason(const Row& row) const;
     void updateButton();
@@ -71,13 +72,16 @@ private:
 
     GitRepository* repository_;
     QList<GitWorktree> worktrees_;
+    std::optional<RequestClient> client_;
     QList<Row> rows_;
     std::shared_ptr<std::atomic_bool> cancelled_;
     bool reading_ = true;
     bool removing_ = false;
+    bool refreshed_ = false;
     QLabel* status_;
     QTreeWidget* list_;
     QCheckBox* branches_;
+    QPushButton* refresh_;
     QPushButton* remove_;
 };
 

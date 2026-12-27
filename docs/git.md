@@ -221,8 +221,14 @@ The others are listed too, in grey, with the reason why they stay. Below a finis
 exist nowhere else, such as a changed `.env` or a folder with notes. Such a worktree is not ticked, so look at the files first. Folders that
 are made again, such as `.venv`, `node_modules` and `build`, are not mentioned.
 
+**Refresh** checks the worktrees, merges, running agents and ignored files again. Select the worktrees you want to remove again.
+Batch cleanup leaves a worktree in place if it detects an agent using it, the local merge no longer holds or ignored files unique to
+it have changed. The list shows up to 200 entries. The check covers paths, sizes and modification times, plus the contents of files
+up to 4 MiB each within a 16 MiB total. Back up any files you need before removing the worktree.
+
 The branches are deleted as well unless you clear **Also delete their branches**. The Git log in the editor notes the commit each one was
-at, so `git branch <name> <commit>` brings it back. Nothing is ever removed on its own.
+at, so `git branch <name> <commit>` brings it back. A branch that has moved or is now checked out elsewhere stays in place.
+Nothing is ever removed on its own.
 
 **Remove…** deletes the folder and keeps the branch. It asks again when the folder has changes that are not committed.
 Both removal commands wait for the editor’s Git processes to leave that folder. Switching branches, making a new commit or locking
