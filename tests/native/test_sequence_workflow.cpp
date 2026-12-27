@@ -253,6 +253,34 @@ void checkDraftPreview(je::TestsPanel& panel, int session) {
     QVERIFY(drafted.first().at(2).toBool());
 }
 
+void visitCounterexample(je::TestsPanel& panel, int passed, int failed) {
+    auto* runs = panel.sequences();
+    QVERIFY(runs->openTrial(passed));
+    auto* tabs = panel.findChild<QTabWidget*>("sequenceTabs");
+    auto* history = panel.findChild<QTreeWidget*>("sequenceTrials");
+    auto* view = panel.findChild<QPlainTextEdit*>("sequenceObservation");
+    auto* open = panel.findChild<QPushButton*>("sequenceCounterexample");
+    auto* preview = panel.findChild<QPlainTextEdit*>("sequencePreview");
+    QVERIFY(tabs && history && view && open && preview);
+    tabs->setCurrentWidget(history->parentWidget());
+    QVERIFY(history->currentItem());
+    auto* original = history->currentItem();
+    QCOMPARE(original->data(0, Qt::UserRole).toInt(), passed);
+    QVERIFY(open->isVisible() && open->isEnabled());
+    const auto prepared = preview->toPlainText();
+    QSignalSpy started(runs, &je::SequenceRuns::started);
+    QTest::keyClick(open, Qt::Key_Space);
+    QVERIFY(history->currentItem());
+    QCOMPARE(history->currentItem()->data(0, Qt::UserRole).toInt(), failed);
+    QCOMPARE(preview->toPlainText(), prepared);
+    QCOMPARE(started.size(), 0);
+    history->setCurrentItem(original);
+    runs->remove(failed);
+    QVERIFY(!open->isEnabled());
+    QVERIFY(view->toPlainText().contains(QStringLiteral("#%1").arg(failed)));
+    QVERIFY(view->toPlainText().contains("Source expired"));
+}
+
 void checkTrialHistory(je::TestsPanel& panel, QTreeWidget* history) {
     auto* trials = panel.sequences();
     const auto samples = trials->history();
@@ -514,6 +542,64 @@ private slots:
         QVERIFY(!runs->review(rule, tree).gaps.isEmpty());
     }
 
+    void remembersRemovedFailureOnTheVersionUnderReview() {
+        QTemporaryDir root, store;
+        writeFile(root.filePath(".gitignore"), ".pytest_cache/\n__pycache__/\n");
+        const auto app = root.filePath("billing.py");
+        writeFile(app, "revision = 1\n");
+        writeFile(root.filePath("test_order.py"),
+                  "import os\ndef test_currency(): pass\ndef test_refund(): assert os.path.isfile(os.environ['PASS_FILE'])\n");
+        je::CheckpointQueue queue(store.path());
+        queue.setProject(root.path());
+        je::TestsPanel panel;
+        panel.setHandoffChecks(&queue, [] { return false; });
+        auto command = fixture(root.path());
+        const auto flag = store.filePath("passing");
+        command.environment.insert("PASS_FILE", flag);
+        panel.run("Refund", command);
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeout);
+        auto* runs = panel.sequences();
+        QVERIFY(!runs->reports().isEmpty());
+        const auto source = runs->reports().first();
+        const je::SequencePlan order{{refund}, 0};
+        QVERIFY(runs->run(source, order));
+        QTRY_VERIFY_WITH_TIMEOUT(!runs->busy(), kTimeout);
+        const auto before = runs->history().first();
+        QCOMPARE(before.trial.status(), je::TrialStatus::FailedTarget);
+        writeFile(app, "revision = 2\n");
+        QVERIFY(runs->run(before, order));
+        QTRY_VERIFY_WITH_TIMEOUT(!runs->busy(), kTimeout);
+        const auto lost = runs->history().first().trial;
+        QCOMPARE(lost.status(), je::TrialStatus::FailedTarget);
+        QVERIFY(!lost.tree.isEmpty() && lost.tree != before.trial.tree);
+        runs->remove(lost.session);
+        QCOMPARE(runs->history().size(), 1);
+        writeFile(flag, "pass");
+        QVERIFY(runs->run(source, {{currency, refund}, 1}));
+        QTRY_VERIFY_WITH_TIMEOUT(!runs->busy(), kTimeout);
+        QCOMPARE(runs->history().first().counterexample, 0);
+        QVERIFY(runs->run(before, order));
+        QTRY_VERIFY_WITH_TIMEOUT(!runs->busy(), kTimeout);
+        const auto after = runs->history().first();
+        QCOMPARE(after.trial.tree, lost.tree);
+        QCOMPARE(after.trial.status(), je::TrialStatus::Passed);
+        QVERIFY(runs->runFull(before));
+        QTRY_VERIFY_WITH_TIMEOUT(!runs->busy(), kTimeout);
+        je::SequenceRule rule{before.trial.session, after.trial.session};
+        const auto review = runs->review(rule, lost.tree);
+        QVERIFY(!review.gaps.isEmpty());
+        QCOMPARE(after.counterexample, lost.session);
+        QVERIFY(review.details.join('\n').contains("Source expired"));
+        QVERIFY(!runs->sample(lost.session).trial.session);
+        QVERIFY(!review.confirmation.isEmpty());
+        rule.reviewed = review.confirmation;
+        QVERIFY(runs->review(rule, lost.tree).gaps.isEmpty());
+        runs->remove(0);
+        QVERIFY(runs->run(source, order));
+        QTRY_VERIFY_WITH_TIMEOUT(!runs->busy(), kTimeout);
+        QCOMPARE(runs->history().first().counterexample, 0);
+    }
+
     void counterexampleSurvivesRemoval() {
         QTemporaryDir root, store;
         writeFile(root.filePath(".gitignore"), ".pytest_cache/\n__pycache__/\n");
@@ -548,7 +634,8 @@ private slots:
         old.previous = rule.after;
         QCOMPARE(runs->failureForReturn(old, tree).session, 0);
         QCOMPARE(runs->failureForReturn(rule, "different").session, 0);
-        runs->remove(failed);
+        visitCounterexample(panel, rule.after, failed);
+        if (QTest::currentTestFailed()) return;
         QCOMPARE(runs->failureForReturn(rule, tree).session, 0);
         QCOMPARE(runs->sample(rule.after).counterexample, failed);
         QVERIFY(!runs->review(rule, tree).gaps.isEmpty());

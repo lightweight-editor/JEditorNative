@@ -195,13 +195,18 @@ TestConsole* CaseSequenceDialog::sourceConsole() const {
 
 void CaseSequenceDialog::useTrial(const SequenceSample& trial) {
     load(trial);
-    for (int i = 0; i < history_->topLevelItemCount(); ++i) {
-        if (history_->topLevelItem(i)->data(0, kId).toInt() == trial.trial.session) {
-            history_->setCurrentItem(history_->topLevelItem(i));
-            break;
-        }
-    }
+    selectTrial(trial.trial.session);
     tabs_->setCurrentWidget(order_->parentWidget());
+}
+
+void CaseSequenceDialog::selectTrial(int session) {
+    for (int i = 0; i < history_->topLevelItemCount(); ++i) {
+        auto* item = history_->topLevelItem(i);
+        if (item->data(0, kId).toInt() != session) continue;
+        history_->setCurrentItem(item);
+        history_->scrollToItem(item);
+        break;
+    }
 }
 
 void CaseSequenceDialog::message(const QString& text) {
@@ -299,6 +304,10 @@ void CaseSequenceDialog::addHistory() {
     auto* verify = new QHBoxLayout;
     layout->addLayout(verify);
     action(verify, tr("Run full configuration…"), "sequenceFull", [this] { verifyAll(); });
+    counterexample_ = action(verify, tr("View counterexample"), "sequenceCounterexample", [this] {
+        selectTrial(runs_->sample(selectedSession()).counterexample);
+        history_->setFocus();
+    });
     observation_ = pane(layout, "sequenceObservation");
     tabs_->addTab(page, tr("Trials"));
 }
@@ -577,9 +586,13 @@ int CaseSequenceDialog::selectedSession() const {
 void CaseSequenceDialog::showTrial() {
     const auto sample = runs_->sample(selectedSession());
     const auto& trial = sample.trial;
+    const auto example = runs_->sample(sample.counterexample);
+    counterexample_->setVisible(sample.counterexample != 0);
+    counterexample_->setEnabled(example.trial.session != 0);
     if (!trial.session) return observation_->clear();
     const auto state = trial.status();
     QStringList lines{title(sample), trialStatusText(state)};
+    if (sample.counterexample) lines << describeCounterexample(sample.counterexample, &example.trial);
     if (trial.variant) lines << tr("Local variant");
     if (sample.link.present()) {
         lines << sample.link.label() << tr("Original") << sample.link.requested.nodes.join(QStringLiteral(" → "));
@@ -587,7 +600,6 @@ void CaseSequenceDialog::showTrial() {
     }
     if (!trial.tree.isEmpty()) lines << tr("Version") + QStringLiteral(" · ") + trial.tree;
     if (sample.fullSession) lines << tr("Full configuration") + QStringLiteral(" · #%1 · %2").arg(sample.fullSession).arg(sample.fullTree);
-    if (sample.counterexample) lines << tr("Counterexample on this version · #%1").arg(sample.counterexample);
     if (!runs_->available(sample)) lines << tr("Original test session closed or unavailable");
     if (!trial.sequence.complete()) lines << sequenceIssueText(trial.sequence.issue);
     lines << tr("Requested") << trial.plan.nodes.join(QStringLiteral(" → ")) << tr("Observed");

@@ -4,6 +4,17 @@
 
 namespace je {
 
+inline constexpr int kSequenceHistoryLimit = 20;
+
+class SequenceCounterexamples {
+public:
+    int latest(const QString& tree) const;
+    void record(const QString& tree, int session);
+
+private:
+    QList<QPair<QString, int>> versions_;
+};
+
 struct SequenceRule {
     int before = 0;
     int after = 0;
@@ -22,6 +33,7 @@ struct SequenceProof {
     bool sameMapping = false;
     int counterexample = 0;
     int fullRun = 0;
+    const SequenceTrial* counterexampleTrial = nullptr;
 };
 
 struct SequenceReview {
@@ -30,6 +42,7 @@ struct SequenceReview {
     QString confirmation;
 };
 
+QString describeCounterexample(int session, const SequenceTrial* trial);
 SequenceReview reviewSequence(const SequenceRule& rule, const SequenceProof& proof, const QString& tree);
 
 }  // namespace je

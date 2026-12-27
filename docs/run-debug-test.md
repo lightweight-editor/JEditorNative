@@ -147,6 +147,11 @@ The window keeps 20 trials, including up to two pinned trials. Switching project
 runs, skipped cases, incomplete events and changed files cannot prove a fix. The event limit is 5,000 cases
 or 4 MiB. Each trial accepts up to 50 steps. You still need to verify the original test targets.
 
+If the same order on the same saved version also failed, choose **View counterexample** to inspect that trial.
+Your prepared order stays in place. If the trial has expired, you can still see its number. Review the discrepancy
+before accepting a later pass. While any trial of that order and configuration remains, the window keeps the latest
+failure number for up to 20 versions. Removing the last matching trial clears those numbers.
+
 Use **Add to Handoff Draft** on a saved trial. Check the preview before including node IDs. Parameter
 values may contain private data. You can prepare separate assignments for investigation and regression
 tests. Review the scope and recipient of each draft. After you paste it, press Enter in the terminal to send it.

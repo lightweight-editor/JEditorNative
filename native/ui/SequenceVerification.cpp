@@ -60,11 +60,22 @@ void SequenceRuns::rememberCounterexamples(SequenceSample& finished) {
     const auto& trial = finished.trial;
     if (trial.tree.isEmpty()) return;
     const bool failed = adverse(trial.status());
+    const auto matching = [&finished, &trial](const SequenceSample& entry) {
+        return sameSetup(entry, finished) && entry.trial.plan.sameRequest(trial.plan);
+    };
+    // 同序的舊基準可能是刪除反例後唯一留下的紀錄，只保留版本與編號。
+    // An older baseline may outlive the only failed trial on a new version. Keep just the version and session.
+    const auto previous = std::find_if(history_.cbegin(), history_.cend(), matching);
+    if (previous != history_.cend()) finished.recentFailures = previous->recentFailures;
+    finished.counterexample = finished.recentFailures.latest(trial.tree);
+    if (failed) finished.recentFailures.record(trial.tree, trial.session);
     for (auto& entry : history_) {
-        if (!sameSetup(entry, finished) || entry.trial.tree != trial.tree || !entry.trial.plan.sameRequest(trial.plan)) continue;
-        if (failed) entry.counterexample = trial.session;
+        if (!matching(entry)) continue;
+        if (failed) entry.recentFailures = finished.recentFailures;
+        if (entry.trial.tree != trial.tree) continue;
         finished.counterexample = qMax(finished.counterexample, entry.counterexample);
         if (adverse(entry.trial.status())) finished.counterexample = qMax(finished.counterexample, entry.trial.session);
+        if (failed) entry.counterexample = trial.session;
     }
 }
 
@@ -93,7 +104,9 @@ SequenceReview SequenceRuns::review(const SequenceRule& rule, const QString& tre
     if (available(control) && sameSetup(before, control)) proof.control = &control.trial;
     proof.sameConfiguration = sameSetup(before, after);
     proof.sameMapping = sameMapping(before, after);
+    const auto example = sample(after.counterexample);
     proof.counterexample = after.counterexample;
+    if (example.trial.session) proof.counterexampleTrial = &example.trial;
     if (available(before) && before.fullTree == tree) proof.fullRun = before.fullSession;
     auto result = reviewSequence(rule, proof, tree);
     if (!before.trial.origin.isEmpty()) result.details << before.trial.origin;

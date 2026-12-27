@@ -42,6 +42,7 @@ private:
     void reduce(bool first);
     void run();
     int selectedSession() const;
+    void selectTrial(int session);
     void showTrial();
     void forget(bool all);
     void share();
@@ -64,6 +65,7 @@ private:
     QPlainTextEdit* preview_;
     QComboBox* mode_;
     QTreeWidget* history_;
+    QPushButton* counterexample_;
     QPlainTextEdit* observation_;
     QLabel* status_;
     QPushButton* run_;

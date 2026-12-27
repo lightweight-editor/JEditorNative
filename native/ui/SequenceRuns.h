@@ -27,6 +27,7 @@ struct SequenceSample {
     SequenceLink link;
     QSet<QString> selected;
     int counterexample = 0;
+    SequenceCounterexamples recentFailures;
     int fullSession = 0;
     QString fullTree;
     QString directory;

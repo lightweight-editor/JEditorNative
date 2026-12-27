@@ -39,6 +39,25 @@ class TestSequenceRule : public QObject {
     Q_OBJECT
 
 private slots:
+    void boundsCounterexamplesByTheMostRecentlyFailedVersions() {
+        SequenceCounterexamples failures;
+        failures.record({}, 1);
+        failures.record("ignored", 0);
+        QCOMPARE(failures.latest({}), 0);
+        QCOMPARE(failures.latest("ignored"), 0);
+        for (int id = 1; id <= kSequenceHistoryLimit; ++id) failures.record(QString::number(id), id);
+        const auto saved = failures;
+        const int next = kSequenceHistoryLimit + 1;
+        failures.record("1", next);
+        failures.record("1", 1);
+        failures.record("new", next + 1);
+        QCOMPARE(failures.latest("1"), next);
+        QCOMPARE(failures.latest("2"), 0);
+        QCOMPARE(failures.latest("new"), next + 1);
+        QCOMPARE(saved.latest("1"), 1);
+        QCOMPARE(saved.latest("2"), 2);
+    }
+
     void requiresOriginalOrderCurrentTreeAndFullRun() {
         auto before = sample(1, "v1", false);
         auto after = sample(2, "v2", true);
@@ -79,10 +98,14 @@ private slots:
         QVERIFY(!rule.reviewed.isEmpty());
         QVERIFY(review().gaps.isEmpty());
         proof.counterexample = 2;
+        const auto failure = sample(2, "v2", false);
+        proof.counterexampleTrial = &failure;
+        QVERIFY(review().details.join('\n').contains("Target failed"));
         QVERIFY(!review().gaps.isEmpty());
         rule.reviewed = review().confirmation;
         QVERIFY(review().gaps.isEmpty());
         proof.counterexample = 5;
+        QVERIFY(review().details.join('\n').contains("Source expired"));
         QVERIFY(!review().gaps.isEmpty());
         QVERIFY(review().confirmation.isEmpty());
         proof.counterexample = 0;

@@ -342,7 +342,11 @@ the original receipt indices for late replies. Only remaining criteria, tests an
 `TestsPanel` separates local assignments from imports and rerun groups. A transfer resets dependent checks and
 records the current run number for each required environment. `SequenceRule` checks the observed failure,
 a later pass with matching order and configuration, and a full run. A newer counterexample blocks acceptance
-even after its trial leaves the list. `HandoffInbox` derives outstanding issues from this evidence on demand.
+even after its trial leaves the list. While a matching order remains, its trials share the latest failure session
+for each of the last 20 saved versions with counterexamples. This retains only version IDs and run numbers.
+Deleting the last matching trial or switching projects clears that history. The trial viewer can select a
+surviving counterexample without replacing a prepared order or starting a process.
+`HandoffInbox` derives outstanding issues from this evidence on demand.
 
 `HandoffTransfer` keeps the import selection separate from the five recent receipts. `core/HandoffPackage`
 validates versioned JSON, item links and size limits. `core/HandoffAnchors` searches user-selected local sources.

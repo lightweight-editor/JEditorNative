@@ -49,7 +49,7 @@ void assess(const SequenceRule& rule, const SequenceProof& proof, const QString&
         return;
     }
     if (proof.counterexample) {
-        changes << tr("Counterexample on this version · #%1").arg(proof.counterexample);
+        changes << describeCounterexample(proof.counterexample, proof.counterexampleTrial);
         if (proof.counterexample >= rule.after) result.gaps << tr("Rerun after the counterexample.");
     }
     if (proof.fullRun <= rule.previous) result.gaps << tr("Run the full configuration on this version.");
@@ -62,6 +62,25 @@ void assess(const SequenceRule& rule, const SequenceProof& proof, const QString&
 }
 
 }  // namespace
+
+QString describeCounterexample(int session, const SequenceTrial* trial) {
+    const auto status = trial && trial->session == session ? trialStatusText(trial->status()) : tr("Source expired");
+    return tr("Counterexample on this version · #%1").arg(session) + QStringLiteral(" · ") + status;
+}
+
+int SequenceCounterexamples::latest(const QString& tree) const {
+    for (const auto& [version, session] : versions_) {
+        if (version == tree) return session;
+    }
+    return 0;
+}
+
+void SequenceCounterexamples::record(const QString& tree, int session) {
+    if (tree.isEmpty() || session <= latest(tree)) return;
+    versions_.removeIf([&tree](const auto& entry) { return entry.first == tree; });
+    versions_.prepend({tree, session});
+    if (versions_.size() > kSequenceHistoryLimit) versions_.removeLast();
+}
 
 SequenceReview reviewSequence(const SequenceRule& rule, const SequenceProof& proof, const QString& tree) {
     SequenceReview result;

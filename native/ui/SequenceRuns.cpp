@@ -18,7 +18,6 @@ namespace je {
 
 namespace {
 
-constexpr int kMaxTrials = 20;
 constexpr int kMaxPinned = 2;
 
 bool localPytest(const RunCommand& command) {
@@ -241,7 +240,7 @@ void SequenceRuns::finish(const QString& tree) {
     }
     rememberCounterexamples(finished);
     int lost = 0;
-    if (history_.size() >= kMaxTrials) {
+    if (history_.size() >= kSequenceHistoryLimit) {
         for (auto i = history_.size(); i > 0; --i) {
             if (!history_.at(i - 1).pinned) {
                 lost = history_.takeAt(i - 1).trial.session;
