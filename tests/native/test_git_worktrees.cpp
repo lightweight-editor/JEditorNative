@@ -1501,9 +1501,11 @@ private slots:
         });
         popup.start(20);
         emit tree->customContextMenuRequested(tree->visualRect(row()).center());
-        QTRY_COMPARE_WITH_TIMEOUT(project.repo.git({"-C", project.inside(), "rev-parse", "HEAD"}).trimmed(), recorded, kTimeoutMs);
+        // 等還原後的狀態更新。Windows 上同步查詢 HEAD 可能剛好讀到 Git 正在替換的子模組設定檔。
+        // Wait for the post-rollback status. On Windows a concurrent HEAD query can race Git replacing the submodule config.
+        QTRY_VERIFY_WITH_TIMEOUT(repository.hasStatus() && repository.status().files.isEmpty(), kTimeoutMs);
         QVERIFY(!question.isEmpty());
-        QTRY_VERIFY_WITH_TIMEOUT(repository.status().files.isEmpty(), kTimeoutMs);
+        QCOMPARE(project.repo.git({"-C", project.inside(), "rev-parse", "HEAD"}).trimmed(), recorded);
         QFile edited(QDir(project.inside()).filePath("example.txt"));
         QVERIFY(edited.open(QIODevice::ReadOnly));
         QCOMPARE(edited.readAll(), QByteArray("edited\n"));
