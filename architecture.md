@@ -41,6 +41,10 @@ header (Qt's `slots` macro clashes with `Python.h`).
 - The native entry point uses Qt's platform arguments. The Python extension supplies UTF-8 explicitly. After
   `QApplication` removes its own switches, the remaining Python arguments are decoded as UTF-8 so the project
   path and the MCP project registration match even on Windows with a legacy code page.
+- `python -m pytest tests/python/test_agent_mcp.py` launches the installed Windows module and two independent
+  `JEditorMcp --stdio` processes. Set `JEDITOR_TEST_EDITOR` to the executable in an extracted distribution to test
+  the editor and helper from that directory together. The temporary project, settings and agent folders are isolated.
+  The test checks relocated lines, reply persistence, conflict handling, round IDs, receipt cleanup and EOF.
 - Settings: `%APPDATA%\JEditorNative\JEditorNative.ini`, or `$JEDITOR_CONFIG_DIR\JEditorNative.ini`.
   Keys are in `core/Settings.h` and next to the pages that edit them; per-project values live in a
   `project-<hash>` group (`projectGroup` / `projectKey`). User plugins, colour schemes and
