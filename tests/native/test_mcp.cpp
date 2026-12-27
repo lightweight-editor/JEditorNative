@@ -15,6 +15,7 @@
 #include <QDir>
 #include <QFile>
 #include <QGuiApplication>
+#include <QLockFile>
 #include <QStatusBar>
 #include <QTemporaryDir>
 
@@ -25,6 +26,8 @@
 #include <QTcpSocket>
 #include <QToolButton>
 #include <QtTest>
+
+#include <cstdio>
 
 #include <algorithm>
 #include <memory>
@@ -276,6 +279,58 @@ private slots:
         je::MainWindow second;
         second.startWith(QDir::cleanPath(unrelated.path()));
         QVERIFY(actionNamed(second, "Read the Project")->isChecked());
+    }
+
+    void reviewReplyWaitsForTheSave() {
+        const QString path = qEnvironmentVariable("JEDITOR_TEST_COMMENT_LOCK");
+        if (!path.isEmpty()) {
+            QLockFile lock(path);
+            QVERIFY(lock.tryLock(0));
+            (void)std::getchar();
+            return;
+        }
+        QTemporaryDir dir;
+        const RestoreWorkingDirectory restore;
+        writeFile(dir.filePath("main.py"), "x = 1\n");
+        je::MainWindow window;
+        window.startWith(QDir::cleanPath(dir.path()));
+        Client client(dir.path());
+        QVERIFY(client.call("get_review_comments").contains("no open review comments"));
+        auto* comments = window.findChild<je::ReviewCommentStore*>();
+        auto* queue = window.findChild<je::CheckpointQueue*>();
+        QVERIFY(comments && queue);
+        const int id = comments->add({.path = "main.py", .line = 1, .text = "Check this"});
+        QVERIFY(id > 0);
+        auto folder = std::make_shared<QString>();
+        bool ready = false;
+        queue->run(this, [folder](const je::CheckpointStore& store, const QString&) { *folder = store.folder; }, [&ready] { ready = true; });
+        QTRY_VERIFY(ready);
+        const QString file = *folder + "/comments.json";
+        QVERIFY(QFile::exists(file));
+        QProcess holder;
+        auto env = QProcessEnvironment::systemEnvironment();
+        env.insert("JEDITOR_TEST_COMMENT_LOCK", file + ".lock");
+        holder.setProcessEnvironment(env);
+        holder.start(QCoreApplication::applicationFilePath(), {"reviewReplyWaitsForTheSave"});
+        QVERIFY(holder.waitForStarted());
+        QTRY_VERIFY(QFileInfo(file + ".lock").size() > 0);
+        const QString result = client.call("resolve_review_comment", {{"id", id}, {"note", "Verified"}});
+        const bool failed = client.failed;
+        holder.closeWriteChannel();
+        QVERIFY(holder.waitForFinished());
+        QCOMPARE(holder.exitCode(), 0);
+        QVERIFY2(failed && result.contains("could not be saved"), qPrintable(result));
+        QVERIFY(!comments->storageError().isEmpty());
+        QCOMPARE(je::readReviewComments(comments->localCopy()).value(0).note, QString("Verified"));
+        QVERIFY(client.call("get_review_comments").contains("need attention"));
+        QVERIFY(client.failed);
+        comments->retry();
+        QTRY_VERIFY(!comments->busy() && comments->storageError().isEmpty());
+        QFile saved(file);
+        QVERIFY(saved.open(QIODevice::ReadOnly));
+        QCOMPARE(je::readReviewComments(saved.readAll()).value(0).note, QString("Verified"));
+        QVERIFY(client.call("get_review_comments").contains("no open review comments"));
+        QVERIFY(!client.failed);
     }
 
     void lateReviewReplyAfterReopening_data() {

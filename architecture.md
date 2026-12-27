@@ -340,6 +340,13 @@ when a project changes, without waiting for another show event.
 The metadata has no comment id or path so older readers skip it. Legacy arrays start at the highest surviving id.
 The inbox records the id returned by insertion and cannot bind an unsuccessful insertion to a previous row.
 
+`ReviewCommentFile` belongs to one project generation on the serial checkpoint queue. An absent file starts an empty list.
+An unreadable file, invalid row, duplicate id or file above 8 MiB blocks edits until an explicit retry succeeds.
+The worker takes a nonblocking lock, compares the bytes with the last accepted revision and checks again before
+`QSaveFile` commits. Equal content is already saved. A failed write keeps a copy of the latest local JSON for explicit
+copy or retry while the project stays open. Finishing a review must preserve unsaved replies. MCP reads report the
+storage error and replies wait for their own write result. Switching projects drops callbacks from the old generation.
+
 `HandoffHistory` keeps a per-receipt confirmation from the loaded `Review::to`. Incremental review uses that tree
 as the comparison base. Only the full review supplies the unseen count for acceptance. `AgentHandoffTerms` records
 relative scope paths and links criteria to comment IDs or test nodes. `AgentHandoffAcceptance` samples the saved

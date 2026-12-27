@@ -127,6 +127,10 @@ void MainWindow::answerReviewComments(std::function<void(const QJsonObject&)> re
         return;
     }
     comments_->whenLoaded(this, [this, reply = std::move(reply)] {
+        if (!comments_->storageError().isEmpty()) {
+            reply(mcpTextResult(QStringLiteral("Review comments need attention in the editor. Ask the user to check Review."), true));
+            return;
+        }
         QList<ReviewComment> open;
         for (const ReviewComment& comment : comments_->comments()) {
             if (!comment.handled) {
@@ -163,13 +167,22 @@ void MainWindow::answerReviewComments(std::function<void(const QJsonObject&)> re
 
 void MainWindow::resolveReviewComment(const QJsonObject& arguments, std::function<void(const QJsonObject&)> reply) {
     comments_->whenLoaded(this, [this, id = arguments.value("id").toInt(), note = arguments.value("note").toString().trimmed().left(kMaxNoteChars), reply = std::move(reply)] {
+        if (!comments_->storageError().isEmpty()) {
+            reply(mcpTextResult(QStringLiteral("Review comments need attention in the editor. Ask the user to check Review."), true));
+            return;
+        }
         const ReviewComment* comment = comments_->find(id);
         if (comment == nullptr || note.isEmpty()) {
             reply(mcpTextResult(comment == nullptr ? QStringLiteral("There is no review comment with this id.") : QStringLiteral("The note is empty."), true));
             return;
         }
-        comments_->setHandled(id, true, note);
-        reply(mcpTextResult(QStringLiteral("Reported to the user. Open comments left: %1").arg(comments_->openCount())));
+        comments_->setHandled(id, true, note, [this, reply](bool saved) {
+            if (!saved) {
+                reply(mcpTextResult(QStringLiteral("The reply is in the editor but could not be saved. Ask the user to check Review."), true));
+                return;
+            }
+            reply(mcpTextResult(QStringLiteral("Reported to the user. Open comments left: %1").arg(comments_->openCount())));
+        });
     });
 }
 

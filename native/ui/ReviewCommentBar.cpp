@@ -7,6 +7,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
+#include <QDir>
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
@@ -41,6 +42,7 @@ ReviewCommentBar::ReviewCommentBar(ReviewCommentStore* store, QWidget* parent)
       filter_(new QCheckBox(this)), listArea_(new QWidget(this)), list_(new QListWidget(listArea_)), reopen_(new QPushButton(tr("Not Done"), listArea_)) {
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
+    layout->addWidget(createStorageNotice());
     layout->addWidget(composer_);
     layout->addWidget(filter_);
     layout->addWidget(listArea_);
@@ -75,6 +77,50 @@ ReviewCommentBar::ReviewCommentBar(ReviewCommentStore* store, QWidget* parent)
     composing->addLayout(buttons);
     composer_->hide();
     createList();
+}
+
+QWidget* ReviewCommentBar::createStorageNotice() {
+    auto* notice = new QWidget(this);
+    auto* layout = new QHBoxLayout(notice);
+    layout->setContentsMargins(0, 0, 0, 0);
+    auto* status = new QLabel(notice);
+    status->setTextFormat(Qt::PlainText);
+    status->setWordWrap(true);
+    auto* path = new QPushButton(tr("Copy Path"), notice);
+    path->setObjectName(QStringLiteral("reviewCommentsCopyPath"));
+    connect(path, &QPushButton::clicked, this, [this] {
+        if (!store_->storagePath().isEmpty()) {
+            QApplication::clipboard()->setText(QDir::toNativeSeparators(store_->storagePath()));
+        }
+    });
+    auto* copy = new QPushButton(tr("Copy Local JSON"), notice);
+    copy->setObjectName(QStringLiteral("reviewCommentsCopyLocal"));
+    copy->setToolTip(tr("Copy all local review comments, replies and code excerpts to the clipboard."));
+    auto* retry = new QPushButton(tr("Retry"), notice);
+    retry->setObjectName(QStringLiteral("reviewCommentsRetry"));
+    layout->addWidget(status, 1);
+    layout->addWidget(path);
+    layout->addWidget(copy);
+    layout->addWidget(retry);
+    connect(retry, &QPushButton::clicked, store_, &ReviewCommentStore::retry);
+    connect(copy, &QPushButton::clicked, this, [this] {
+        if (!store_->busy() && !store_->localCopy().isEmpty()) {
+            QApplication::clipboard()->setText(QString::fromUtf8(store_->localCopy()));
+            emit message(tr("Local review comments copied as JSON."));
+        }
+    });
+    const auto updateNotice = [this, notice, status, path, copy, retry] {
+        path->setVisible(!store_->storagePath().isEmpty());
+        path->setToolTip(QDir::toNativeSeparators(store_->storagePath()));
+        status->setText(store_->storageError());
+        notice->setVisible(!status->text().isEmpty());
+        copy->setVisible(!store_->localCopy().isEmpty());
+        copy->setEnabled(!store_->busy());
+        retry->setEnabled(!store_->busy());
+    };
+    connect(store_, &ReviewCommentStore::storageChanged, this, updateNotice);
+    updateNotice();
+    return notice;
 }
 
 void ReviewCommentBar::createList() {

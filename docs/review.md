@@ -125,6 +125,15 @@ a late agent reply to its number cannot close a new comment. Older files only re
 
 Comments from a pull request can be shown here too: see [Git](git.md#github-pull-requests-and-gitlab-merge-requests).
 
+### Recover comments after a save error
+
+Use **Copy Path** to find this project's `comments.json`. Keep a backup before making changes. If the file cannot be read, repair it or restore a valid backup, then choose **Retry**. Your unfinished comment stays in the editor.
+
+If a write fails, **Copy Local JSON** copies the whole local list, including replies and code excerpts. Save it somewhere private **before switching projects or closing the window**. Finishing a review leaves these replies in place. A connected agent gets an error until the editor can save again.
+
+- If the file was locked, release the lock and choose **Retry**. A file over 8 MiB needs to be reduced first.
+- If someone else changed the file, keep both copies. Retry accepts the original file or an exact copy of the local version. To keep the other person's changes, reopen the project and compare them with your backup. The editor does not merge competing edits automatically.
+
 ## Choose what to compare with
 
 **Before handoff** shows changes since the snapshot taken before a paste attempt. Check the time and hover over the entry

@@ -52,6 +52,7 @@ public:
     void sendOpen();
 
 private:
+    QWidget* createStorageNotice();
     void createList();
     QList<int> checkedIds() const;
     void refill();

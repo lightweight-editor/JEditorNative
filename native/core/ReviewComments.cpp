@@ -1,13 +1,10 @@
 #include "core/ReviewComments.h"
 
+#include "core/ReviewCommentFile.h"
+
 #include <QCoreApplication>
-#include <QFile>
 #include <QHash>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <QPointer>
-#include <QSaveFile>
 
 #include <algorithm>
 #include <cstdlib>
@@ -19,25 +16,8 @@ namespace je {
 
 namespace {
 
-constexpr char kFileName[] = "/comments.json";
-constexpr qint64 kMaxFileBytes = 8LL * 1024 * 1024;
 constexpr int kMaxCodeChars = 300;
 constexpr int kMaxCodeLines = 20;
-
-QJsonObject toJson(const ReviewComment& comment) {
-    return {{"id", comment.id},
-            {"path", comment.path},
-            {"line", comment.line},
-            {"lines", comment.lines},
-            {"code", comment.code},
-            {"deletedLine", comment.deletedLine},
-            {"text", comment.text},
-            {"tree", comment.tree},
-            {"written", comment.written.toString(Qt::ISODate)},
-            {"handled", comment.handled},
-            {"note", comment.note},
-            {"source", comment.source}};
-}
 
 /// 留住足夠找回位置的內容 / Keeps enough of the content to find the place again.
 QString shortened(const QString& code) {
@@ -73,54 +53,6 @@ std::optional<int> nearestBlock(const QStringList& lines, const QStringList& cod
 }
 
 }  // namespace
-
-QByteArray serializeReviewComments(const QList<ReviewComment>& comments, int lastId) {
-    QJsonArray array;
-    int highest = 0;
-    for (const ReviewComment& comment : comments) {
-        array.append(toJson(comment));
-        highest = std::max(highest, comment.id);
-    }
-    // 最後一則被刪掉後也不能讓舊回覆指向新意見。舊版會忽略沒有路徑和編號的紀錄。
-    // A late reply must never target a reused id. Older readers ignore entries without a path and id.
-    if (lastId > highest) {
-        array.append(QJsonObject{{"lastIssuedId", lastId}});
-    }
-    return QJsonDocument(array).toJson(QJsonDocument::Compact);
-}
-
-QList<ReviewComment> readReviewComments(const QByteArray& json, int* lastId) {
-    QList<ReviewComment> comments;
-    int highest = 0;
-    for (const QJsonValue& value : QJsonDocument::fromJson(json).array()) {
-        const QJsonObject object = value.toObject();
-        if (object.size() == 1 && object.contains("lastIssuedId")) {
-            highest = std::max(highest, object.value("lastIssuedId").toInt());
-            continue;
-        }
-        ReviewComment comment;
-        comment.id = object.value("id").toInt();
-        comment.path = object.value("path").toString();
-        comment.line = std::max(1, object.value("line").toInt());
-        comment.lines = std::max(1, object.value("lines").toInt(1));
-        comment.code = object.value("code").toString();
-        comment.deletedLine = object.value("deletedLine").toBool();
-        comment.text = object.value("text").toString();
-        comment.tree = object.value("tree").toString();
-        comment.written = QDateTime::fromString(object.value("written").toString(), Qt::ISODate);
-        comment.handled = object.value("handled").toBool();
-        comment.note = object.value("note").toString();
-        comment.source = object.value("source").toString();
-        if (comment.id > 0 && !comment.path.isEmpty()) {
-            highest = std::max(highest, comment.id);
-            comments.append(comment);
-        }
-    }
-    if (lastId) {
-        *lastId = highest;
-    }
-    return comments;
-}
 
 std::optional<int> locateComment(const ReviewComment& comment, const QStringList& lines) {
     if (comment.deletedLine || comment.code.trimmed().isEmpty()) {
@@ -177,7 +109,12 @@ void ReviewCommentStore::reset() {
     comments_.clear();
     waiting_.clear();
     lastId_ = 0;
-    loaded_ = loading_ = false;
+    loaded_ = loading_ = saving_ = readable_ = false;
+    file_.reset();
+    storageError_.clear();
+    storagePath_.clear();
+    localCopy_.clear();
+    emit storageChanged();
     emit changed();
 }
 
@@ -194,16 +131,10 @@ void ReviewCommentStore::whenLoaded(QObject* context, std::function<void()> read
     if (std::exchange(loading_, true)) {
         return;
     }
-    struct Loaded {
-        QList<ReviewComment> comments;
-        int lastId = 0;
-    };
-    auto loaded = std::make_shared<Loaded>();
-    queue_->run(this, [loaded](const CheckpointStore& store, const QString&) {
-        QFile file(store.folder + QLatin1StringView(kFileName));
-        if (store.isValid() && file.open(QIODevice::ReadOnly) && file.size() <= kMaxFileBytes) {
-            loaded->comments = readReviewComments(file.readAll(), &loaded->lastId);
-        }
+    file_ = std::make_shared<ReviewCommentFile>();
+    auto loaded = std::make_shared<ReviewCommentFile::Loaded>();
+    queue_->run(this, [loaded, file = file_](const CheckpointStore& store, const QString&) {
+        *loaded = file->load(store);
     }, [this, loaded, generation = generation_] {
         if (generation != generation_) {
             return;
@@ -212,6 +143,13 @@ void ReviewCommentStore::whenLoaded(QObject* context, std::function<void()> read
         lastId_ = loaded->lastId;
         loaded_ = true;
         loading_ = false;
+        readable_ = loaded->error == ReviewCommentFile::Error::None;
+        storageError_ = ReviewCommentFile::message(loaded->error);
+        storagePath_ = loaded->path;
+        emit storageChanged();
+        if (!readable_) {
+            emit problem(storageError_);
+        }
         emit changed();
         for (const auto& waiting : std::exchange(waiting_, {})) {
             waiting();
@@ -228,17 +166,58 @@ int ReviewCommentStore::openCount() const {
     return static_cast<int>(std::count_if(comments_.cbegin(), comments_.cend(), [](const ReviewComment& comment) { return !comment.handled; }));
 }
 
-void ReviewCommentStore::save() {
-    queue_->keep([json = serializeReviewComments(comments_, lastId_)](const CheckpointStore& store, const QString&) {
-        QSaveFile file(store.folder + QLatin1StringView(kFileName));
-        if (store.isValid() && file.open(QIODevice::WriteOnly) && file.write(json) == json.size()) {
-            file.commit();
-        }
-    });
+void ReviewCommentStore::retry() {
+    if (busy() || storageError_.isEmpty()) {
+        return;
+    }
+    if (readable_) {
+        persist({});
+    } else {
+        loaded_ = false;
+        whenLoaded(this, [] {});
+        emit storageChanged();
+    }
+}
+
+void ReviewCommentStore::save(std::function<void(bool)> done) {
+    persist(std::move(done));
     emit changed();
 }
 
+void ReviewCommentStore::persist(std::function<void(bool)> done) {
+    auto result = std::make_shared<ReviewCommentFile::Saved>();
+    const auto number = ++writeNumber_;
+    saving_ = true;
+    if (!storageError_.isEmpty()) {
+        emit storageChanged();
+    }
+    queue_->keep([result, file = file_, comments = comments_, lastId = lastId_](const CheckpointStore& store, const QString&) {
+        *result = file->save(store, comments, lastId);
+    }, this, [this, result, number, generation = generation_, done = std::move(done)] {
+        if (generation != generation_) {
+            return;
+        }
+        // 連續寫入時只有最後一次能更新可複製的內容 / Only the latest write can replace the user's recovery copy.
+        if (number == writeNumber_) {
+            saving_ = false;
+            localCopy_ = result->localCopy;
+            storageError_ = ReviewCommentFile::message(result->error);
+            emit storageChanged();
+            if (!storageError_.isEmpty()) {
+                emit problem(storageError_);
+            }
+        }
+        if (done) {
+            done(result->error == ReviewCommentFile::Error::None);
+        }
+    });
+}
+
 int ReviewCommentStore::issueId() {
+    if (!readable_) {
+        emit problem(storageError_);
+        return 0;
+    }
     if (lastId_ == std::numeric_limits<int>::max()) {
         emit problem(tr("No more review comment numbers are available in this project."));
         return 0;
@@ -294,22 +273,29 @@ void ReviewCommentStore::remove(int id) {
     }
 }
 
-void ReviewCommentStore::setHandled(int id, bool isHandled, const QString& note) {
+void ReviewCommentStore::setHandled(int id, bool isHandled, const QString& note, std::function<void(bool)> saved) {
     for (ReviewComment& comment : comments_) {
         if (comment.id == id) {
             comment.handled = isHandled;
             comment.note = note;
             const ReviewComment copy = comment;
-            save();
+            save(std::move(saved));
             if (isHandled) {
                 emit handled(copy);
             }
             return;
         }
     }
+    if (saved) {
+        saved(false);
+    }
 }
 
 void ReviewCommentStore::removeHandled(const QList<ReviewComment>& reviewed) {
+    // 別讓審查完成時的清理移除尚未存好的回覆 / Finishing a review must preserve the recovery copy of unsaved replies.
+    if (!storageError_.isEmpty()) {
+        return;
+    }
     QHash<int, const ReviewComment*> handled;
     for (const ReviewComment& comment : reviewed) {
         if (comment.handled) {

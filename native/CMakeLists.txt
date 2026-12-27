@@ -56,6 +56,7 @@ add_library(jeditor_core STATIC
     core/WorktreeComparison.cpp
     core/IntegrationDraft.cpp
     core/ReviewComments.cpp
+    core/ReviewCommentFile.cpp
     core/TextSearch.cpp
     core/UsageSearch.cpp
     core/NavigationPreview.cpp

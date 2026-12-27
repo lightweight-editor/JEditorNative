@@ -2,6 +2,7 @@
 // The review window: whitespace-only changes, comments over several lines, and images before and after.
 #include "core/Checkpoints.h"
 #include "core/Review.h"
+#include "core/ReviewCommentFile.h"
 #include "core/ReviewComments.h"
 #include "core/SpaceChanges.h"
 #include "ui/DiffView.h"
@@ -13,6 +14,7 @@
 
 #include <QBuffer>
 #include <QCheckBox>
+#include <QClipboard>
 #include <QComboBox>
 #include <QDir>
 #include <QFileInfo>
@@ -22,6 +24,7 @@
 #include <QListWidget>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QSaveFile>
 #include <QSignalSpy>
 #include <QTextBlock>
 #include <QToolButton>
@@ -96,6 +99,22 @@ class TestReviewView : public QObject {
     Q_OBJECT
 
     QTemporaryDir store_;
+
+    static bool writeComments(const QString& path, const QByteArray& bytes) {
+        QSaveFile file(path);
+        return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() && file.commit();
+    }
+
+    static QByteArray readComments(const QString& path) {
+        QFile file(path);
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    }
+
+    void waitForWrites(je::CheckpointQueue& queue) {
+        auto idle = std::make_shared<bool>(false);
+        queue.run(this, [](const je::CheckpointStore&, const QString&) {}, [idle] { *idle = true; });
+        QTRY_VERIFY_WITH_TIMEOUT(*idle, kTimeoutMs);
+    }
 
 private slots:
     void rememberOnlyDisplayedVersionAndRecheckComments() {
@@ -505,6 +524,120 @@ private slots:
         QVERIFY(je::reviewCommentsText({comment}).contains("a.py:2-41\n> }\n> b\n> c\n> …\n"));
         // 以前存的意見沒有行數 / Comments stored earlier have no number of lines.
         QCOMPARE(je::readReviewComments("[{\"id\":1,\"path\":\"a\",\"line\":3}]").first().lines, 1);
+    }
+
+    void protectsUnreadableComments_data() {
+        QTest::addColumn<QByteArray>("original");
+        QTest::newRow("invalid JSON") << QByteArray("[{broken");
+        QTest::newRow("empty file") << QByteArray();
+        QTest::newRow("invalid text") << QByteArray(R"([{"id":7,"path":"a","text":23}])");
+        QTest::newRow("duplicate id") << QByteArray(R"([{"id":1,"path":"a"},{"id":1,"path":"b"}])");
+        QTest::newRow("bad counter") << QByteArray(R"([{"lastIssuedId":-5}])");
+        QTest::newRow("partial row") << QByteArray(R"([{"id":8,"path":"a"},{"id":7}])");
+        QTest::newRow("oversize") << (QByteArray("[]") + QByteArray(8 * 1024 * 1024, ' '));
+    }
+
+    void protectsUnreadableComments() {
+        QFETCH(QByteArray, original);
+        TestRepo repo;
+        repo.init();
+        const auto store = je::openCheckpointStore(repo.context(), store_.path(), nullptr);
+        QVERIFY(store.isValid());
+        const QString file = store.folder + "/comments.json";
+        QVERIFY(writeComments(file, original));
+        Fixture fixture(store_.path(), repo.dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.panel.hasShownDifference(), kTimeoutMs);
+        fixture.press(Qt::Key_C);
+        auto* edit = fixture.panel.findChild<QPlainTextEdit*>("reviewCommentEdit");
+        QVERIFY(edit && edit->isVisible());
+        edit->setPlainText("Keep my draft");
+        QTest::keyClick(edit, Qt::Key_Return, Qt::ControlModifier);
+        waitForWrites(fixture.queue);
+        QVERIFY(readComments(file) == original);
+        QVERIFY(edit->isVisible());
+        QCOMPARE(edit->toPlainText(), QString("Keep my draft"));
+        auto* retry = fixture.panel.findChild<QPushButton*>("reviewCommentsRetry");
+        QVERIFY(retry && retry->isVisible());
+        auto* copyPath = fixture.panel.findChild<QPushButton*>("reviewCommentsCopyPath");
+        QVERIFY(copyPath && copyPath->isVisible());
+        if (QGuiApplication::platformName() == "offscreen") {
+            copyPath->click();
+            QCOMPARE(QDir::fromNativeSeparators(QGuiApplication::clipboard()->text()), file);
+        }
+        QVERIFY(writeComments(file, R"([{"id":17,"path":"example.txt","text":"Restored"}])"));
+        retry->click();
+        QTRY_COMPARE(fixture.comments.openCount(), 1);
+        QVERIFY(!retry->isVisible());
+        QTest::keyClick(edit, Qt::Key_Return, Qt::ControlModifier);
+        QTRY_COMPARE(fixture.comments.openCount(), 2);
+        waitForWrites(fixture.queue);
+        const auto saved = je::readReviewComments(readComments(file));
+        QCOMPARE(saved.size(), 2);
+        QCOMPARE(saved.first().text, QString("Restored"));
+        QCOMPARE(saved.last().id, 18);
+        QCOMPARE(saved.last().text, QString("Keep my draft"));
+    }
+
+    void externalCommentEditOffersCopyAndRetry() {
+        TestRepo repo;
+        repo.init();
+        const auto store = je::openCheckpointStore(repo.context(), store_.path(), nullptr);
+        QVERIFY(store.isValid());
+        const QString file = store.folder + "/comments.json";
+        const QByteArray before = R"([{"id":5,"path":"example.txt","text":"Original"}])";
+        const QByteArray after = R"([{"id":5,"path":"example.txt","text":"External"}])";
+        QVERIFY(writeComments(file, before));
+        Fixture fixture(store_.path(), repo.dir.path());
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.comments.openCount(), 1, kTimeoutMs);
+        QVERIFY(writeComments(file, after));
+        fixture.comments.setHandled(5, true, "Local reply");
+        waitForWrites(fixture.queue);
+        QCOMPARE(readComments(file), after);
+        auto* retry = fixture.panel.findChild<QPushButton*>("reviewCommentsRetry");
+        auto* copy = fixture.panel.findChild<QPushButton*>("reviewCommentsCopyLocal");
+        QVERIFY(retry && copy && retry->isVisible() && copy->isVisible());
+        const auto shown = fixture.comments.comments();
+        fixture.comments.removeHandled(shown);
+        waitForWrites(fixture.queue);
+        QCOMPARE(fixture.comments.comments(), shown);
+        QCOMPARE(je::readReviewComments(fixture.comments.localCopy()), shown);
+        retry->click();
+        waitForWrites(fixture.queue);
+        QCOMPARE(readComments(file), after);
+        if (QGuiApplication::platformName() == "offscreen") {
+            copy->click();
+            const auto backup = je::readReviewComments(QGuiApplication::clipboard()->text().toUtf8());
+            QCOMPARE(backup.size(), 1);
+            QCOMPARE(backup.first().note, QString("Local reply"));
+            QCOMPARE(backup.first().text, QString("Original"));
+        }
+        QVERIFY(writeComments(file, before));
+        retry->click();
+        QTRY_VERIFY(!retry->isVisible());
+        const auto saved = je::readReviewComments(readComments(file));
+        QCOMPARE(saved.size(), 1);
+        QCOMPARE(saved.first().note, QString("Local reply"));
+    }
+
+    void oversizedCommentWriteLeavesTheReadableCopyAlone() {
+        TestRepo repo;
+        repo.init();
+        const auto store = je::openCheckpointStore(repo.context(), store_.path(), nullptr);
+        QVERIFY(store.isValid());
+        je::ReviewCommentFile file;
+        const auto loaded = file.load(store);
+        QCOMPARE(loaded.error, je::ReviewCommentFile::Error::None);
+        je::ReviewComment comment{.id = 1, .path = "a.txt", .line = 1, .text = "before"};
+        QCOMPARE(file.save(store, {comment}, 1).error, je::ReviewCommentFile::Error::None);
+        const auto before = readComments(loaded.path);
+        comment.text = QString(8 * 1024 * 1024, u'x');
+        const auto result = file.save(store, {comment}, 1);
+        QCOMPARE(result.error, je::ReviewCommentFile::Error::TooLarge);
+        QVERIFY(result.localCopy.size() > 8 * 1024 * 1024);
+        QCOMPARE(readComments(loaded.path), before);
+        comment.text = "after";
+        QCOMPARE(file.save(store, {comment}, 1).error, je::ReviewCommentFile::Error::None);
+        QCOMPARE(je::readReviewComments(readComments(loaded.path)), QList{comment});
     }
 
     void legacyCommentNumbersAndRetiredNumbers() {
