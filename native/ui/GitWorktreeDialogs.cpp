@@ -359,7 +359,7 @@ GitWorktreesDialog::GitWorktreesDialog(QWidget* parent, GitRepository* repositor
                                         [this](QWidget* owner, const WorktreeComparison& sample) {
                                             compare(owner, sample.left.source, &sample);
                                         });
-        matrix->open();
+        matrix->show();
     });
     connect(list_, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem*, int column) {
         if (column == FolderColumn) {
@@ -380,6 +380,12 @@ GitWorktreesDialog::GitWorktreesDialog(QWidget* parent, GitRepository* repositor
     connect(repository_, &GitRepository::rootChanged, this, &QDialog::reject);
     updateButtons();
     refresh();
+}
+
+void GitWorktreesDialog::done(int result) {
+    if (IntegrationDraftDialog::closeUnder(this)) {
+        QDialog::done(result);
+    }
 }
 
 GitWorktreesDialog::~GitWorktreesDialog() {
@@ -425,25 +431,25 @@ void GitWorktreesDialog::compare(QWidget* parent, const GitWorktree& first, cons
             const auto integration = hooks_.integration;
             const QPointer<GitWorktreesDialog> guard(this);
             accept();
-            if (guard) {
+            if (guard && result() == QDialog::Accepted) {
                 integration(report);
             }
         };
     }
     auto* dialog = new WorktreeComparisonDialog(parent, first, trees, hooks_.checkpointsFolder, bool(hooks_.coordinate),
-                                                sampled, repository_->root(), std::move(publish));
+                                                sampled, repository_->root(), std::move(publish), hooks_.draft);
     connect(dialog, &QDialog::accepted, this, [this, dialog] {
         const auto draft = dialog->coordination();
         const auto coordinate = hooks_.coordinate;
         if (coordinate && !draft.items.isEmpty()) {
             const QPointer<GitWorktreesDialog> guard(this);
             accept();
-            if (guard) {
+            if (guard && result() == QDialog::Accepted) {
                 coordinate(draft);
             }
         }
     }, Qt::SingleShotConnection);
-    dialog->open();
+    dialog->show();
 }
 
 void GitWorktreesDialog::refresh() {

@@ -2,6 +2,7 @@
 
 #include "core/LspTypes.h"
 #include "core/WorkerPools.h"
+#include "ui/CodeEditor.h"
 #include "ui/UiMetrics.h"
 
 #include <QComboBox>
@@ -83,6 +84,12 @@ WorktreePairs::WorktreePairs(QWidget* parent, QList<GitWorktree> trees, QString 
     connect(open_, &QPushButton::clicked, this, [this, openPair] { openPair(this, cells_.at(selected()).result); });
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     refresh(-1);
+}
+
+void WorktreePairs::done(int result) {
+    if (IntegrationDraftDialog::closeUnder(this)) {
+        QDialog::done(result);
+    }
 }
 
 WorktreePairs::~WorktreePairs() {
@@ -260,9 +267,10 @@ QString previewText(const WorktreeVersion& version, const TreeChange& file) {
 }  // namespace
 
 WorktreeIntegrationDialog::WorktreeIntegrationDialog(QWidget* parent, const WorktreeComparison& comparison, QList<IntegrationSelection> selected,
-                                                     const QList<GitWorktree>& trees, const QString& checkpoints, const QString& project, Publish publish)
+                                                     const QList<GitWorktree>& trees, const QString& checkpoints, const QString& project, Publish publish,
+                                                     const IntegrationDraftHooks& draft)
     : QDialog(parent), comparison_(comparison), selected_(std::move(selected)), checkpoints_(checkpoints), project_(project),
-      destination_(new QComboBox(this)), status_(new QLabel(this)), files_(new QTreeWidget(this)), decision_(new QComboBox(this)),
+      draft_(draft), destination_(new QComboBox(this)), status_(new QLabel(this)), files_(new QTreeWidget(this)), decision_(new QComboBox(this)),
       reason_(new QLineEdit(this)), refresh_(new QPushButton(this)) {
     setAttribute(Qt::WA_DeleteOnClose);
     setWindowTitle(tr("Check Integration"));
@@ -286,11 +294,19 @@ WorktreeIntegrationDialog::WorktreeIntegrationDialog(QWidget* parent, const Work
     layout->addWidget(status_);
     layOutReview(layout);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
+    adopt_ = buttons->addButton(tr("Preview in Editor…"), QDialogButtonBox::ActionRole);
+    adopt_->setObjectName("previewAdoption");
+    adopt_->setVisible(bool(draft_.editor));
+    connect(adopt_, &QPushButton::clicked, this, &WorktreeIntegrationDialog::openDraft);
     publish_ = buttons->addButton(tr("Use in Acceptance"), QDialogButtonBox::ActionRole);
     publish_->setVisible(bool(publish));
     layout->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(publish_, &QPushButton::clicked, this, [this, publish] {
+        if (previewDraft_ || refreshRequired_ || hasUnsavedDraft()) {
+            updateButton();
+            return;
+        }
         const auto report = check_.report;
         accept();
         publish(report);
@@ -362,6 +378,7 @@ void WorktreeIntegrationDialog::refresh() {
     stop();
     files_->clear();
     preview();
+    adopt_->setEnabled(false);
     publish_->setEnabled(false);
     if (destination_->currentIndex() < 0) {
         status_->setText(tr("Choose the integration worktree…"));
@@ -371,7 +388,7 @@ void WorktreeIntegrationDialog::refresh() {
     refresh_->setText(tr("Cancel"));
     token_ = std::make_shared<std::atomic_bool>(false);
     auto* watcher = new QFutureWatcher<IntegrationCheck>(this);
-    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, token = token_] {
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, token = token_, unsaved = hasUnsavedDraft()] {
         watcher->deleteLater();
         if (token != token_ || token->load()) {
             return;
@@ -383,6 +400,7 @@ void WorktreeIntegrationDialog::refresh() {
             return;
         }
         check_ = result;
+        refreshRequired_ = unsaved || hasUnsavedDraft();
         fill();
     });
     watcher->setFuture(QtConcurrent::run(pairPool(), &checkIntegration, comparison_, selected_, destination_->currentData().toString(),
@@ -416,6 +434,8 @@ void WorktreeIntegrationDialog::fill() {
                        .arg(report.tree.left(kShort)).arg(changed);
     if (pathKey(project_) != pathKey(report.destination)) {
         text += u'\n' + tr("Open this comparison in the destination window to use it in acceptance.");
+    } else if (refreshRequired_) {
+        text += u'\n' + tr("Save in the editor and refresh before using this report in acceptance.");
     }
     status_->setText(text);
     files_->setCurrentItem(files_->topLevelItem(0));
@@ -506,7 +526,65 @@ void WorktreeIntegrationDialog::updateButton() {
     const bool explained = std::all_of(report.items.begin(), report.items.end(), [](const IntegrationItem& item) {
         return item.decision == IntegrationDecision::Pending || !item.reason.trimmed().isEmpty();
     });
-    publish_->setEnabled(explained && !report.items.isEmpty() && pathKey(project_) == pathKey(report.destination));
+    const bool here = !report.items.isEmpty() && pathKey(project_) == pathKey(report.destination);
+    publish_->setEnabled(here && explained && !refreshRequired_ && !previewDraft_ && !hasUnsavedDraft());
+    QList<ChangeRef> refs;
+    for (int i = 0; i < report.items.size() && i < selected_.size(); ++i) {
+        const auto& item = report.items.at(i);
+        if (selected_.at(i).segment && item.status != IntegrationStatus::Same) {
+            refs.append(changeRef(report, item));
+        }
+    }
+    const bool activeProject = !draft_.project || pathKey(draft_.project()) == pathKey(report.destination);
+    adopt_->setEnabled(here && activeProject && bool(draft_.editor) && validAdoptionSelection(refs) && !previewDraft_);
+    adopt_->setToolTip(refs.isEmpty() ? tr("Analyze overlaps and select a missing segment in the comparison.")
+                                      : tr("Review up to 20 files and 100 changes in the destination window."));
+}
+
+bool WorktreeIntegrationDialog::hasUnsavedDraft() const {
+    for (const auto& path : adopted_) {
+        auto* editor = draft_.editor(project_, path, IntegrationDraftHooks::Access::Find);
+        if (editor && (editor->isSaving() || editor->document()->isModified())) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void WorktreeIntegrationDialog::openDraft() {
+    if (previewDraft_ || !adopt_->isEnabled()) {
+        return;
+    }
+    previewDraft_ = new IntegrationDraftDialog(this, comparison_, check_, selected_, checkpoints_, draft_, static_cast<int>(current()));
+    destination_->setEnabled(false);
+    refresh_->setEnabled(false);
+    updateButton();
+    connect(previewDraft_, &IntegrationDraftDialog::adopted, this, [this](const QString& path) {
+        if (!adopted_.contains(path)) {
+            adopted_.append(path);
+        }
+        refreshRequired_ = true;
+        status_->setText(tr("Save in the editor and refresh before using this report in acceptance."));
+    });
+    connect(previewDraft_, &QDialog::finished, this, [this](int result) {
+        previewDraft_.clear();
+        destination_->setEnabled(true);
+        refresh_->setEnabled(true);
+        if (result == QDialog::Accepted) {
+            refresh();
+        } else {
+            updateButton();
+        }
+    });
+    previewDraft_->show();
+}
+
+void WorktreeIntegrationDialog::done(int result) {
+    if (previewDraft_ && !previewDraft_->close()) {
+        return;
+    }
+    stop();
+    QDialog::done(result);
 }
 
 }  // namespace je

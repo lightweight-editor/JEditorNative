@@ -113,9 +113,11 @@ bool previewable(Kind kind) {
 
 WorktreeComparisonDialog::WorktreeComparisonDialog(QWidget* parent, const GitWorktree& first, const QList<GitWorktree>& worktrees,
                                                    const QString& checkpoints, bool canCoordinate, const WorktreeComparison* sampled,
-                                                   const QString& project, std::function<void(const IntegrationReport&)> publish)
+                                                   const QString& project, std::function<void(const IntegrationReport&)> publish,
+                                                   const IntegrationDraftHooks& draft)
     : QDialog(parent), first_(first.path), checkpoints_(checkpoints), firstLabel_(new QLabel(this)), second_(new QComboBox(this)), status_(new QLabel(this)),
-      files_(new QTreeWidget(this)), preview_(new QVBoxLayout), message_(new QLabel(this)), trees_(worktrees), project_(project), publish_(std::move(publish)) {
+      files_(new QTreeWidget(this)), preview_(new QVBoxLayout), message_(new QLabel(this)), trees_(worktrees), project_(project),
+      publish_(std::move(publish)), draft_(draft) {
     setAttribute(Qt::WA_DeleteOnClose);
     setWindowTitle(tr("Compare Worktrees"));
     resize(scaled(kWidth), scaled(kHeight));
@@ -187,6 +189,12 @@ void WorktreeComparisonDialog::layOutFiles(QVBoxLayout* layout) {
     splitter->addWidget(area);
     splitter->setStretchFactor(1, 1);
     layout->addWidget(splitter, 1);
+}
+
+void WorktreeComparisonDialog::done(int result) {
+    if (IntegrationDraftDialog::closeUnder(this)) {
+        QDialog::done(result);
+    }
 }
 
 WorktreeComparisonDialog::~WorktreeComparisonDialog() {
@@ -792,8 +800,8 @@ void WorktreeComparisonDialog::inspectIntegration() {
             }
         }
     }
-    auto* dialog = new WorktreeIntegrationDialog(this, comparison_, std::move(selected), trees_, checkpoints_, project_, publish_);
-    dialog->open();
+    auto* dialog = new WorktreeIntegrationDialog(this, comparison_, std::move(selected), trees_, checkpoints_, project_, publish_, draft_);
+    dialog->show();
 }
 
 void WorktreeComparisonDialog::cancelAnalysis() {

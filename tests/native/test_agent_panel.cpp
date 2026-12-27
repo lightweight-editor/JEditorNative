@@ -360,6 +360,70 @@ private slots:
         draft->reject();
     }
 
+    void returningGapsIsOptInAndBoundToTheAssignedAgent() {
+        if (!QFileInfo::exists(qEnvironmentVariable("JEDITOR_TEST_PYTHON"))) {
+            QSKIP("JEDITOR_TEST_PYTHON does not name a Python");
+        }
+        Window w;
+        auto* original = startAgent(w, "original");
+        QTRY_VERIFY_WITH_TIMEOUT(!w.agents->agents().isEmpty() && w.agents->canReceive(w.agents->agents().first()), kTimeoutMs);
+        w.find<QToolButton>("agentHandoff")->click();
+        auto* draft = w.window.findChild<je::AgentHandoffDialog*>();
+        auto* paste = draft->findChild<QPushButton*>("handoffPaste");
+        auto* target = draft->findChild<QComboBox*>("handoffRecipient");
+        auto* preview = draft->findChild<QPlainTextEdit*>("handoffPreview");
+        QSignalSpy delivered(draft, &je::AgentHandoffDialog::pasted);
+        prepareAssignment(draft);
+        QTRY_VERIFY_WITH_TIMEOUT(draft->teamSummary().contains("Original"), kTimeoutMs);
+        target->setCurrentIndex(0);
+        paste->click();
+        QTRY_COMPARE_WITH_TIMEOUT(delivered.size(), 1, kTimeoutMs);
+        QTRY_VERIFY_WITH_TIMEOUT(read(w.root + "/original.bin").contains("Check cart"), kTimeoutMs);
+        const auto before = read(w.root + "/original.bin");
+        startAgent(w, "unrelated");
+        QTRY_COMPARE_WITH_TIMEOUT(w.agents->agents().size(), 2, kTimeoutMs);
+        draft->edit();
+        onDialog(draft, "integrationRows", [](QDialog* check) {
+            check->findChild<QTreeWidget*>("integrationRows")->topLevelItem(0)->setCheckState(2, Qt::Checked);
+            for (auto* combo : check->findChildren<QComboBox*>()) {
+                const int owner = combo->findText("Original");
+                if (owner > 0) {
+                    combo->setCurrentIndex(owner);
+                    emit combo->activated(owner);
+                }
+            }
+            for (auto* action : check->findChildren<QPushButton*>()) {
+                if (action->text() == "Return gaps" && action->isEnabled()) {
+                    action->click();
+                    return;
+                }
+            }
+            check->reject();
+        });
+        draft->findChild<QPushButton*>("handoffIntegration")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(preview->toPlainText().contains("Please fix"), kTimeoutMs);
+        QVERIFY(!paste->isEnabled());
+        QCOMPARE(target->count(), 1);
+        QCOMPARE(target->currentIndex(), -1);
+        QVERIFY(target->itemText(0).endsWith(original->name()));
+        QVERIFY(!preview->toPlainText().contains("Check cart"));
+        auto* items = draft->findChild<QListWidget*>("handoffItems");
+        QVERIFY(items->count() >= 2);
+        for (int i = 0; i < items->count(); ++i) QCOMPARE(items->item(i)->checkState(), Qt::Unchecked);
+        items->item(1)->setCheckState(Qt::Checked);
+        QVERIFY(!paste->isEnabled());
+        target->setCurrentIndex(0);
+        QVERIFY(paste->isEnabled());
+        QVERIFY(preview->toPlainText().contains("No local test cases"));
+        QVERIFY(!preview->toPlainText().contains("Check cart"));
+        QCOMPARE(read(w.root + "/original.bin"), before);
+        QVERIFY(read(w.root + "/unrelated.bin").isEmpty());
+        paste->click();
+        QTRY_COMPARE_WITH_TIMEOUT(delivered.size(), 2, kTimeoutMs);
+        QTRY_VERIFY_WITH_TIMEOUT(read(w.root + "/original.bin").contains("No local test cases"), kTimeoutMs);
+        QVERIFY(read(w.root + "/unrelated.bin").isEmpty());
+    }
+
     void pastedScopeUpdatesRequireTheOriginalRecipient() {
         if (!QFileInfo::exists(qEnvironmentVariable("JEDITOR_TEST_PYTHON"))) {
             QSKIP("JEDITOR_TEST_PYTHON does not name a Python");
@@ -892,6 +956,23 @@ private slots:
         QVERIFY(je::satisfiesChanges(report, first.links));
         QVERIFY(!je::satisfiesChanges(report, team.checks.value(1).links));
         QVERIFY(!team.checks.value(1).reopen);
+        team.checks[0].orders = {{77, 79}};
+        QString impact;
+        QString unassigned;
+        QTimer::singleShot(0, &parent, [&] {
+            auto* changes = parent.findChild<QTreeWidget*>("impactChanges");
+            changes->setCurrentItem(changes->topLevelItem(0));
+            if (auto* trace = parent.findChild<QPlainTextEdit*>("impactTrace")) {
+                impact = trace->toPlainText();
+                changes->setCurrentItem(changes->topLevelItem(1));
+                unassigned = trace->toPlainText();
+            }
+            parent.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();
+        });
+        QVERIFY(!je::reviewImpact(&parent, team, 0, &report, nullptr, {}, plan));
+        QVERIFY2(impact.contains("Bound refund") && impact.contains("Report") && impact.contains("#77"), qPrintable(impact));
+        QVERIFY(unassigned.contains("Unassigned"));
+        team.checks[0].orders.clear();
         report.tree = "later";
         QTimer::singleShot(0, &parent, [&] {
             auto* changes = parent.findChild<QTreeWidget*>("impactChanges");
@@ -924,6 +1005,7 @@ private slots:
                 draft->findChild<QPushButton*>("teamAdd")->click();
                 draft->findChild<QTreeWidget*>("teamItems")->topLevelItem(0)->setCheckState(0, Qt::Checked);
                 draft->findChild<QPushButton*>("teamConfirm")->click();
+                draft->invalidateTeamReview();
                 ++step;
                 name->window()->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Save)->click();
             } else if (auto* choice = draft->findChild<QComboBox*>("integrationChoice"); choice && choice->isVisible()) {
@@ -946,6 +1028,8 @@ private slots:
         draft->findChild<QPushButton*>("handoffTeam")->click();
         QTRY_COMPARE_WITH_TIMEOUT(step, 1, kTimeoutMs);
         auto* check = draft->findChild<QPushButton*>("handoffIntegration");
+        QTRY_VERIFY_WITH_TIMEOUT(draft->teamSummary().contains("My check"), kTimeoutMs);
+        QVERIFY(check->isEnabled());
         check->click();
         QTRY_COMPARE_WITH_TIMEOUT(step, 2, kTimeoutMs);
         QVERIFY(allowed);

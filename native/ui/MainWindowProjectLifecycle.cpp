@@ -284,7 +284,7 @@ void MainWindow::closeProject() {
         return;
     }
     if (!confirmClose(editors(), [this] { closeProject(); }) ||
-        (handoff_ && !handoff_->canCloseTransfer()) || !confirmStopProjectProcesses()) {
+        !closeCollaborationDialogs() || !confirmStopProjectProcesses()) {
         return;
     }
     leaveProject();

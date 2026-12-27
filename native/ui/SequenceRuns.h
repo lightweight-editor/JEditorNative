@@ -58,6 +58,7 @@ public:
     bool run(const SequenceSample& source, const SequencePlan& plan, const SequenceLink& link = {});
     bool runFull(const SequenceSample& source);
     SequenceReview review(const SequenceRule& rule, const QString& tree) const;
+    SequenceTrial failureForReturn(const SequenceRule& rule, const QString& tree) const;
     QString project() const;
     QList<int> observations(const SourceRef& source, const QString& criterion) const;
     QString observation(int session) const;

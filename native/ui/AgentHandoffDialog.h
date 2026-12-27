@@ -42,6 +42,8 @@ public:
     void openCollaborationIssue(const QString& key);
     void invalidateTeamReview();
     void setIntegration(const IntegrationReport& report);
+    QString integrationOwner(const ChangeRef& ref) const;
+    QString integrationImpact(const ChangeRef& ref) const;
     void setBranchProvider(std::function<QString()> provider) { branch_ = std::move(provider); }
     QString branch() const { return branch_ ? branch_() : QString(); }
     void fillRecent(QMenu* menu, const QString& terminal);

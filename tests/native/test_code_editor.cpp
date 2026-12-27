@@ -1,4 +1,5 @@
 #include "core/BackgroundTasks.h"
+#include "core/IntegrationDraft.h"
 #include "core/LargeFile.h"
 #include "syntax/DocumentMirror.h"
 #include "syntax/SyntaxTree.h"
@@ -14,6 +15,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QClipboard>
+#include <QCryptographicHash>
 #include <QFile>
 #include <QLabel>
 #include <QLineEdit>
@@ -76,6 +78,77 @@ class TestCodeEditor : public QObject {
     Q_OBJECT
 
 private slots:
+    void adoptingSelectedEditsIsOneUndoAndNeverWrites() {
+        QTemporaryDir dir;
+        const QByteArray disk = QString::fromUtf8("費用😀\r\nold\r\nsame\r\nlast\r\n").toUtf8();
+        je::AdoptionFile file;
+        file.path = writeFile(dir, "cases.txt", disk);
+        file.digests.back() = QCryptographicHash::hash(disk, QCryptographicHash::Sha256);
+        file.encoding = "UTF-8";
+        file.separator = "\r\n";
+        je::CodeEditor editor;
+        QVERIFY(editor.loadFile(file.path, nullptr));
+        const QString original = editor.currentText();
+        editor.insertPlainText("my case\n");
+        const QString before = editor.currentText();
+        const int revision = editor.textRevision();
+        const int first = static_cast<int>(before.indexOf("old"));
+        const int last = static_cast<int>(before.indexOf("last"));
+        const QList<je::AdoptionEdit> edits{{first, "old", "new"}, {last, "last", "final"}};
+        QVERIFY(!editor.applyAdoption(file, revision, {edits.first(), {last, "stale", "fail"}}));
+        QVERIFY(!editor.applyAdoption(file, revision, {edits.first(), {first + 1, "ld", "fail"}}));
+        QVERIFY(!editor.applyAdoption(file, revision, {edits.first(), {999, "", "fail"}}));
+        QCOMPARE(editor.currentText(), before);
+        QVERIFY(editor.applyAdoption(file, revision, edits));
+        const QString adopted = QString(before).replace("old", "new").replace("last", "final");
+        QCOMPARE(editor.currentText(), adopted);
+        QVERIFY(editor.document()->isModified());
+        QCOMPARE(editor.lineSeparator(), "\r\n");
+        QCOMPARE(readFile(file.path), disk);
+        editor.insertPlainText("later");
+        QVERIFY(!editor.applyAdoption(file, revision, edits));
+        editor.undo();
+        QCOMPARE(editor.currentText(), adopted);
+        editor.undo();
+        QCOMPARE(editor.currentText(), before);
+        QVERIFY(!editor.applyAdoption(file, revision, edits));
+        editor.undo();
+        QCOMPARE(editor.currentText(), original);
+        editor.redo();
+        editor.redo();
+        QCOMPARE(editor.currentText(), adopted);
+        QCOMPARE(readFile(file.path), disk);
+    }
+
+    void adoptionRequiresAnUnchangedEditablePrimaryDocument() {
+        QTemporaryDir dir;
+        je::AdoptionFile file;
+        file.path = writeFile(dir, "file.txt", "original\n");
+        file.digests.back() = QCryptographicHash::hash("original\n", QCryptographicHash::Sha256);
+        file.encoding = "UTF-8";
+        file.separator = "\n";
+        je::CodeEditor editor;
+        QVERIFY(editor.loadFile(file.path, nullptr));
+        QVERIFY(editor.canAdopt(file));
+        je::CodeEditor split(&editor);
+        QVERIFY(!split.canAdopt(file));
+        editor.setReadOnly(true);
+        QVERIFY(!editor.canAdopt(file));
+        editor.setReadOnly(false);
+        editor.beginOthersChange();
+        QVERIFY(!editor.canAdopt(file));
+        editor.endOthersChange();
+        editor.setLineSeparator("\r\n");
+        QVERIFY(!editor.canAdopt(file));
+        editor.setLineSeparator("\n");
+        file.path = writeFile(dir, "different.txt", "original\n");
+        QVERIFY(!editor.canAdopt(file));
+        QVERIFY(editor.loadFile(file.path, nullptr));
+        QVERIFY(editor.canAdopt(file));
+        writeFile(dir, "different.txt", "external edit\n");
+        QVERIFY(!editor.canAdopt(file));
+    }
+
     void restoringALargeRevisionIsUndoableAndKeepsTheOriginalDiskVersion() {
         QTemporaryDir dir;
         const auto path = writeFile(dir, "history.txt", "old\r\n");

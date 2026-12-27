@@ -425,6 +425,18 @@ An item without specific links still checks the full report when changes are req
 After a version change, inspect the old links and confirm replacements. Use **Reopen this item** for outstanding work.
 **Share changes…** lists differences from the last accepted decision. Check individual fields and review the preview before copying.
 
+Select a range in **Changes** to see its linked criteria, downstream assignments and trial numbers.
+**Unassigned** means you still need to link the range. A matching filename alone does not establish a link.
+
+To follow up, choose one recipient for the selected gap, then choose **Return gaps**. Review the issues
+assigned to that person. Check each criterion, unresolved change, failing step or question you want to include.
+Every item starts unchecked. A source range refers to the common ancestor. The draft omits the working copy,
+failure logs and debugger values. If only the terminal is known, confirm who is using it before selecting it.
+**Paste Only** leaves the text in the terminal for you to send. Repeat for the next person.
+
+The summary lists outstanding cases and environments. A preview, an edit or a partial run leaves acceptance
+open. Run the required checks against the current saved version and review the full report before accepting.
+
 ### Connect over HTTP
 
 For programs that can only use HTTP, turn on **Tools › MCP Server › Serve over HTTP**, then choose **Copy HTTP Client

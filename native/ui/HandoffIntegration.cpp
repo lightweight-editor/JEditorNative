@@ -1,5 +1,6 @@
 #include "ui/AgentHandoffDialog.h"
 
+#include "core/HandoffGaps.h"
 #include "core/LspTypes.h"
 #include "core/ReviewComments.h"
 #include "core/Settings.h"
@@ -53,7 +54,9 @@ struct Assessment {
     bool current;
 
     QStringList partGaps(const HandoffTeam& work, int index) const;
-    QStringList gaps(const HandoffTeam& work, int row) const;
+    QStringList gaps(const HandoffTeam& work, int row, int recipient = -1) const;
+    std::optional<QStringList> forOwner(const HandoffTeam& work, int row, int owner) const;
+    RemainingWork remaining(const HandoffTeam& work, int owner) const;
     QStringList evidence(const HandoffTeam& work) const;
     QStringList details(const HandoffTeam& work, int row) const;
     QMap<int, QStringList> snapshot(const HandoffTeam& work) const;
@@ -63,9 +66,14 @@ QStringList Assessment::partGaps(const HandoffTeam& work, int index) const {
     const auto& part = work.parts.at(index);
     auto gaps = work.blockers(index, history, tree);
     if (work.scopePending(index)) gaps << Dialog::tr("Confirm the updated scope.");
-    if (part.role == PartRole::Self) {
-        if (part.localTests && !tests.handoffVerified(part.localTests, tree))
+    const auto requireTests = [&] {
+        if (!tests.handoffVerified(part.testKey(), tree)) {
             gaps << Dialog::tr("Run all targets on this version.");
+            gaps << tests.handoffGaps(part.testKey(), tree, false, false);
+        }
+    };
+    if (part.role == PartRole::Self) {
+        if (part.localTests) requireTests();
         if (tree.isEmpty() || tree != part.confirmed) {
             gaps << Dialog::tr("Confirm this part in the work plan.");
         }
@@ -86,13 +94,11 @@ QStringList Assessment::partGaps(const HandoffTeam& work, int index) const {
             gaps << Dialog::tr("Open or missing comment #%1").arg(id);
         }
     }
-    if (receipt->needsTests() && !tests.handoffVerified(part.receipt, tree)) {
-        gaps << Dialog::tr("Run all targets on this version.");
-    }
+    if (receipt->needsTests()) requireTests();
     return gaps;
 }
 
-QStringList Assessment::gaps(const HandoffTeam& work, int row) const {
+QStringList Assessment::gaps(const HandoffTeam& work, int row, int recipient) const {
     const auto checks = work.checks.value(row);
     const auto& item = work.source.items.at(row);
     QStringList result;
@@ -102,9 +108,7 @@ QStringList Assessment::gaps(const HandoffTeam& work, int row) const {
     for (int index : work.owners(row)) {
         const auto& part = work.parts.at(index);
         peers += part.role == PartRole::Review;
-        if (!work.selected.contains(index)) {
-            continue;
-        }
+        if (!work.selected.contains(index) || (recipient >= 0 && recipient != index)) continue;
         found = true;
         const auto* receipt = history.find(part.receipt);
         if ((part.localTests || (receipt && receipt->needsTests())) && (!item.nodeId.isEmpty() || checks.reproduction || checks.coverage)) {
@@ -135,7 +139,7 @@ QStringList Assessment::gaps(const HandoffTeam& work, int row) const {
         result << Dialog::tr("Reopened for review");
     }
     for (const auto& question : work.questions) {
-        if (question.rows.contains(row) && question.answer.isEmpty()) {
+        if (recipient < 0 && question.rows.contains(row) && question.answer.trimmed().isEmpty()) {
             result << Dialog::tr("Awaiting clarification: %1").arg(question.question);
         }
     }
@@ -146,6 +150,39 @@ QStringList Assessment::gaps(const HandoffTeam& work, int row) const {
         result << Dialog::tr("Resolve the reviews first.");
     }
     result.removeDuplicates();
+    return result;
+}
+
+std::optional<QStringList> Assessment::forOwner(const HandoffTeam& work, int row, int owner) const {
+    if (owner < 0 || owner >= work.parts.size() || work.checks.value(row).owner != owner
+        || !work.parts.at(owner).rows.contains(row) || !work.selected.contains(owner)) return {};
+    const auto all = gaps(work, row);
+    if (all.isEmpty()) return {};
+    auto reasons = gaps(work, row, owner);
+    reasons.removeIf([&](const auto& reason) { return !all.contains(reason); });
+    const auto open = [row](const Clarification& question) {
+        return question.rows.contains(row) && question.answer.trimmed().isEmpty();
+    };
+    if (reasons.isEmpty() && !std::any_of(work.questions.cbegin(), work.questions.cend(), open)) return {};
+    return reasons;
+}
+
+RemainingWork Assessment::remaining(const HandoffTeam& work, int owner) const {
+    RemainingWork result;
+    result.tree = tree;
+    auto* runs = tests.sequences();
+    for (int i = 0; i < work.source.items.size(); ++i) {
+        const auto reasons = forOwner(work, i, owner);
+        if (!reasons) continue;
+        result.reasons.insert(i, *reasons);
+        const int session = work.source.items.at(i).sequenceSession;
+        if (session && runs->current(session, tree)) result.observations.insert(session);
+        const auto rule = work.checks.value(i);
+        for (const auto& order : rule.orders) {
+            const auto failed = runs->failureForReturn(order, tree);
+            if (failed.session > 0) result.trials.insert(order.after, failed);
+        }
+    }
     return result;
 }
 
@@ -411,7 +448,9 @@ void Check::fillOwners() {
     }
     const int index = owner->findData(work.checks.value(row).owner);
     owner->setCurrentIndex(qMax(0, index));
-    send->setEnabled(row >= 0 && index > 0 && !assessment.gaps(work, row).isEmpty());
+    const bool valid = !assessment.tree.isEmpty() && (!assessment.report || assessment.current);
+    send->setEnabled(valid && row >= 0 && !rows->topLevelItem(row)->isHidden() && index > 0
+                     && assessment.forOwner(work, row, owner->currentData().toInt()).has_value());
 }
 
 void Check::updateOwner(int index) {
@@ -480,6 +519,26 @@ void Check::refresh() {
 
 }  // namespace
 
+QString AgentHandoffDialog::integrationOwner(const ChangeRef& ref) const {
+    QStringList names;
+    for (int row = 0; row < team_.source.items.size(); ++row) {
+        const auto rule = team_.checks.value(row);
+        if (!rule.links.contains(ref)) continue;
+        const auto owners = team_.owners(row);
+        for (int index : owners) {
+            if (!owners.contains(rule.owner) || rule.owner == index) {
+                const auto& name = team_.parts.at(index).name;
+                if (!names.contains(name)) names.append(name);
+            }
+        }
+    }
+    return names.join(QStringLiteral(", "));
+}
+
+QString AgentHandoffDialog::integrationImpact(const ChangeRef& ref) const {
+    return impactText(team_, ref);
+}
+
 void AgentHandoffDialog::setIntegration(const IntegrationReport& report) {
     if (pathKey(report.destination) != pathKey(project_) || project_ != queue_->project() || report.items.isEmpty()) {
         return;
@@ -488,6 +547,7 @@ void AgentHandoffDialog::setIntegration(const IntegrationReport& report) {
     edit();
     notice_ = tr("Integration report attached. Open Check integration to verify it.");
     updatePreview();
+    if (!team_.parts.isEmpty() && form_->isEnabled() && draft_.empty()) checkTeam();
 }
 
 void AgentHandoffDialog::sampleTeam(std::function<void(const QString&, bool)> ready) {
@@ -610,44 +670,28 @@ void AgentHandoffDialog::returnGaps(int row, const QString& tree, bool current) 
         return;
     }
     const int index = team_.checks.value(row).owner;
-    if (index < 0 || !team_.selected.contains(index)) {
-        return;
-    }
+    if (index < 0 || index >= team_.parts.size() || !team_.selected.contains(index)) return;
     const auto& part = team_.parts.at(index);
     const auto* receipt = history_.find(part.receipt);
-    if (!receipt) {
+    if (!receipt) return;
+    const Assessment assessment{history_, *comments_, *tests_, integration_.get(), tree, current};
+    draft_ = gapDraft(team_, index, current ? integration_.get() : nullptr, assessment.remaining(team_, index));
+    if (draft_.empty()) {
+        notice_ = tr("No remaining issues for this assignment.");
+        updatePreview();
         return;
     }
-    const Assessment assessment{history_, *comments_, *tests_, integration_.get(), tree, current};
-    for (int i = 0; i < team_.source.items.size(); ++i) {
-        if (!part.rows.contains(i) || team_.checks.value(i).owner != index) {
-            continue;
-        }
-        const auto gaps = assessment.gaps(team_, i);
-        if (!gaps.isEmpty()) {
-            const auto& source = team_.source.items.at(i);
-            HandoffItem issue{Kind::Criterion, tr("Acceptance criterion"), itemName(source) + u'\n' + gaps.join(u'\n')};
-            issue.external = source.external;
-            draft_.items.append(issue);
-        }
-    }
-    if (!draft_.items.isEmpty()) {
-        draft_.purpose = HandoffPurpose::Return;
-        draft_.source = receipt->number;
-        draft_.goal = tr("Please fix these remaining issues.");
-        verification_ = tests_->handoffSummary(receipt->number);
-        verificationRevision_ = tests_->handoffRevision(receipt->number);
-        activeVersion_ = tree;
-        gapsUnchanged_ = [this, report = integration_, tree, current, evidence = assessment.evidence(team_)] {
-            if (report != integration_ || (unsaved_ && unsaved_())) {
-                return false;
-            }
-            const Assessment latest{history_, *comments_, *tests_, report.get(), tree, current};
-            return evidence == latest.evidence(team_);
-        };
-        populate();
-        refreshTargets();
-    }
+    verification_ = tests_->handoffSummary(receipt->number);
+    verificationRevision_ = tests_->handoffRevision(receipt->number);
+    activeVersion_ = tree;
+    gapsUnchanged_ = [this, report = integration_, tree, current, revision = team_.revision(), evidence = assessment.evidence(team_)] {
+        if (report != integration_ || team_.revision() != revision || (unsaved_ && unsaved_())) return false;
+        const Assessment latest{history_, *comments_, *tests_, report.get(), tree, current};
+        return evidence == latest.evidence(team_);
+    };
+    notice_ = tr("Select only the issues to return to %1.").arg(part.name);
+    populate();
+    refreshTargets();
 }
 
 }  // namespace je

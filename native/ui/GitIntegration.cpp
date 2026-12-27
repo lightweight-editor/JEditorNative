@@ -430,7 +430,7 @@ GitWorktreesDialog* GitIntegration::openWorktrees() {
     return showGitDialog<GitWorktreesDialog>(window_, repository_, GitWorktreesDialog::Hooks{hooks_.openProject, hooks_.reviewProject,
                                                                                              QDir(configDirectory()).filePath(QStringLiteral("checkpoints")),
                                                                                              hooks_.agents ? hooks_.agents() : nullptr, hooks_.launchAgent, {}, hooks_.chooseIssue,
-                                                                                             hooks_.coordinate, hooks_.integration});
+                                                                                             hooks_.coordinate, hooks_.integration, hooks_.draft});
 }
 
 void GitIntegration::newWorktree(const WorktreeStart& start) {

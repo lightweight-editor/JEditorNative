@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/WorktreeComparison.h"
+#include "ui/IntegrationDraftDialog.h"
 
 #include <QDialog>
 
@@ -28,6 +29,7 @@ public:
 
     WorktreePairs(QWidget* parent, QList<GitWorktree> trees, QString checkpoints, OpenPair openPair);
     ~WorktreePairs() override;
+    void done(int result) override;
 
 private:
     struct Cell {
@@ -62,8 +64,10 @@ class WorktreeIntegrationDialog final : public QDialog {
 public:
     using Publish = std::function<void(const IntegrationReport&)>;
     WorktreeIntegrationDialog(QWidget* parent, const WorktreeComparison& comparison, QList<IntegrationSelection> selected,
-                              const QList<GitWorktree>& trees, const QString& checkpoints, const QString& project, Publish publish);
+                              const QList<GitWorktree>& trees, const QString& checkpoints, const QString& project, Publish publish,
+                              const IntegrationDraftHooks& draft = {});
     ~WorktreeIntegrationDialog() override;
+    void done(int result) override;
 
 private:
     void layOutReview(QVBoxLayout* layout);
@@ -73,6 +77,8 @@ private:
     void preview();
     void edit();
     void updateButton();
+    void openDraft();
+    bool hasUnsavedDraft() const;
     qsizetype current() const;
 
     WorktreeComparison comparison_;
@@ -80,6 +86,10 @@ private:
     QString checkpoints_;
     QString project_;
     IntegrationCheck check_;
+    IntegrationDraftHooks draft_;
+    QPointer<IntegrationDraftDialog> previewDraft_;
+    QStringList adopted_;
+    bool refreshRequired_ = false;
     std::shared_ptr<std::atomic_bool> token_;
     std::shared_ptr<std::atomic_bool> previewToken_;
     QComboBox* destination_;
@@ -89,6 +99,7 @@ private:
     QLineEdit* reason_;
     QPushButton* refresh_;
     QPushButton* publish_;
+    QPushButton* adopt_;
     std::array<QPlainTextEdit*, 3> panes_;
 };
 

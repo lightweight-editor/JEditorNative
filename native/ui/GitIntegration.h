@@ -2,6 +2,7 @@
 
 #include "core/AgentLaunch.h"
 #include "core/GitParse.h"
+#include "ui/IntegrationDraftDialog.h"
 
 #include <QByteArray>
 #include <QList>
@@ -84,6 +85,7 @@ public:
         std::function<void()> chooseIssue = {};
         std::function<void(const Coordination&)> coordinate = {};
         std::function<void(const IntegrationReport&)> integration = {};
+        IntegrationDraftHooks draft = {};
     };
 
     GitIntegration(QMainWindow* window, QDockWidget* tabifyWith, Hooks hooks);

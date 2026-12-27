@@ -49,6 +49,7 @@
 #include "ui/SearchPanel.h"
 #include "ui/SettingsDialog.h"
 #include "ui/SettingsTransferDialog.h"
+#include "ui/ShareSession.h"
 #include "ui/SnippetController.h"
 #include "ui/TestsPanel.h"
 #include "ui/TaskIndicator.h"
@@ -252,6 +253,35 @@ void MainWindow::createDocks() {
     connect(usages_, &LocationsPanel::locationActivated, this, open);
     connect(debugPanel_, &DebugPanel::locationActivated, this, open);
 
+    createGitDock();
+    connect(git_, &GitIntegration::log, this, &MainWindow::appendLog);
+    connect(git_, &GitIntegration::sendRequested, this, &MainWindow::sendToAgent);
+    connect(git_, &GitIntegration::message, this, showMessage);
+    connect(terminal_, &TerminalPanel::locationActivated, this, open);
+    createCodeIntelligence();
+}
+
+void MainWindow::createGitDock() {
+    using Access = IntegrationDraftHooks::Access;
+    IntegrationDraftHooks draft;
+    draft.editor = [this](const QString& project, const QString& path, Access access) -> CodeEditor* {
+        if (pathKey(projectRoot_) != pathKey(project)) {
+            return nullptr;
+        }
+        auto* editor = access == Access::Open ? openFile(path) : editorForPath(path);
+        auto* current = currentEditor();
+        if (current && current->isSecondaryView()) {
+            current = current->primaryEditor();
+        }
+        if (!editor || (access != Access::Find && current != editor)
+            || (access != Access::Find && share_ && share_->editor() && share_->editor()->document() == editor->document())) {
+            return nullptr;
+        }
+        return editor;
+    };
+    draft.owner = [this](const ChangeRef& ref) { return handoff_ ? handoff_->integrationOwner(ref) : QString(); };
+    draft.project = [this] { return projectRoot_; };
+    draft.impact = [this](const ChangeRef& ref) { return handoff_ ? handoff_->integrationImpact(ref) : tr("Unassigned"); };
     git_ = new GitIntegration(this, projectDock_,
                               {[this] { return currentEditor(); }, [this] { return editors(); },
                                [this](const QString& path) { openFile(path); },
@@ -260,12 +290,7 @@ void MainWindow::createDocks() {
                                [this](const QString& path) { reviewProject(path); }, [this] { return agents_; },
                                [this](const QString& folder, const AgentRequest& request) { projectWindow(folder)->startAgent(request); }, [this] { startOnIssue(); },
                                [this](const Coordination& value) { handoffDialog()->addCoordination(value); },
-                               [this](const IntegrationReport& report) { handoffDialog()->setIntegration(report); }});
-    connect(git_, &GitIntegration::log, this, &MainWindow::appendLog);
-    connect(git_, &GitIntegration::sendRequested, this, &MainWindow::sendToAgent);
-    connect(git_, &GitIntegration::message, this, showMessage);
-    connect(terminal_, &TerminalPanel::locationActivated, this, open);
-    createCodeIntelligence();
+                               [this](const IntegrationReport& report) { handoffDialog()->setIntegration(report); }, draft});
 }
 
 QAction* MainWindow::addAction(QMenu* menu, const QString& text, const QKeySequence& shortcut,
@@ -738,7 +763,7 @@ void MainWindow::answer(const LaunchRequest& request) {
 
 void MainWindow::openProject(const QString& root) {
     if (!confirmClose(editors(), [this, root] { openProject(root); }) ||
-        (handoff_ && !handoff_->canCloseTransfer()) || !confirmStopProjectProcesses()) {
+        !closeCollaborationDialogs() || !confirmStopProjectProcesses()) {
         return;
     }
     hideWelcome();
@@ -1095,6 +1120,7 @@ bool MainWindow::awaitSaves(const QList<CodeEditor*>& targets, std::function<voi
 }
 
 bool MainWindow::confirmClose(const QList<CodeEditor*>& toClose, const std::function<void()>& resume) {
+    IntegrationDraftDialog::cancelApplying(this, toClose);
     if (!awaitSaves(toClose, resume)) {
         return false;
     }
@@ -1410,8 +1436,12 @@ void MainWindow::saveSession() {
     settings->setValue(settings_keys::kOpenFiles, open);
 }
 
+bool MainWindow::closeCollaborationDialogs() {
+    return (!handoff_ || handoff_->canCloseTransfer()) && IntegrationDraftDialog::closeUnder(this);
+}
+
 void MainWindow::closeEvent(QCloseEvent* event) {
-    if (!confirmClose(editors(), [this] { close(); }) || (handoff_ && !handoff_->canCloseTransfer())) {
+    if (!confirmClose(editors(), [this] { close(); }) || !closeCollaborationDialogs()) {
         event->ignore();
         return;
     }

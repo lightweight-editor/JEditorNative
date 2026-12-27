@@ -1,5 +1,6 @@
 #include "ui/HandoffImpactView.h"
 
+#include "core/HandoffGaps.h"
 #include "core/WorktreeComparison.h"
 
 #include <QApplication>
@@ -146,6 +147,7 @@ QStringList delta(const QStringList& before, const QStringList& after) {
 
 struct ImpactDialog : QDialog {
     QTreeWidget* changes = new QTreeWidget;
+    QPlainTextEdit* trace = new QPlainTextEdit;
     QTreeWidget* paths = new QTreeWidget;
     QListWidget* findings = new QListWidget;
     QCheckBox* pin = new QCheckBox(tr("Remember this forecast"));
@@ -165,9 +167,16 @@ ImpactDialog::ImpactDialog(QWidget* parent) : QDialog(parent) {
     auto* tabs = new QTabWidget;
     layout->addWidget(tabs);
     tabs->addTab(paths, tr("Dependency paths"));
-    tabs->addTab(changes, tr("Changes"));
+    auto* panel = new QWidget;
+    auto* changeLayout = new QVBoxLayout(panel);
+    changeLayout->addWidget(changes, 2);
+    trace->setObjectName("impactTrace");
+    trace->setReadOnly(true);
+    changeLayout->addWidget(trace, 1);
+    tabs->addTab(panel, tr("Changes"));
     tabs->addTab(findings, tr("Confirm related calls"));
     auto* history = new QPlainTextEdit;
+    history->setObjectName("impactHistory");
     history->setReadOnly(true);
     tabs->addTab(history, tr("Before and now"));
     layout->addWidget(pin);
@@ -203,7 +212,12 @@ void ImpactDialog::fill(const HandoffTeam& team, int row, const QStringList& det
     if (team.forecasts.contains(row)) {
         lines << tr("Dependency paths") << delta(team.forecasts.value(row), forecast);
     }
-    findChild<QPlainTextEdit*>()->setPlainText(lines.join(u'\n'));
+    findChild<QPlainTextEdit*>("impactHistory")->setPlainText(lines.join(u'\n'));
+    connect(changes, &QTreeWidget::currentItemChanged, this, [this, &team](QTreeWidgetItem* item) {
+        const int index = changes->indexOfTopLevelItem(item);
+        trace->setPlainText(index >= 0 ? impactText(team, refs.at(index)) : QString());
+    });
+    changes->setCurrentItem(changes->topLevelItem(0));
 }
 
 void ImpactDialog::apply(HandoffTeam& team, int row, RerunSelection& selection) const {
@@ -239,6 +253,30 @@ void ImpactDialog::apply(HandoffTeam& team, int row, RerunSelection& selection) 
 }
 
 }  // namespace
+
+QString impactText(const HandoffTeam& team, const ChangeRef& ref) {
+    const auto impact = traceChange(team, ref);
+    if (impact.rows.isEmpty()) return QDialog::tr("Unassigned");
+    QStringList lines{QDialog::tr("Linked items")};
+    for (int row : impact.rows) {
+        lines << QStringLiteral("#%1 · %2").arg(row + 1).arg(title(team.source.items.at(row)));
+    }
+    const auto names = [&](const QList<int>& parts) {
+        QStringList result;
+        for (int index : parts) result << team.parts.at(index).name;
+        return result.isEmpty() ? QDialog::tr("Unassigned") : result.join(QStringLiteral(", "));
+    };
+    lines << QDialog::tr("Assignment") + QStringLiteral(" · ") + names(impact.owners);
+    if (!impact.downstream.isEmpty()) {
+        lines << QDialog::tr("Downstream assignments") + QStringLiteral(" · ") + names(impact.downstream);
+    }
+    if (!impact.trials.isEmpty()) {
+        QStringList numbers;
+        for (int id : impact.trials) numbers << QStringLiteral("#%1").arg(id);
+        lines << QDialog::tr("Order trials") + QStringLiteral(" · ") + numbers.join(QStringLiteral(", "));
+    }
+    return lines.join(u'\n');
+}
 
 bool reviewImpact(QWidget* parent, HandoffTeam& team, int row, const IntegrationReport* report,
                   const Coordination* comparison, const QStringList& details, RerunSelection& selection) {

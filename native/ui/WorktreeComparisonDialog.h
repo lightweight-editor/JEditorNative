@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/WorktreeComparison.h"
+#include "ui/IntegrationDraftDialog.h"
 
 #include <QDialog>
 #include <QSet>
@@ -25,8 +26,10 @@ class WorktreeComparisonDialog final : public QDialog {
 public:
     WorktreeComparisonDialog(QWidget* parent, const GitWorktree& first, const QList<GitWorktree>& worktrees,
                              const QString& checkpoints, bool canCoordinate = false, const WorktreeComparison* sampled = nullptr,
-                             const QString& project = {}, std::function<void(const IntegrationReport&)> publish = {});
+                             const QString& project = {}, std::function<void(const IntegrationReport&)> publish = {},
+                             const IntegrationDraftHooks& draft = {});
     ~WorktreeComparisonDialog() override;
+    void done(int result) override;
     Coordination coordination() const;
 
 private:
@@ -86,6 +89,7 @@ private:
     QList<GitWorktree> trees_;
     QString project_;
     std::function<void(const IntegrationReport&)> publish_;
+    IntegrationDraftHooks draft_;
 };
 
 }  // namespace je

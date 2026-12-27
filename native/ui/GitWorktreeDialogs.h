@@ -4,6 +4,7 @@
 #include "core/GitWorktrees.h"
 #include "core/WorktreeCleanup.h"
 #include "core/WorktreeOverview.h"
+#include "ui/IntegrationDraftDialog.h"
 
 #include <QDialog>
 #include <QElapsedTimer>
@@ -62,10 +63,12 @@ public:
         std::function<void()> chooseIssue = {};
         std::function<void(const Coordination&)> coordinate = {};
         std::function<void(const IntegrationReport&)> integration = {};
+        IntegrationDraftHooks draft = {};
     };
 
     GitWorktreesDialog(QWidget* parent, GitRepository* repository, Hooks hooks);
     ~GitWorktreesDialog() override;
+    void done(int result) override;
 
     /// 新增工作樹，先填好分支與要做的事；那個分支已經有工作樹時，在那裡啟動代理
     /// Adds a worktree with the branch and the task filled in. When a worktree has that branch already, the agent starts there.

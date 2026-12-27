@@ -350,6 +350,14 @@ A confirmed range creates a new local comment. Imported observations cannot sati
 `WorktreePairs` schedules comparisons by pair and calls `core/WorktreeComparison` to check selected changes
 against a third saved tree. The report contains version references and decisions. Content panes stay in the dialog.
 
+**Adopting selected ranges.** `IntegrationDraftDialog` samples only the open destination project.
+`core/IntegrationDraft` checks the three saved versions and disk bytes, maps ancestor lines onto an immutable
+editor snapshot, and groups touching ranges. Manual resolutions belong to one selection and set of file
+digests. Workers receive text and version references. The GUI checks each document, revision and dirty flag
+again before displaying results. `CodeEditor::applyAdoption` uses a single undo block in the editable
+primary document. Closing a tab cancels pending changes to that document. The dialog owns previews and
+compares the saved result with its last edit. Only a refreshed integration report can reach acceptance.
+
 **Evidence for one test.** `PytestResults` distinguishes assertion failures from execution errors.
 `TestConditions` reads bounded local case metadata and samples test files, configuration and known fixture files.
 `CaseComparison` associates two local runs with a complete pytest node ID. `CaseCoverage` links a single-case
@@ -369,7 +377,10 @@ ancestor and checks direct calls from the other side. Ambiguous calls remain ope
 `core/HandoffImpact` identifies changes by tree versions, paths, ranges, modes and blobs. It follows explicit
 prerequisites from the owners of a draft item. `HandoffImpactView` retains each route and lets the user select
 evidence and reruns. `HandoffIntegration` compares the last accepted details with current evidence and checks
-the full report separately. Only checked differences enter the clipboard preview.
+the full report separately. Only checked differences enter the clipboard preview. `core/HandoffGaps` traces
+a range to criteria, dependent assignments and trials. It prepares unchecked options for one chosen assignment.
+`SequenceRuns` verifies each failed trial against the live configuration, the tree and the transfer boundary.
+Return drafts use the original agent and terminal. A session inferred from a terminal requires explicit selection.
 
 **Local reruns.** `RerunPlan` and `RerunDialog` use existing pytest reports in `TestsPanel` to group full node IDs
 by local configuration. Partial results guide further runs. Acceptance still checks the original full targets and

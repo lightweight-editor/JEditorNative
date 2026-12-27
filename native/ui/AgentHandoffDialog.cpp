@@ -285,7 +285,7 @@ void AgentHandoffDialog::edit() {
 }
 
 void AgentHandoffDialog::addComments(const QList<int>& ids) {
-    if (activePart_ >= 0 || replyGuard_) {
+    if (activePart_ >= 0 || replyGuard_ || gapsUnchanged_) {
         notice_ = tr("Clear the prepared part before adding items.");
         edit();
         return;
@@ -303,7 +303,7 @@ void AgentHandoffDialog::includeComments(const QList<int>& ids) {
 }
 
 void AgentHandoffDialog::addFailures(int session, const QList<TestCaseResult>& failures) {
-    if (activePart_ >= 0 || replyGuard_) {
+    if (activePart_ >= 0 || replyGuard_ || gapsUnchanged_) {
         notice_ = tr("Clear the prepared part before adding items.");
         edit();
         return;
@@ -333,7 +333,7 @@ void AgentHandoffDialog::refreshTargets() {
         const bool sameTerminal = source && agent.terminal == source->terminal;
         if ((!sameTerminal || draft_.purpose != HandoffPurpose::Review) && monitor_->canReceive(agent) &&
             terminals_->terminalNamed(agent.terminal) && eligibleReviewer(agent)) {
-            if (sameTerminal && source->agentId == agent.id) {
+            if (sameTerminal && source->agentId == agent.id && (!gapsUnchanged_ || agent.reportsItself())) {
                 original = recipient_->count();
             }
             targets_.append(agent);
@@ -368,7 +368,7 @@ void AgentHandoffDialog::clearDraft() {
 
 void AgentHandoffDialog::populate() {
     const bool fixed = activePart_ >= 0 || (replyGuard_ && !verifyFiles_);
-    findChild<QPushButton*>("handoffTerms")->setEnabled(!fixed && form_->isEnabled());
+    findChild<QPushButton*>("handoffTerms")->setEnabled(!fixed && !gapsUnchanged_ && form_->isEnabled());
     const QSignalBlocker block(goal_);
     goal_->setReadOnly(fixed);
     goal_->setPlainText(draft_.goal);
@@ -442,6 +442,9 @@ QString AgentHandoffDialog::problem() const {
             return tr("Test results changed. Uncheck verification or rebuild the draft.");
         }
     }
+    if (gapsUnchanged_ && !draft_.includes(HandoffItem::Kind::Criterion)) {
+        return tr("Select at least one issue to return.");
+    }
     if (returning && !handover_ && !hasTests && commentIds.isEmpty() && !draft_.includes(HandoffItem::Kind::Criterion)) {
         return tr("Select an unresolved comment or a failing test.");
     }
@@ -455,7 +458,8 @@ void AgentHandoffDialog::updatePreview() {
     }
     const QString error = problem();
     const bool ready = form_->isEnabled() && !text.isEmpty() && error.isEmpty() && recipient_->currentIndex() >= 0 && !project_.isEmpty();
-    copy_->setEnabled(form_->isEnabled() && !text.isEmpty() && (!draft_.includes(HandoffItem::Kind::DebugStop) || error.isEmpty()));
+    const bool guarded = gapsUnchanged_ || draft_.includes(HandoffItem::Kind::DebugStop);
+    copy_->setEnabled(form_->isEnabled() && !text.isEmpty() && (!guarded || error.isEmpty()));
     checkpoint_->setEnabled(ready);
     paste_->setEnabled(ready);
     const bool canStart = history_.current() && draft_.empty() && form_->isEnabled();
@@ -464,7 +468,12 @@ void AgentHandoffDialog::updatePreview() {
     const auto omitted = std::count_if(draft_.items.cbegin(), draft_.items.cend(), [](const auto& item) { return !item.included; });
     QString message = error.isEmpty() ? notice_ : error;
     if (error.isEmpty() && !handover_ && draft_.purpose == HandoffPurpose::Return && recipient_->currentIndex() < 0) {
-        message = tr("Original recipient unavailable. Choose a recipient or copy the preview.");
+        if (!gapsUnchanged_) {
+            message = tr("Original recipient unavailable. Choose a recipient or copy the preview.");
+        } else {
+            message = targets_.isEmpty() ? tr("Original recipient unavailable. Reassign this part or copy the preview.")
+                                         : tr("Only the terminal is known. Check who is using it before selecting it.");
+        }
     }
     if (draft_.source) {
         message = tr("Based on #%1").arg(draft_.source) + (message.isEmpty() ? QString() : QStringLiteral(" · ") + message);
@@ -476,7 +485,7 @@ void AgentHandoffDialog::updatePreview() {
 
 void AgentHandoffDialog::setBusy(bool busy) {
     form_->setEnabled(!busy);
-    findChild<QPushButton*>(QStringLiteral("handoffTerms"))->setEnabled(!busy && activePart_ < 0 && (!replyGuard_ || verifyFiles_));
+    findChild<QPushButton*>(QStringLiteral("handoffTerms"))->setEnabled(!busy && activePart_ < 0 && !gapsUnchanged_ && (!replyGuard_ || verifyFiles_));
     compare_->setEnabled(!busy);
     clear_->setEnabled(!busy);
     updatePreview();

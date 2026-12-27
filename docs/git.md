@@ -135,6 +135,29 @@ compare the three panes. Record a reason if you consider different text equivale
 Choose **Use in Acceptance** from the destination window to attach the report. This check reads saved files and
 leaves merging to you.
 
+### Bring selected changes into the editor
+
+1. Open the destination project. Compare the two source worktrees and choose **Analyze Overlaps**.
+   Check A or B beside each **range** you want. Choose **Check Integration…** and select the open project.
+2. Choose **Preview in Editor…**, select a file, then choose **Open and Preview**. Amber lines are your unsaved
+   edits. Check **Sources** for the original, both sources and the saved destination. **Affected work** shows
+   the conditions and assignments linked to the selected range.
+3. If edits touch each other or overlap your work, open **Resolve**. Edit **Keep in editor** and choose
+   **Use This Text**, or choose **Skip Region**. **Discard Edits** removes only unfinished text in that box.
+   Changing the selection can invalidate previous resolutions. Resolve or uncheck all blocked changes in the file.
+4. Check **I reviewed this file** and choose **Apply to Editor**. The editor changes just that file.
+   **Undo** reverses the entire operation. Undo any later typing first. You decide when to save.
+5. Save and choose **Recheck**. In **Saved comparison**, check for missing ranges and extra edits.
+   **Back to Integration** refreshes the saved report. Review the decisions before choosing **Use in Acceptance**.
+   Recheck any links to an earlier version in [Check integration](collaboration-ai.md#review-downstream-changes).
+
+You can pause or skip a file. Closing the list leaves editor tabs and the Git index untouched. It discards the
+list and any manual resolutions you have yet to apply. If another worktree changes, refresh the comparison.
+
+Preview up to 100 ranges in 20 files at a time. The editor accepts existing UTF-8 text files up to 256 KiB
+with matching paths and modes and a common ancestor. It preserves line endings and whether the last line
+ends in a newline. Review renamed, new, deleted, linked, read-only and shared files separately.
+
 ### Check Python callers across worktrees
 
 Open a pair even if the two trees have no changed files in common. Choose **Check Interfaces…**, select changed

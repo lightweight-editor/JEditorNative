@@ -649,6 +649,10 @@ void AgentHandoffDialog::prepareScopeUpdate(int part) {
 }
 
 bool AgentHandoffDialog::eligibleReviewer(const AgentSession& agent) const {
+    if (gapsUnchanged_) {
+        const auto* owner = history_.find(draft_.source);
+        return owner && !owner->agentId.isEmpty() && owner->terminal == agent.terminal && owner->agentId == agent.id;
+    }
     if (activePart_ < 0) {
         return true;
     }

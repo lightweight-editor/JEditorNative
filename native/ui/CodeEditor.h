@@ -23,6 +23,8 @@ class QPainter;
 
 namespace je {
 
+struct AdoptionEdit;
+struct AdoptionFile;
 class BreakpointStore;
 class DocumentMirror;
 class FoldingController;
@@ -171,6 +173,8 @@ public:
 
     /// 以一個復原步驟套用一組編輯 / Apply a set of edits as one undo step.
     void applyTextEdits(QList<LspTextEdit> edits);
+    bool canAdopt(const AdoptionFile& file) const;
+    bool applyAdoption(const AdoptionFile& file, int revision, const QList<AdoptionEdit>& edits);
     /// 換掉全部文字但保留復原紀錄與游標所在行 / Replace the whole text, keeping undo and the cursor's line.
     void replaceAllText(const QString& text);
     /// 完整替換只留一個復原步驟。大型結果分批套用。

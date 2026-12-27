@@ -500,10 +500,28 @@ private slots:
         je::SequenceRule rule{history.last().trial.session, history.at(1).trial.session};
         QCOMPARE(history.at(1).trial.status(), je::TrialStatus::Passed);
         QCOMPARE(history.at(1).counterexample, failed);
+        QCOMPARE(runs->failureForReturn(rule, tree).session, failed);
+        auto old = rule;
+        old.previous = rule.after;
+        QCOMPARE(runs->failureForReturn(old, tree).session, 0);
+        QCOMPARE(runs->failureForReturn(rule, "different").session, 0);
         runs->remove(failed);
+        QCOMPARE(runs->failureForReturn(rule, tree).session, 0);
         QCOMPARE(runs->sample(rule.after).counterexample, failed);
         QVERIFY(!runs->review(rule, tree).gaps.isEmpty());
         QVERIFY(runs->review(rule, tree).confirmation.isEmpty());
+        QVERIFY(runs->run(source, {{refund}, 0}));
+        QTRY_VERIFY_WITH_TIMEOUT(!runs->busy(), kTimeout);
+        rule.after = runs->history().first().trial.session;
+        QCOMPARE(runs->failureForReturn(rule, tree).session, rule.after);
+        writeFile(flag, "pass");
+        QVERIFY(runs->run(source, {{refund}, 0}));
+        QTRY_VERIFY_WITH_TIMEOUT(!runs->busy(), kTimeout);
+        auto passed = rule;
+        passed.after = runs->history().first().trial.session;
+        QCOMPARE(runs->failureForReturn(passed, tree).session, 0);
+        runs->closed(source.console);
+        QCOMPARE(runs->failureForReturn(rule, tree).session, 0);
     }
 
     void selectedFailureIsTheBaseline() {

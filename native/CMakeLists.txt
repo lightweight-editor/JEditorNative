@@ -46,6 +46,7 @@ add_library(jeditor_core STATIC
     core/AssignmentReview.cpp
     core/HandoffTeam.cpp
     core/HandoffImpact.cpp
+    core/HandoffGaps.cpp
     core/HandoffPackage.cpp
     core/HandoffReply.cpp
     core/ReplyChecklist.cpp
@@ -53,6 +54,7 @@ add_library(jeditor_core STATIC
     core/TestConditions.cpp
     core/WorktreeOverview.cpp
     core/WorktreeComparison.cpp
+    core/IntegrationDraft.cpp
     core/ReviewComments.cpp
     core/TextSearch.cpp
     core/UsageSearch.cpp
@@ -406,6 +408,8 @@ add_library(jeditor_ui STATIC
     ui/IssueBrowser.cpp
     ui/WorktreeCleanupDialog.cpp
     ui/WorktreeComparisonDialog.cpp
+    ui/IntegrationDraftDialog.cpp
+    ui/IntegrationDraftDialog.h
     ui/InteractiveRebaseDialog.cpp
     # 主工具列的專案與 VCS 小工具、分支彈出選單 / The main toolbar's project and VCS widgets and the branch popup
     ui/MainToolbarWidgets.cpp

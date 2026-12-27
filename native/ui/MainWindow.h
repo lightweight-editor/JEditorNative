@@ -167,6 +167,7 @@ protected:
 
 private:
     void createDocks();
+    void createGitDock();
     // 終端機或 AI 代理改檔後的反應（MainWindowExternalChanges.cpp）
     // Following files that a terminal or an AI agent changes (MainWindowExternalChanges.cpp).
     void createExternalChanges();
@@ -768,6 +769,7 @@ private:
     /// 還有執行中的程式時先問要不要停掉；false 表示使用者取消 / Ask before stopping programs that still run;
     /// false when the user cancels.
     bool confirmStopProjectProcesses();
+    bool closeCollaborationDialogs();
     /// 收掉目前專案的工作階段、程式、分頁、終端機與瀏覽紀錄（開別的專案與關閉專案共用）
     /// Wind down the current project's session, programs, tabs, terminals and navigation history (shared by
     /// opening another project and closing this one).

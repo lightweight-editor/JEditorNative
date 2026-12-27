@@ -3,6 +3,7 @@
 #include "core/BreakpointStore.h"
 #include "core/Emmet.h"
 #include "core/FileSave.h"
+#include "core/IntegrationDraft.h"
 #include "core/LanguageRegistry.h"
 #include "core/LanguageServers.h"
 #include "core/ProjectLifecycle.h"
@@ -827,6 +828,33 @@ void CodeEditor::applyTextEdits(QList<LspTextEdit> edits) {
         cursor.insertText(edit.newText);
     }
     cursor.endEditBlock();
+}
+
+bool CodeEditor::canAdopt(const AdoptionFile& file) const {
+    if (!file.error.isEmpty() || isSecondaryView() || isReadOnly() || isLargeFile() || isLoading() || isSaving()
+        || !isUndoRedoEnabled() || othersFrom_ || diskDigest_.isEmpty() || diskDigest_ != file.digests.back()
+        || pathKey(filePath_) != pathKey(file.path) || encodingName_ != file.encoding || lineEnding_ != file.separator) {
+        return false;
+    }
+    const QFileInfo disk(filePath_);
+    return disk.isFile() && disk.isWritable() && !disk.isSymLink() && !changedOnDisk();
+}
+
+bool CodeEditor::applyAdoption(const AdoptionFile& file, int revision, const QList<AdoptionEdit>& edits) {
+    if (textRevision() != revision || !canAdopt(file) || !validAdoptionEdits(currentText(), edits)) {
+        return false;
+    }
+    QList<LspTextEdit> changes;
+    for (const auto& edit : edits) {
+        const int end = edit.start + static_cast<int>(edit.before.size());
+        changes.append({{lspPosition(edit.start), lspPosition(end)}, edit.after});
+    }
+    // 存檔後仍需複查帶入的段落，不能把它們計成本人已看過的修改。
+    // Adopted lines still need review after saving. Do not count them as the user's own edits.
+    beginOthersChange();
+    applyTextEdits(changes);
+    endOthersChange();
+    return true;
 }
 
 void CodeEditor::replaceDocumentText(const QString& text) {

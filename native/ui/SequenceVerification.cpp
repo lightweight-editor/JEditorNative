@@ -68,6 +68,21 @@ void SequenceRuns::rememberCounterexamples(SequenceSample& finished) {
     }
 }
 
+SequenceTrial SequenceRuns::failureForReturn(const SequenceRule& rule, const QString& tree) const {
+    if (!rule.required || busy() || rule.after <= qMax(rule.before, rule.previous) || !current(rule.after, tree)) return {};
+    const auto before = sample(rule.before);
+    const auto after = sample(rule.after);
+    if (!available(before) || !sameSetup(before, after) || !sameMapping(before, after)
+        || !before.trial.plan.sameRequest(after.trial.plan)) return {};
+    const int last = qMax(after.counterexample, rule.after);
+    const auto candidate = sample(last);
+    if (!current(last, tree) || !sameSetup(after, candidate) || !sameMapping(after, candidate)
+        || !after.trial.plan.sameRequest(candidate.trial.plan)) return {};
+    const auto status = candidate.trial.status();
+    if (status != TrialStatus::FailedBefore && status != TrialStatus::FailedTarget && status != TrialStatus::FailedOther) return {};
+    return candidate.trial;
+}
+
 SequenceReview SequenceRuns::review(const SequenceRule& rule, const QString& tree) const {
     const auto before = sample(rule.before);
     const auto after = sample(rule.after);
