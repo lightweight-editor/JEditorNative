@@ -96,7 +96,12 @@ def update_table(path: Path, sources: set[str]) -> int:
     for source in sources:
         kept.setdefault(source, "")
     ordered = dict(sorted(kept.items(), key=lambda item: item[0].casefold()))
-    path.write_text(json.dumps(ordered, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+    text = json.dumps(ordered, ensure_ascii=False, indent=2) + "\n"
+    # 內容沒變就不寫：重寫會把 Windows 工作區的換行換掉，讓檔案看起來被改過
+    # An unchanged table is not written: that would replace the line endings of a Windows checkout and make the file
+    # look modified.
+    if not path.exists() or path.read_text(encoding="utf-8") != text:
+        path.write_text(text, encoding="utf-8", newline="\n")
     return sum(1 for value in ordered.values() if not value)
 
 
