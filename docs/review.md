@@ -102,6 +102,10 @@ go from one to the next, or click a reason to go to its line.
 
 ## Hand your comments back
 
+When you switch projects in the same window, the editor keeps one unfinished comment for each project.
+Returning restores the text, selection and original location, even if the file changed in the meantime.
+Press `Esc` to discard it. Closing the window discards all unfinished comments.
+
 Press `C` on a line, write what should be different and press `Ctrl+Enter`. To comment on several lines, select them first with the mouse or
 `Shift+↑` and `Shift+↓`. The comments are listed below the changes, and nothing
 is written to your repository. Give them to the agent in one of these ways:

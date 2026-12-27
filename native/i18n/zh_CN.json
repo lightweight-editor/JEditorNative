@@ -3163,6 +3163,7 @@
   "Restore original draft": "恢复原始草稿",
   "Restore Unsaved Changes": "恢复未保存的更改",
   "Restored": "已还原",
+  "Restored draft on %1 (original version)": "已恢复 %1 的草稿（原始版本）",
   "Restored text opens in the editor and is not saved until you save it.": "恢复的内容会在编辑器中打开，需要由你保存才会写入文件。",
   "Result": "结果",
   "Result paths are too long. Narrow the query.": "结果路径过长，请缩小查询范围。",

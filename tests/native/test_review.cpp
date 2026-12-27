@@ -82,6 +82,12 @@ struct PanelFixture {
         }
     }
 
+    void openProject(const TestRepo& repo) {
+        queue.setProject(repo.dir.path());
+        comments.reset();
+        panel.reset();
+    }
+
     /// 送給有焦點的元件，和使用者按鍵一樣 / Sent to the focused widget, as a real key press is.
     void press(Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
         QWidget* focus = panel.focusWidget() != nullptr ? panel.focusWidget() : &panel;
@@ -650,6 +656,56 @@ private slots:
         QCOMPARE(je::checkpoints(store).size(), 1);
         QCOMPARE(fixture.messages.size(), 1);
         QVERIFY(je::readReview(store, {}).seen.isEmpty());
+    }
+
+    void unfinishedCommentsStayWithTheirProject() {
+        TestRepo a;
+        TestRepo b;
+        a.init();
+        b.init();
+        PanelFixture fixture(store_.path(), a.dir.path());
+        auto* edit = fixture.panel.findChild<QPlainTextEdit*>("reviewCommentEdit");
+        QVERIFY(edit);
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.panel.hasShownDifference(), 20000);
+        fixture.press(Qt::Key_C);
+        QVERIFY(edit->isVisible());
+        const QString firstTree = fixture.panel.review().to;
+        edit->setPlainText("Review in project A\n核對金額");
+        auto cursor = edit->textCursor();
+        cursor.setPosition(3);
+        cursor.setPosition(7, QTextCursor::KeepAnchor);
+        edit->setTextCursor(cursor);
+
+        fixture.openProject(b);
+        QVERIFY(!edit->isVisible());
+        QVERIFY(edit->toPlainText().isEmpty());
+        QVERIFY(!edit->document()->isUndoAvailable());
+        QTRY_VERIFY_WITH_TIMEOUT(!fixture.panel.isLoading() && fixture.panel.currentFile() >= 0, 20000);
+        fixture.press(Qt::Key_C);
+        QVERIFY(edit->isVisible() && edit->toPlainText().isEmpty());
+        edit->setPlainText("Different comment B");
+        a.write("example.txt", "Later version in project A\n");
+        fixture.openProject(a);
+        QTRY_VERIFY_WITH_TIMEOUT(!fixture.panel.isLoading() && fixture.panel.currentFile() >= 0, 20000);
+        QVERIFY(fixture.panel.review().to != firstTree);
+        QVERIFY(edit->isVisible());
+        QCOMPARE(edit->toPlainText(), QString("Review in project A\n核對金額"));
+        QCOMPARE(edit->textCursor().anchor(), 3);
+        QCOMPARE(edit->textCursor().position(), 7);
+        QTest::keyClick(edit, Qt::Key_Return, Qt::ControlModifier);
+        QTRY_COMPARE(fixture.comments.openCount(), 1);
+        QCOMPARE(fixture.comments.comments().first().tree, firstTree);
+        fixture.openProject(b);
+        QCOMPARE(edit->toPlainText(), QString("Different comment B"));
+        QTest::keyClick(edit, Qt::Key_Escape);
+        fixture.openProject(a);
+        QVERIFY(!edit->isVisible() && edit->toPlainText().isEmpty());
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.comments.openCount(), 1, 20000);
+        QCOMPARE(fixture.comments.comments().first().tree, firstTree);
+        fixture.openProject(b);
+        QTRY_VERIFY_WITH_TIMEOUT(!fixture.panel.isLoading(), 20000);
+        QVERIFY(!edit->isVisible() && edit->toPlainText().isEmpty());
+        QVERIFY(fixture.comments.comments().isEmpty());
     }
 
     void pendingReviewSurvivesProjectSwitch_data() {

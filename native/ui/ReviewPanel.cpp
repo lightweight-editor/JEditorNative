@@ -381,11 +381,17 @@ void ReviewPanel::reset() {
     fork_.reset();
     request_ = {};
     active_ = {};
+    commentBar_->setProject(queue_->project());
     commentBar_->setReconsider({});
     pendingFilter_.reset();
     commentBar_->setHandoff(0, {});
     wantedComment_ = 0;
     loading_ = loadAgain_ = reverting_ = false;
+    wantsHint_ = hasShownDifference_ = false;
+    ++shown_;
+    shownLines_.clear();
+    shownTexts_ = {};
+    problems_.clear();
     forced_ = true;
     file_ = hunk_ = -1;
     reloadTimer_->stop();
@@ -421,9 +427,7 @@ void ReviewPanel::filesChanged() {
 
 void ReviewPanel::showEvent(QShowEvent* event) {
     QWidget::showEvent(event);
-    if (queue_->hasProject()) {
-        comments_->whenLoaded(this, [] {});
-    }
+    commentBar_->setProject(queue_->project());
     if (!loading_) {
         load();
     }
@@ -439,6 +443,8 @@ void ReviewPanel::load() {
         return;
     }
     loading_ = true;
+    // 審查面板可見時換專案不會再收到 showEvent / Switching projects in a visible panel doesn't send another showEvent.
+    comments_->whenLoaded(this, [] {});
     updateStatus();
     auto result = std::make_shared<Review>();
     const auto& filter = pendingFilter_ ? *pendingFilter_ : active_;

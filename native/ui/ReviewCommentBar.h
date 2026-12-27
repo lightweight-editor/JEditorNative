@@ -2,6 +2,7 @@
 
 #include "core/ReviewComments.h"
 
+#include <QHash>
 #include <QSet>
 #include <QWidget>
 
@@ -23,6 +24,7 @@ public:
     ReviewCommentBar(ReviewCommentStore* store, QWidget* parent);
 
     /// 開始寫；draft 帶著位置，文字由使用者填 / Start writing. draft holds the place and the user fills in the text.
+    void setProject(const QString& folder);
     void compose(const ReviewComment& draft);
     bool isComposing() const;
     bool listHasFocus() const;
@@ -69,6 +71,13 @@ private:
     QListWidget* list_;
     bool checkedOnPress_ = false;
     QPushButton* reopen_;
+    struct SavedDraft {
+        ReviewComment comment;
+        int anchor = 0;
+        int position = 0;
+    };
+    QString project_;
+    QHash<QString, SavedDraft> drafts_;
     ReviewComment draft_;
 };
 

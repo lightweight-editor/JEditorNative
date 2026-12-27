@@ -1,5 +1,6 @@
 #include "ui/ReviewCommentBar.h"
 
+#include "core/LspTypes.h"
 #include "ui/Icons.h"
 #include "ui/Theme.h"
 
@@ -15,6 +16,7 @@
 #include <QSet>
 #include <QShortcut>
 #include <QSignalBlocker>
+#include <QTextCursor>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -53,6 +55,7 @@ ReviewCommentBar::ReviewCommentBar(ReviewCommentStore* store, QWidget* parent)
     auto* composing = new QVBoxLayout(composer_);
     composing->setContentsMargins(0, 0, 0, 0);
     place_->setTextFormat(Qt::PlainText);
+    place_->setWordWrap(true);
     composing->addWidget(place_);
     edit_->setObjectName(QStringLiteral("reviewCommentEdit"));
     edit_->setAccessibleName(tr("Comment"));
@@ -137,6 +140,36 @@ int ReviewCommentBar::currentId() const {
     return item != nullptr ? item->data(Qt::UserRole).toInt() : 0;
 }
 
+void ReviewCommentBar::setProject(const QString& folder) {
+    const QString key = pathKey(folder);
+    if (key == project_) {
+        return;
+    }
+    if (!project_.isEmpty() && !composer_->isHidden() && !edit_->document()->isEmpty()) {
+        const QTextCursor cursor = edit_->textCursor();
+        draft_.text = edit_->toPlainText();
+        drafts_.insert(project_, SavedDraft{draft_, cursor.anchor(), cursor.position()});
+    }
+    // 換專案也要清掉輸入框的復原紀錄 / Undo in another project must never bring back the previous text.
+    composer_->hide();
+    edit_->clear();
+    place_->clear();
+    project_ = key;
+    const SavedDraft saved = drafts_.take(project_);
+    draft_ = saved.comment;
+    if (draft_.path.isEmpty()) {
+        return;
+    }
+    // 回來時磁碟可能又有更新，位置仍屬於原來那份差異 / The files can change while away. Keep the original tree and lines.
+    place_->setText(tr("Restored draft on %1 (original version)").arg(commentPlace(draft_)));
+    edit_->setPlainText(draft_.text);
+    QTextCursor cursor = edit_->textCursor();
+    cursor.setPosition(saved.anchor);
+    cursor.setPosition(saved.position, QTextCursor::KeepAnchor);
+    edit_->setTextCursor(cursor);
+    composer_->show();
+}
+
 void ReviewCommentBar::compose(const ReviewComment& draft) {
     // 寫到一半時換了位置，留住已經寫的字 / Moving elsewhere while writing keeps what was typed.
     draft_ = draft;
@@ -146,12 +179,17 @@ void ReviewCommentBar::compose(const ReviewComment& draft) {
 }
 
 void ReviewCommentBar::endComposing() {
+    draft_ = {};
+    place_->clear();
     edit_->clear();
     composer_->hide();
     emit composingEnded();
 }
 
 void ReviewCommentBar::save() {
+    if (composer_->isHidden()) {
+        return;
+    }
     draft_.text = edit_->toPlainText().trimmed();
     if (!draft_.text.isEmpty()) {
         draft_.written = QDateTime::currentDateTimeUtc();

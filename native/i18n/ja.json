@@ -3163,6 +3163,7 @@
   "Restore original draft": "元の下書きに戻す",
   "Restore Unsaved Changes": "未保存の変更を復元",
   "Restored": "元に戻したファイル",
+  "Restored draft on %1 (original version)": "%1 の下書きを復元しました（元のバージョン）",
   "Restored text opens in the editor and is not saved until you save it.": "復元した内容はエディターで開きます。保存するまでファイルには書き込まれません。",
   "Result": "結果",
   "Result paths are too long. Narrow the query.": "結果のパスが長すぎます。範囲を絞ってください。",

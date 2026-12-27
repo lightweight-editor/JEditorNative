@@ -332,6 +332,9 @@ Git read and a completion callback both belong to the original project. Only a c
 of saving handoff marks. While saving a completed review and waiting for the replacement comparison,
 repeat keys cannot enqueue another checkpoint for the same tree. Only a handled comment that still matches
 its value when the user finished the review is removed.
+`ReviewCommentBar` holds one unfinished comment per project in window memory. Project switches clear editor undo
+history and restore the original tree, location, text and selection. A visible review also reloads stored comments
+when a project changes, without waiting for another show event.
 
 `HandoffHistory` keeps a per-receipt confirmation from the loaded `Review::to`. Incremental review uses that tree
 as the comparison base. Only the full review supplies the unseen count for acceptance. `AgentHandoffTerms` records
