@@ -281,8 +281,15 @@ void sortVersionsDescending(QStringList& versions) {
                      [](const QString& left, const QString& right) { return comparePythonVersions(left, right) > 0; });
 }
 
+PackageUpdate packageUpdate(const QString& installed, const QString& latest) {
+    const auto current = parseVersion(installed);
+    const auto available = parseVersion(latest);
+    if (!current.valid || !available.valid) return PackageUpdate::Unknown;
+    return compareParsed(available, current) > 0 ? PackageUpdate::Available : PackageUpdate::Current;
+}
+
 bool hasNewerVersion(const QString& installed, const QString& latest) {
-    return !installed.isEmpty() && parseVersion(latest).valid && comparePythonVersions(latest, installed) > 0;
+    return packageUpdate(installed, latest) == PackageUpdate::Available;
 }
 
 QString pypiProjectUrl(const QString& name) {

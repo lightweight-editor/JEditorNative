@@ -14,6 +14,7 @@
 #include <QPushButton>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QToolButton>
 #include <QTreeWidget>
 #include <QtTest>
 
@@ -122,6 +123,10 @@ private slots:
         QVERIFY(!je::hasNewerVersion("2.0", "1.2"));
         QVERIFY(!je::hasNewerVersion("", "1.2"));
         QVERIFY(!je::hasNewerVersion("1.0", ""));
+        QCOMPARE(je::packageUpdate("1.0", "1.0.0"), je::PackageUpdate::Current);
+        QCOMPARE(je::packageUpdate("1.0", "1.1"), je::PackageUpdate::Available);
+        QCOMPARE(je::packageUpdate("legacy", "1.1"), je::PackageUpdate::Unknown);
+        QCOMPARE(je::packageUpdate("1.0", ""), je::PackageUpdate::Unknown);
     }
 
     void namesAndUrlsAreSafe() {
@@ -189,7 +194,8 @@ private slots:
         QCOMPARE(rowText(list, "beta_pkg", 1), QString("2.0"));
         panel.checkForUpdates();
         QTRY_COMPARE_WITH_TIMEOUT(rowText(list, "Alpha", 2), QString("1.2"), kProcessWaitMs);
-        QTRY_COMPARE_WITH_TIMEOUT(status->text(), QString("1 updates available"), kProcessWaitMs);
+        QTRY_VERIFY_WITH_TIMEOUT(!status->text().contains("Checking"), kProcessWaitMs);
+        QCOMPARE(status->text(), QString("Updates available: 1 · Unchecked: 1"));
         QVERIFY(findRow(list, "Alpha")->font(2).bold());
         list->setCurrentItem(findRow(list, "Alpha"));
         auto* versions = panel.findChild<QComboBox*>("packageVersions");
@@ -212,6 +218,45 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(list->topLevelItem(1)->childCount() == 1
                                      && list->topLevelItem(1)->child(0)->text(0).contains("No package named"),
                                  kProcessWaitMs);
+    }
+
+    void failedVersionChecksNeverReportAllPackagesCurrent() {
+        const auto python = testPython();
+        if (python.isEmpty()) QSKIP("no test interpreter");
+        QTemporaryDir root;
+        je::PyPiClient::clearSessionCache();
+        const auto offline = QStringLiteral("import sys;sys.exit(6)");
+        je::PythonPackagesPanel panel([&] { return python; }, root.path(), {python, "-c", offline});
+        panel.setCommandBuilder([&](const QString&, const QStringList& arguments) {
+            return QStringList{python, "-c", kFakePip} + arguments;
+        });
+        auto* list = panel.findChild<QTreeWidget*>("packageList");
+        auto* check = panel.findChild<QToolButton*>("checkPackageUpdates");
+        auto* status = panel.findChild<QLabel*>("packageStatus");
+        panel.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(findRow(list, "Alpha"), kProcessWaitMs);
+        for (int i = 0; i < 2; ++i) {
+            check->click();
+            QTRY_VERIFY_WITH_TIMEOUT(check->isEnabled(), kProcessWaitMs);
+            QCOMPARE(status->text(), QString("Updates available: 0 · Unchecked: 2"));
+            QCOMPARE(rowText(list, "Alpha", 2), QString("?"));
+            QVERIFY(!findRow(list, "Alpha")->toolTip(2).isEmpty());
+        }
+    }
+
+    void aMismatchedProjectIsNotShownOrCached() {
+        const auto python = testPython();
+        if (python.isEmpty()) QSKIP("no test interpreter");
+        QTemporaryDir root;
+        je::PyPiClient::clearSessionCache();
+        const auto wrong = QStringLiteral(R"(print('{"info":{"name":"Other","version":"2.0"}}'))");
+        je::PyPiClient client(root.path(), {python, "-c", wrong});
+        QSignalSpy failed(&client, &je::PyPiClient::failed);
+        client.request("Wanted", je::PyPiClient::Priority::Interactive);
+        QTRY_VERIFY_WITH_TIMEOUT(!client.isPending("Wanted"), kProcessWaitMs);
+        QVERIFY(!client.project("Wanted"));
+        QVERIFY(!client.project("Other"));
+        QCOMPARE(failed.size(), 1);
     }
 
     void theSelectedRowCannotModifyAnotherInterpreter() {

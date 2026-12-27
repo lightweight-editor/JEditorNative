@@ -46,6 +46,9 @@ in place, use **Refresh** to list the packages again. Review the package name an
 uninstall dialog. Pressing Enter keeps the package. An operation you already confirmed finishes in its original
 environment when you switch projects.
 
+**Check for Updates** counts available updates and unchecked packages separately. A `?` in **Latest** means the
+editor could not compare versions, for example when PyPI was unreachable or did not list that package.
+
 Running, debugging, tests, the console, notebooks and code analysis all use this interpreter, and new terminal tabs
 activate its virtual environment.
 

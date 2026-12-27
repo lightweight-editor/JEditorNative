@@ -105,6 +105,7 @@ private:
     QList<PackageInfo> installed_;
     PackageEnvironment listed_;
     QSet<QString> updateChecks_;
+    bool updatesChecked_ = false;
     QString failedKey_;
     QProcess* process_ = nullptr;
 };

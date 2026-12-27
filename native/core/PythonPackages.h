@@ -43,6 +43,9 @@ int comparePythonVersions(const QString& left, const QString& right);
 bool isPreReleaseVersion(const QString& version);
 /// 由新到舊排序 / Sort newest first.
 void sortVersionsDescending(QStringList& versions);
+enum class PackageUpdate { Unknown, Current, Available };
+PackageUpdate packageUpdate(const QString& installed, const QString& latest);
+
 /// 有更新可裝：已知的最新版比已安裝的新 / An update is available: the known latest is newer than the installed one.
 bool hasNewerVersion(const QString& installed, const QString& latest);
 

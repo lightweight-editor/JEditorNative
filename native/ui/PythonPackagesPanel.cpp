@@ -230,6 +230,7 @@ void PythonPackagesPanel::clearEnvironment() {
     search_->clear();
     bindClient();
     updateChecks_.clear();
+    updatesChecked_ = false;
     failedKey_.clear();
     installed_.clear();
     list_->setCurrentItem(nullptr);
@@ -265,7 +266,12 @@ void PythonPackagesPanel::refresh() {
         status_->setText(tr("No Python interpreter is configured for this project."));
         return;
     }
+    if (!updateChecks_.isEmpty()) {
+        updateChecks_.clear();
+        bindClient();
+    }
     ++revision_;
+    updatesChecked_ = false;
     listed_ = active;
     const auto& python = active.python;
     environment_->setText(tr("Interpreter · %1").arg(QDir::toNativeSeparators(python)));
@@ -348,12 +354,17 @@ void PythonPackagesPanel::addPyPiResult() {
 void PythonPackagesPanel::updateRow(QTreeWidgetItem* item) {
     const auto project = client_->project(item->data(kName, kNameRole).toString());
     const QString latest = project ? project->latest : QString();
-    const bool newer = hasNewerVersion(item->text(kVersion), latest);
-    item->setText(kLatest, latest);
+    const auto state = packageUpdate(item->text(kVersion), latest);
+    const bool newer = state == PackageUpdate::Available;
+    const bool unchecked = updatesChecked_ && state == PackageUpdate::Unknown;
+    item->setText(kLatest, unchecked ? QStringLiteral("?") : latest);
     QFont font = item->font(kLatest);
     font.setBold(newer);
     item->setFont(kLatest, font);
-    item->setToolTip(kLatest, newer ? tr("Version %1 is available").arg(latest) : QString());
+    QString hint;
+    if (newer) hint = tr("Version %1 is available").arg(latest);
+    if (unchecked) hint = tr("The latest version could not be verified.");
+    item->setToolTip(kLatest, hint);
 }
 
 void PythonPackagesPanel::onFetched(const QString& key) {
@@ -378,12 +389,8 @@ void PythonPackagesPanel::onFetched(const QString& key) {
 }
 
 void PythonPackagesPanel::onFailed(const QString& key, const QString& error) {
-    if (updateChecks_.remove(key)) {
-        reportUpdateProgress();
-        return;
-    }
-    // 只回報使用者正在看的查詢；背景檢查失敗不打擾 / Report only the lookup the user is looking at; a failed
-    // background check stays quiet.
+    if (updateChecks_.remove(key)) reportUpdateProgress();
+    if (key != normalizedPackageName(search_->text()) && key != normalizedPackageName(selectedName())) return;
     failedKey_ = key;
     appendLog(error.toUtf8());
     if (key == normalizedPackageName(search_->text())) {
@@ -569,7 +576,7 @@ void PythonPackagesPanel::appendLog(const QByteArray& text) {
 }
 
 void PythonPackagesPanel::checkForUpdates() {
-    if (process_ || !checkEnvironment()) return;
+    if (process_ || !updateChecks_.isEmpty() || !checkEnvironment()) return;
     for (const PackageInfo& package : std::as_const(installed_)) {
         if (isValidPackageName(package.name) && !client_->project(package.name) && !client_->isMissing(package.name)) {
             updateChecks_.insert(normalizedPackageName(package.name));
@@ -583,16 +590,27 @@ void PythonPackagesPanel::checkForUpdates() {
 }
 
 void PythonPackagesPanel::reportUpdateProgress() {
-    updatesButton_->setEnabled(updateChecks_.isEmpty());
+    updatesButton_->setEnabled(!process_ && updateChecks_.isEmpty());
     if (!updateChecks_.isEmpty()) {
         status_->setText(tr("Checking %1 packages for updates…").arg(updateChecks_.size()));
         return;
     }
-    const auto updates = std::count_if(installed_.cbegin(), installed_.cend(), [this](const PackageInfo& package) {
+    if (process_ || !checkEnvironment()) return;
+    int updates = 0;
+    int unchecked = 0;
+    for (const auto& package : std::as_const(installed_)) {
         const auto project = client_->project(package.name);
-        return project && hasNewerVersion(package.version, project->latest);
-    });
-    status_->setText(updates == 0 ? tr("All packages are up to date.") : tr("%1 updates available").arg(updates));
+        const auto result = project ? packageUpdate(package.version, project->latest) : PackageUpdate::Unknown;
+        if (result == PackageUpdate::Unknown) ++unchecked;
+        if (result == PackageUpdate::Available) ++updates;
+    }
+    updatesChecked_ = true;
+    for (int i = 0; i < installedGroup_->childCount(); ++i) updateRow(installedGroup_->child(i));
+    if (unchecked > 0) {
+        status_->setText(tr("Updates available: %1 · Unchecked: %2").arg(updates).arg(unchecked));
+    } else {
+        status_->setText(updates == 0 ? tr("All packages are up to date.") : tr("%1 updates available").arg(updates));
+    }
 }
 
 }  // namespace je
