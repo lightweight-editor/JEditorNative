@@ -315,7 +315,9 @@ void TestJsonPath::filterUsesFirstDuplicateAndComparesOnlyScalars() {
     QCOMPARE(values(text, "$[?@.a == 1].a"), (QStringList{"1", "2"}));
     QCOMPARE(values(text, "$[?@.amount > -0.1].amount"), QStringList{"-3e-2"});
     QCOMPARE(values(text, "$[?@.amount < -0.1].amount"), QStringList{"-0.124"});
-    QCOMPARE(values(R"j(["\uE000","\uD83D\uDE42"])j", "$[?@ > '\\ue000']"), QStringList{R"j("\uD83D\uDE42")j"});
+    const QString escaped = R"j(["\uE000","\uD83D\uDE42"])j";
+    const QStringList expected{R"j("\uD83D\uDE42")j"};
+    QCOMPARE(values(escaped, "$[?@ > '\\ue000']"), expected);
     const auto composite = je::evaluateJsonPath("[[1],[1]]", "$[?@ == $[0]]", false, kRunning);
     QVERIFY(!composite.ok() && !composite.error.message.isEmpty());
     QVERIFY(composite.matches.isEmpty());
