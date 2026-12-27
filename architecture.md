@@ -450,8 +450,11 @@ and the conversation can be continued. `AgentWatch` holds the resting ones; only
 **Finding running agents.** `core/RunningAgents` looks on a worker when `ui/AgentWatch` asks. Claude Code registers
 each session in `<CLAUDE_CONFIG_DIR>/sessions/<pid>.json` (state, folder, name); its helpers have the same program name, so the process list
 would not do. Others are recognized in the process list by program or, under node and Python, by script. Listing processes costs about 20 ms, so
-it happens every 15 s, and only known ones are checked in between. A process belongs to the conversation of its folder that was written last, and
-not before the process started (`AgentScanner::matchLogsOf`); the end of that record tells the state. Most records cannot tell waiting from
+it happens every 15 s, and only known ones are checked in between. Local ancestry ends at the editor, so launching the editor from another
+agent still lets each terminal have an agent of its own. Memory totals follow the same boundary.
+`AgentScanner::matchLogsOf` starts with the most recently updated conversation in a matching folder since launch. It remembers the PID and
+start time of a match with a known folder. A different process can take over after the owner exits and the record changes. An agent without
+a readable folder needs a single remaining candidate. The end of the record tells the state. Most records cannot tell waiting from
 working, so a terminal's sign that an agent waits is kept.
 `listAgents` joins the result with the reported states, one row for each agent: hooks win, then what was found, then what the terminal showed.
 An agent is in one of this window's terminals when that terminal's process is itself or one above it, so it can be controlled without any

@@ -180,6 +180,10 @@ nothing to set up. Each line has the project, the state, what the conversation h
 above adds them up.
 Once an agent has stopped, its line also shows what it said last. Its tick turns grey when you have looked at it.
 
+If an agent starts the editor, each agent you start in an editor terminal still gets its own row. When two agents work in one
+folder, the editor remembers their conversation matches for this session so alternating replies keep their place. If the folder is
+unreadable and several records could match, the conversation stays blank.
+
 | Agent | State | Cost |
 | --- | --- | --- |
 | Claude Code, Codex, Gemini CLI, Antigravity CLI, Copilot CLI, OpenCode, Kilo CLI, Qwen Code, Pi | Yes | Yes |
