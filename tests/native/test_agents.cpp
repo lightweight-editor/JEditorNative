@@ -15,6 +15,7 @@
 #include "ui/TestsPanel.h"
 
 #include "GitFixture.h"
+#include "RestoreWorkingDirectory.h"
 
 #include <QAction>
 #include <QApplication>
@@ -118,6 +119,7 @@ private slots:
     void anExpiredCompletionCannotOpenReview() {
         QTemporaryDir dir;
         const QString root = QFileInfo(dir.path()).canonicalFilePath();
+        const RestoreWorkingDirectory restore;
         je::MainWindow window;
         window.show();
         window.startWith(root);
@@ -143,6 +145,7 @@ private slots:
         TestRepo repo;
         repo.init();
         const QString root = QDir::cleanPath(repo.dir.path());
+        const RestoreWorkingDirectory restore;
         je::MainWindow window;
         window.setAttribute(Qt::WA_DeleteOnClose, false);
         window.show();
@@ -190,6 +193,7 @@ private slots:
         TestRepo repo;
         repo.init();
         const QString root = QDir::cleanPath(repo.dir.path());
+        const RestoreWorkingDirectory restore;
         je::MainWindow window;
         window.setAttribute(Qt::WA_DeleteOnClose, false);
         window.resize(1200, 800);
@@ -302,6 +306,7 @@ private:
 private slots:
     void startOrCopyWithoutAnAgent() {
         QTemporaryDir dir;
+        const RestoreWorkingDirectory restore;
         je::MainWindow window;
         window.setAttribute(Qt::WA_DeleteOnClose, false);
         window.show();
@@ -342,6 +347,7 @@ private slots:
         const QString root = QDir::cleanPath(QFileInfo(dir.path()).canonicalFilePath());
         QFile script(root + "/agent.py");
         writePasteProbe(script);
+        const RestoreWorkingDirectory restore;
         je::MainWindow window;
         window.setAttribute(Qt::WA_DeleteOnClose, false);
         window.resize(1200, 800);
@@ -404,6 +410,7 @@ private slots:
         QTemporaryDir other;
         const QString linked = QDir::cleanPath(QFileInfo(other.path()).canonicalFilePath() + "/linked");
         first.git({"worktree", "add", "-b", "feature-x", linked});
+        const RestoreWorkingDirectory restore;
         je::MainWindow one;
         je::MainWindow two;
         const auto prepare = [](je::MainWindow& window, const TestRepo& repo) {
@@ -506,6 +513,7 @@ private slots:
         repo.git({"commit", "-m", "scripts"});
         QTemporaryDir other;
         const QString folder = QDir::cleanPath(other.filePath("linked"));
+        const RestoreWorkingDirectory restore;
         je::MainWindow window;
         window.setAttribute(Qt::WA_DeleteOnClose, false);
         window.show();

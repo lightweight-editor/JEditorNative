@@ -16,6 +16,7 @@
 #include <QApplication>
 #include <QPushButton>
 #include <QFile>
+#include <QFutureWatcher>
 #include <QTabWidget>
 #include <QTreeView>
 #include <QAbstractItemModelTester>
@@ -830,6 +831,7 @@ private slots:
         panel.stop();
         QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeoutMs);
         QVERIFY(panel.handoffSummary(1).contains("cancelled"));
+        QTRY_VERIFY_WITH_TIMEOUT(!queue.findChild<QFutureWatcherBase*>(), kTimeoutMs);
         QVERIFY(panel.handoffFailures(1).isEmpty());
         QCOMPARE(recorded.size(), 0);
     }

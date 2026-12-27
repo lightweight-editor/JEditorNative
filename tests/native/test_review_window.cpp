@@ -8,6 +8,7 @@
 #include "ui/ReviewPanel.h"
 
 #include "GitFixture.h"
+#include "RestoreWorkingDirectory.h"
 
 #include <QAction>
 #include <QApplication>
@@ -64,6 +65,7 @@ private slots:
 
     void projectReviewDoesNotAcknowledgeAgentTurns() {
         QTemporaryDir dir;
+        const RestoreWorkingDirectory restore;
         je::MainWindow window;
         window.show();
         window.startWith(dir.path());
@@ -97,6 +99,7 @@ private slots:
         repo.git({"add", "app.py"});
         repo.git({"commit", "-m", "app"});
         repo.write("app.py", kAfter);
+        const RestoreWorkingDirectory restore;
         je::MainWindow window;
         window.show();
         window.startWith(QDir::cleanPath(repo.dir.path()));
@@ -146,6 +149,7 @@ private slots:
         QVERIFY(file.open(QIODevice::WriteOnly));
         file.write("x = 1\n");
         file.close();
+        const RestoreWorkingDirectory restore;
         je::MainWindow window;
         window.setAttribute(Qt::WA_DeleteOnClose, false);
         window.show();

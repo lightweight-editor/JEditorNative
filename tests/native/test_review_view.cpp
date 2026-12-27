@@ -14,6 +14,7 @@
 #include <QBuffer>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QFutureWatcher>
 #include <QImage>
 #include <QLabel>
 #include <QListWidget>
@@ -45,9 +46,8 @@ struct Fixture {
 
     ~Fixture() {
         panel.hide();
-        bool idle = false;
-        queue.run(nullptr, [](const je::CheckpointStore&, const QString&) {}, [&idle] { idle = true; });
-        (void)QTest::qWaitFor([&idle] { return idle; }, kTimeoutMs);
+        queue.run(nullptr, [](const je::CheckpointStore&, const QString&) {});
+        (void)QTest::qWaitFor([this] { return !queue.findChild<QFutureWatcherBase*>(); }, kTimeoutMs);
     }
 
     void press(Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {

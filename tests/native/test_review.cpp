@@ -12,6 +12,7 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFutureWatcher>
 #include <QLabel>
 #include <QListView>
 #include <QListWidget>
@@ -74,9 +75,8 @@ struct PanelFixture {
     /// 背景的 git 還在專案資料夾裡時刪不掉它 / The project folder cannot be removed while a background git is in it.
     ~PanelFixture() {
         panel.hide();
-        bool idle = false;
-        queue.run(nullptr, [](const je::CheckpointStore&, const QString&) {}, [&idle] { idle = true; });
-        (void)QTest::qWaitFor([&idle] { return idle; }, 5000);
+        queue.run(nullptr, [](const je::CheckpointStore&, const QString&) {});
+        (void)QTest::qWaitFor([this] { return !queue.findChild<QFutureWatcherBase*>(); }, 5000);
     }
 
     /// 送給有焦點的元件，和使用者按鍵一樣 / Sent to the focused widget, as a real key press is.

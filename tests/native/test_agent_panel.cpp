@@ -1,6 +1,8 @@
 // 代理工具視窗：清單、送出與中斷、別的視窗的代理，以及用量與額度的畫面。
 // The Agents tool window: the list, sending and interrupting, agents of other windows, and what the usage and the limits look like.
 
+#include "RestoreWorkingDirectory.h"
+
 #include "core/AgentSessions.h"
 #include "core/AgentLimitWatch.h"
 #include "core/AgentUsage.h"
@@ -133,6 +135,7 @@ QAction* menuAction(const QWidget& window, const QString& text) {
 
 struct Window {
     QTemporaryDir dir;
+    RestoreWorkingDirectory restore;
     QString root = QDir::cleanPath(QFileInfo(dir.path()).canonicalFilePath());
     je::MainWindow window;
     je::AgentMonitor* agents = nullptr;
@@ -1130,6 +1133,7 @@ private slots:
     }
 
     void cancelledDraftStaysInItsProject() {
+        QTemporaryDir other;
         Window w;
         QApplication::clipboard()->setText("unchanged");
         w.find<QToolButton>("agentHandoff")->click();
@@ -1154,7 +1158,6 @@ private slots:
         QCOMPARE(goal->toPlainText(), QString("Check limits"));
         draft->findChild<QPushButton*>("handoffCopy")->click();
         QCOMPARE(QApplication::clipboard()->text(), preview->toPlainText());
-        QTemporaryDir other;
         w.window.openProject(other.path());
         QTRY_VERIFY(!draft);
         w.find<QToolButton>("agentHandoff")->click();
@@ -1872,6 +1875,7 @@ private slots:
         const FakeProgram claude("claude");
         const QString config = qEnvironmentVariable("CLAUDE_CONFIG_DIR");
         QTemporaryDir dir;
+        const RestoreWorkingDirectory restore;
         const QString root = QDir::cleanPath(QFileInfo(dir.path()).canonicalFilePath());
         write(root + "/quiet.py", "import os, time\nopen('pid', 'w').write(str(os.getpid()))\ntime.sleep(600)\n");
         write(config + "/projects/p/s1.jsonl",

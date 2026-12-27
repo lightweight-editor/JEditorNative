@@ -14,6 +14,7 @@
 #include <QMessageBox>
 #include <QDialogButtonBox>
 #include <QPlainTextEdit>
+#include <QFutureWatcher>
 #include <QProcess>
 #include <QStandardPaths>
 
@@ -385,6 +386,8 @@ private slots:
         QVERIFY(runs->run(source, plan));
         panel.resetHandoffProject();
         QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeout);
+        QVERIFY(runs->history().isEmpty());
+        QTRY_VERIFY_WITH_TIMEOUT(!queue.findChild<QFutureWatcherBase*>(), kTimeout);
         QVERIFY(runs->history().isEmpty());
         QVERIFY(!runs->run(source, plan));
     }

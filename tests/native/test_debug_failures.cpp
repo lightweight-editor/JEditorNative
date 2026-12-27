@@ -7,6 +7,8 @@
 #include "ui/MainWindow.h"
 #include "ui/TestsPanel.h"
 
+#include "RestoreWorkingDirectory.h"
+
 #include <QAction>
 #include <QApplication>
 #include <QClipboard>
@@ -73,6 +75,7 @@ private slots:
         QVERIFY(file.open(QIODevice::WriteOnly));
         file.write(kTests);
         file.close();
+        const RestoreWorkingDirectory restore;
         je::MainWindow window;
         window.startWith(root);
         auto* editor = window.openFile(path);
