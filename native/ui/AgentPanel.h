@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/AgentConversations.h"
+#include "core/AssignmentReview.h"
 #include "core/RunningAgents.h"
 
 #include <QHash>
@@ -20,6 +21,7 @@ class QListWidget;
 class QMenu;
 class QTabWidget;
 class QToolButton;
+class QTreeWidget;
 
 namespace je {
 
@@ -43,6 +45,7 @@ public:
     void setHandoffLookup(std::function<Handoffs(const QString&)> lookup);
     void refreshHandoffs();
     void setTeamSummary(const QString& text);
+    void setCollaboration(std::function<QList<CollaborationIssue>()> issues, std::function<void(const QString&)> open);
 
 signals:
     void teamRequested();
@@ -69,6 +72,8 @@ private:
     QToolButton* addButton(const QString& text, IconId icon, const char* name);
     QWidget* createAgents();
     QWidget* createPending();
+    QWidget* createCollaboration(QWidget* parent);
+    void showCollaboration();
     QWidget* pendingFilters(QWidget* page);
     QHBoxLayout* pendingActions(QWidget* page);
     void showPending();
@@ -125,6 +130,11 @@ private:
     std::function<Handoffs(const QString&)> lookup_;
     QLabel* nothingPending_;
     QToolButton* teamButton_ = nullptr;
+    QWidget* collaboration_ = nullptr;
+    QComboBox* issueOrder_ = nullptr;
+    QTreeWidget* issues_ = nullptr;
+    std::function<QList<CollaborationIssue>()> issueList_;
+    std::function<void(const QString&)> openIssue_;
     QLabel* empty_;
     QToolButton* show_;
     QToolButton* interrupt_;

@@ -347,6 +347,26 @@ The summary includes your criteria and omits the original draft, debugger values
    Pick one recipient for each shared issue. Review the summary before accepting or preparing a return.
    If a source expires or the saved version changes, check the affected items again.
 
+#### Change an assignment
+
+In **Work plan…**, choose **Review scopes…** to compare paths. A leading `!` protects a path. Check each
+overlap and agree on an owner, a review or an order of work. The plan rejects circular dependencies.
+If you already pasted the assignment, use **Scope update…** to preview the change and notify the same
+recipient. The recorded scope stays as originally pasted.
+
+Choose **Reassign…** for a part. You can transfer the whole part or select unfinished criteria and their
+linked tests and comments. A partial transfer needs a free slot. Read both previews. For another agent,
+choose a different recipient and paste the draft. To do the work yourself, choose **Take over myself**
+and **Confirm takeover**. Cancelling preserves ownership.
+
+The previous owner keeps any remaining work. Recheck the affected parts and downstream work, including
+all required test environments. Use the collaboration list in **Needs You** to find missing links,
+scope updates, unanswered questions and reruns. Each shared issue expands to show who is waiting.
+
+The plan keeps one current receipt per assigned part even after it leaves the five most recent pastes.
+Open it from the plan. Up to ten distinct receipts can remain in the window. Checkpoints can expire
+independently. Read the list of local links that will expire before ending the plan or switching projects.
+
 ### Hand work to another window
 
 Open a recent handoff and choose **Transfer handoffs…**. Select up to 100 items. Comment text requires a separate
@@ -394,8 +414,8 @@ one draft for the intended recipient. Check the text before pasting. The editor 
 
 In **Check replies**, select the criterion, choose **Compare trial replies…** and click **Apply**. Choose the two
 external versions and compare them with the local column. **Prepare trial** opens a fresh attachment and
-configuration selection. For a follow-up, select the step and choose a question about earlier state or a skipped
-case. Review one question and recipient at a time.
+configuration selection. For a follow-up, choose **Reply A** or **Reply B**, select the step, then ask about
+earlier state or a skipped case. Check the reply ID and recipient before pasting.
 
 ### Review downstream changes
 

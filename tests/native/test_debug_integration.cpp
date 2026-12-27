@@ -47,7 +47,7 @@ constexpr int kBreakpointLine = 1;
 constexpr int kNextLine = 2;
 
 constexpr char kOrderedTests[] =
-    "import pytest, sys\nstate = {}\n"
+    "import pytest, sys\nstate = {'private@example.test': 'internal'}\n"
     "def test_prime():\n    state['currency'] = 'JPY'\n    cache = state\n"
     "    for i in range(2):\n        assert cache['currency'] == 'JPY' and sys.dont_write_bytecode\n    assert False\n"
     "@pytest.mark.parametrize('number', [1], ids=['a::b'])\n"
@@ -64,6 +64,30 @@ bool cacheFieldLoaded(const je::DebugPanel& panel) {
 
 QTreeWidgetItem* variable(QTreeWidget* tree, const QString& name) {
     return tree->findItems(name, Qt::MatchExactly | Qt::MatchRecursive).value(0);
+}
+
+void checkStepDisclosure(je::SharedDebug& shared, je::DebugPanel& panel, const QString& root) {
+    auto* second = shared.chooseStop(&panel, root);
+    QVERIFY(second);
+    auto* value = variable(second->findChild<QTreeWidget*>(), "cache['currency']");
+    QVERIFY(value && value->text(2).contains("JPY"));
+    QCOMPARE(value->text(1), value->text(2));
+    QCOMPARE(value->text(3), je::SharedDebug::tr("Unchanged"));
+    value->setCheckState(0, Qt::Checked);
+    second->findChild<QPushButton*>("rememberStop")->click();
+    QVERIFY(!second->findChild<QPlainTextEdit*>()->toPlainText().contains("a::b"));
+    auto* fields = second->findChild<QTreeWidget*>();
+    auto* key = variable(fields, "cache['private@example.test']");
+    QVERIFY(key);
+    fields->setCurrentItem(key);
+    key->setCheckState(0, Qt::Checked);
+    QVERIFY(!second->findChild<QPlainTextEdit*>()->toPlainText().contains("private@example.test"));
+    second->findChild<QPushButton*>("maskValue")->click();
+    QSignalSpy posted(&shared, &je::SharedDebug::stopChosen);
+    second->findChild<QPushButton*>("addStop")->click();
+    QCOMPARE(posted.size(), 1);
+    QVERIFY(!posted.first().first().toString().contains("private@example.test"));
+    QVERIFY(!posted.first().first().toString().contains("internal"));
 }
 
 }  // namespace
@@ -394,15 +418,7 @@ private slots:
         QCOMPARE(opened.size(), 1);
         QCOMPARE(je::pathKey(opened.first().first().toString()), je::pathKey(app.fileName()));
         QCOMPARE(opened.first().last().toInt(), firstFailure);
-        auto* second = shared.chooseStop(&panel, project.path());
-        QVERIFY(second);
-        auto* value = variable(second->findChild<QTreeWidget*>(), "cache['currency']");
-        QVERIFY(value && value->text(2).contains("JPY"));
-        QCOMPARE(value->text(1), value->text(2));
-        QCOMPARE(value->text(3), je::SharedDebug::tr("Unchanged"));
-        value->setCheckState(0, Qt::Checked);
-        second->findChild<QPushButton*>("rememberStop")->click();
-        QVERIFY(!second->findChild<QPlainTextEdit*>()->toPlainText().contains("a::b"));
+        checkStepDisclosure(shared, panel, project.path());
         session.stop();
         QVERIFY(waitUntil([&] { return !session.isActive(); }));
         QVERIFY(!shared.hasRememberedStop() && !bar->isVisible());

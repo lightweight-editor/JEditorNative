@@ -1,6 +1,7 @@
 #include "ui/HandoffReplies.h"
 
 #include "ui/AgentHandoffDialog.h"
+#include "ui/HandoffTransfer.h"
 #include "ui/SequenceRuns.h"
 #include "ui/TestsPanel.h"
 #include "ui/UiMetrics.h"
@@ -64,6 +65,28 @@ TrialColumn column(QBoxLayout* parent, const QString& name, const QString& title
     return {choices, view};
 }
 
+struct QuestionFields {
+    QComboBox* side = new QComboBox;
+    QSpinBox* step = new QSpinBox;
+    QComboBox* ask = new QComboBox;
+
+    QuestionFields(QVBoxLayout* layout, bool paired) {
+        auto* bar = new QHBoxLayout;
+        layout->addLayout(bar);
+        side->setObjectName("sequenceReplySide");
+        side->addItem(HandoffReplies::tr("Reply") + QStringLiteral(" A"));
+        if (paired) side->addItem(HandoffReplies::tr("Reply") + QStringLiteral(" B"));
+        bar->addWidget(side);
+        step->setObjectName("sequenceQuestionStep");
+        step->setRange(1, SequencePlan::kLimit);
+        bar->addWidget(new QLabel(HandoffReplies::tr("Step")));
+        bar->addWidget(step);
+        ask->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        ask->addItems({HandoffReplies::tr("Check the prerequisite state"), HandoffReplies::tr("Check whether the case was skipped")});
+        bar->addWidget(ask, 1);
+    }
+};
+
 }  // namespace
 
 void HandoffReplies::compareTrials() {
@@ -76,13 +99,16 @@ void HandoffReplies::compareTrials() {
     auto* layout = new QVBoxLayout(&dialog);
     auto* columns = new QHBoxLayout;
     layout->addLayout(columns, 1);
-    const auto left = column(columns, "sequenceClaimA", tr("External"));
-    const auto right = column(columns, "sequenceClaimB", tr("External"));
+    const auto left = column(columns, "sequenceClaimA", tr("External") + QStringLiteral(" A"));
+    const auto right = column(columns, "sequenceClaimB", tr("External") + QStringLiteral(" B"));
     const auto local = column(columns, "sequenceLocal", tr("Local"));
     for (const auto& other : std::as_const(lines_)) {
         if (other.original.id != id || other.sheet.isEmpty()) continue;
         const auto title = other.sheet + QStringLiteral(" · ") + QString::fromLatin1(other.claim.ref.digest.toHex().left(12));
-        for (auto* combo : {left.choices, right.choices}) combo->addItem(title, description(other));
+        for (auto* combo : {left.choices, right.choices}) {
+            combo->addItem(title, description(other));
+            combo->setItemData(combo->count() - 1, other.claim.collision, Qt::UserRole + 1);
+        }
         if (other.claim.ref == line.claim.ref) left.choices->setCurrentIndex(left.choices->count() - 1);
     }
     if (left.choices->count() > 1) right.choices->setCurrentIndex(left.choices->currentIndex() ? 0 : 1);
@@ -94,32 +120,35 @@ void HandoffReplies::compareTrials() {
         local.choices->addItem(QStringLiteral("#%1").arg(session), runs->observation(session));
     }
     if (!local.choices->count()) local.text->setPlainText(tr("Local rerun required"));
-    auto* bar = new QHBoxLayout;
-    layout->addLayout(bar);
-    auto* step = new QSpinBox;
-    step->setObjectName("sequenceQuestionStep");
-    step->setRange(1, SequencePlan::kLimit);
-    bar->addWidget(new QLabel(tr("Step")));
-    bar->addWidget(step);
-    auto* ask = new QComboBox;
-    ask->addItems({tr("Check the prerequisite state"), tr("Check whether the case was skipped")});
-    bar->addWidget(ask, 1);
+    const QuestionFields fields(layout, right.choices->count() > 0);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close);
     layout->addWidget(buttons);
     auto* question = buttons->addButton(tr("Prepare question"), QDialogButtonBox::ActionRole);
     question->setObjectName("sequenceAsk");
-    question->setEnabled(question_->isEnabled() && left.choices->count());
+    const auto recipient = [=] { return fields.side->currentIndex() ? right.choices : left.choices; };
+    const auto allowed = [=, this] {
+        return question_->isEnabled() && left.choices->count() && !recipient()->currentData(Qt::UserRole + 1).toBool();
+    };
+    for (auto* choice : {fields.side, left.choices, right.choices}) {
+        QObject::connect(choice, &QComboBox::currentIndexChanged, &dialog, [=] { question->setEnabled(allowed()); });
+    }
+    question->setEnabled(allowed());
     auto* start = buttons->addButton(tr("Prepare trial"), QDialogButtonBox::ActionRole);
     start->setObjectName("sequenceReplyTrial");
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     QObject::connect(question, &QPushButton::clicked, &dialog, &QDialog::accept);
     QObject::connect(start, &QPushButton::clicked, &dialog, [&, this] {
-        if (source_.package && runs->prepare(&dialog, *source_.package, id)) dialog.reject();
+        if (source_.package && runs->prepare(&dialog, *source_.package, id)) {
+            dialog.reject();
+            window_->accept();
+            if (owner_->isVisible()) owner_->reject();
+        }
     });
+    QObject::connect(window_, &QDialog::finished, &dialog, &QDialog::reject);
+    QObject::connect(owner_, &QDialog::finished, &dialog, &QDialog::reject);
     QObject::connect(runs, &SequenceRuns::projectReset, &dialog, &QDialog::reject);
-    if (dialog.exec() == QDialog::Accepted && current().original.id == id) {
-        const auto recipient = ask->currentIndex() && right.choices->count() > 1 ? right.choices : left.choices;
-        followStep(id, step->value(), !ask->currentIndex(), recipient->currentText());
+    if (dialog.exec() == QDialog::Accepted && transfer_->current() && current().original.id == id && allowed()) {
+        followStep(id, fields.step->value(), !fields.ask->currentIndex(), recipient()->currentText());
     }
 }
 
@@ -128,6 +157,7 @@ void HandoffReplies::followStep(const QString& id, int step, bool setup, const Q
     if (list_.pending.contains(id) && QMessageBox::question(window_, tr("Prepare question"),
         tr("Replace the pending question for this criterion?"), QMessageBox::Yes | QMessageBox::Cancel,
         QMessageBox::Cancel) != QMessageBox::Yes) return;
+    if (!transfer_->current() || current().original.id != id || !question_->isEnabled()) return;
     const auto text = setup ? tr("Step %1 · Which state did earlier steps leave behind?").arg(step)
                             : tr("Step %1 · Did this case run or was it skipped?").arg(step);
     list_.pending[id] = recipient + QStringLiteral(" · ") + text;

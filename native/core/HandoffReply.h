@@ -3,6 +3,7 @@
 #include "core/HandoffPackage.h"
 
 #include <QMap>
+#include <atomic>
 
 namespace je {
 
@@ -53,6 +54,7 @@ QString replyMismatch(const HandoffPackage& source, const ReplySheet& sheet);
 QString revisionError(const QList<ReplySheet>& replies);
 QByteArray readCopy(const QString& path);
 QString saveNewCopy(const QString& path, const QByteArray& bytes);
+QString savePendingCopy(const QString& path, const QByteArray& bytes, const std::atomic_bool& cancelled);
 
 struct Claim {
     SourceRef ref;

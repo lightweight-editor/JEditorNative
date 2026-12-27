@@ -1,7 +1,6 @@
 #include "core/SequencePackage.h"
 
-#include <QJsonDocument>
-#include <QJsonObject>
+#include <QFileInfo>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -97,6 +96,8 @@ private slots:
         QVERIFY(!decodeSequence(encodeSequence(package)).package);
         QTemporaryDir dir;
         const auto path = dir.filePath("one.json");
+        QVERIFY(!savePendingCopy(path, bytes, std::atomic_bool{true}).isEmpty());
+        QVERIFY(!QFileInfo::exists(path));
         QVERIFY(saveNewCopy(path, bytes).isEmpty());
         QVERIFY(!saveNewCopy(path, encodeSequence(example())).isEmpty());
         QCOMPARE(readCopy(path), bytes);

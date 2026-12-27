@@ -78,7 +78,7 @@ ImpactPaths impactOf(const HandoffTeam& team, int row) {
         const auto path = pending.takeFirst();
         paths[path.last()].append(path);
         for (int i = 0; i < team.parts.size(); ++i) {
-            if (!path.contains(i) && team.parts.at(i).prerequisites.contains(path.last())) {
+            if (!path.contains(i) && team.prerequisites(i).contains(path.last())) {
                 auto next = path;
                 next.append(i);
                 pending.append(next);

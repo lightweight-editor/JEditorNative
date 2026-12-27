@@ -3,6 +3,7 @@
 #include "ui/SequenceRuns.h"
 
 #include <QDialog>
+#include <memory>
 
 class QComboBox;
 class QLabel;
@@ -64,6 +65,11 @@ private:
     QLabel* status_;
     QLabel* summary_;
     QPushButton* confirm_;
+    QString originalError_;
+    QString attachmentError_;
+    QString sourcePath_;
+    QString attachmentPath_;
+    std::shared_ptr<std::atomic_bool> cancelled_ = std::make_shared<std::atomic_bool>(false);
     bool busy_ = false;
 };
 

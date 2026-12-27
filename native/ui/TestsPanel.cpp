@@ -61,9 +61,10 @@ constexpr int kMaxAnnounced = 20;
 // 一次交給代理的上限，再多代理也是一個一個修 / The most that goes to an agent at once, as it fixes them one by one anyway.
 constexpr int kMaxSentFailures = 20;
 
+int lastSession = 0;
+
 int nextSession() {
-    static int last = 0;
-    return ++last;
+    return ++lastSession;
 }
 
 QString outcomeMark(TestCaseResult::Outcome outcome) {
@@ -735,10 +736,13 @@ TestsPanel::TestsPanel(QWidget* parent)
                 it->originalDirectory = it->command.workingDirectory;
                 it->command = {};
                 it->failures.clear();
+                ++it->revision;
                 closed.append(it.key());
             }
         }
-        handoffs_.removeIf([](QMap<int, Handoff>::iterator item) { return item.key() < 0 && !item->console; });
+        handoffs_.removeIf([](QMap<int, Handoff>::iterator item) {
+            return !item->console && (item->imported || item->plannerConfiguration);
+        });
         refreshHandoff();
         for (int number : closed) {
             emit handoffChanged(number);
@@ -782,7 +786,7 @@ TestConsole* TestsPanel::addConsole(const QString& title) {
     connect(console, &TestConsole::measureRequested, this, [this, console](const QString& id) {
         if (handoffSource(console->session_) == console && !resolveTestList({{}, {}, {id}}, console->results_).isEmpty()) {
             mergeTests(console, {id}, console->windowTitle());
-            if (selectedHandoff_ < 0 && handoffs_.value(selectedHandoff_).console == console) {
+            if (handoffs_.value(selectedHandoff_).imported && handoffs_.value(selectedHandoff_).console == console) {
                 measureCase(selectedHandoff_, id);
             }
         }
@@ -791,6 +795,7 @@ TestConsole* TestsPanel::addConsole(const QString& title) {
     connect(console, &TestConsole::draftRequested, this, &TestsPanel::draftRequested);
     connect(console, &TestConsole::runningChanged, this, [this, console](bool running) {
         if (running) {
+            sequences_->starting(console);
             handoffs_.removeIf([console](QMap<int, Handoff>::iterator it) {
                 return it->plannerConfiguration && it->console == console && it->plannerConfiguration != console->configuration_;
             });
@@ -897,6 +902,68 @@ void TestsPanel::inheritHandoff(int number, int source, const QStringList& ids) 
         }
     }
     selectHandoff(number);
+}
+
+bool TestsPanel::canReassignHandoff(int source, const QStringList& ids) const {
+    const auto original = handoffs_.constFind(source);
+    return !ids.isEmpty() && original != handoffs_.cend() && original->console && original->console->currentProject_
+        && sameLocalCommand(original->command, original->console->command_)
+        && std::all_of(ids.cbegin(), ids.cend(), [&](const QString& id) { return original->ids.contains(id); });
+}
+
+TestsPanel::Handoff TestsPanel::freshAssignment(const Handoff& original, const QStringList& ids) const {
+    Handoff next;
+    next.ids = ids;
+    next.ids.removeDuplicates();
+    next.console = original.console;
+    next.command = original.command;
+    next.baseline = original.baseline;
+    next.originalDirectory = original.originalDirectory;
+    for (const auto& id : std::as_const(next.ids)) {
+        auto checks = original.environments.value(id);
+        for (auto& check : checks) {
+            check.assignedAfter = handoffs_.value(check.group).rerun;
+        }
+        if (!checks.isEmpty()) next.environments.insert(id, checks);
+        auto comparison = original.comparisons.value(id);
+        comparison.candidate = {};
+        next.comparisons.insert(id, comparison);
+    }
+    return next;
+}
+
+void TestsPanel::reassignHandoff(int number, int source, const QStringList& ids) {
+    if (!number || handoffs_.contains(number) || !canReassignHandoff(source, ids)) return;
+    handoffs_.insert(number, freshAssignment(handoffs_.value(source), ids));
+    selectHandoff(number);
+}
+
+int TestsPanel::localHandoff(int source, const QStringList& ids) {
+    if (!canReassignHandoff(source, ids)) return 0;
+    const int number = --nextIntegration_;
+    reassignHandoff(number, source, ids);
+    return number;
+}
+
+void TestsPanel::restartHandoff(int number, const QStringList& ids) {
+    const auto current = handoffs_.find(number);
+    if (current == handoffs_.end()) return;
+    if (ids.isEmpty()) {
+        forgetHandoff(number);
+        return;
+    }
+    auto next = freshAssignment(*current, ids);
+    next.revision = current->revision + 1;
+    const auto console = current->console;
+    const int run = current->rerun;
+    *current = std::move(next);
+    if (console && console->session_ == run && console->phase_ == TestConsole::Phase::Sampling) console->stop();
+    if (selectedHandoff_ == number) refreshHandoff();
+    emit handoffChanged(number);
+}
+
+int TestsPanel::sessionBoundary() const {
+    return lastSession;
 }
 
 void TestsPanel::selectHandoff(int number) {
@@ -1165,7 +1232,7 @@ void TestsPanel::refreshHandoff() {
     } else if (status.isEmpty()) {
         status = it->console->session_ == it->rerun ? tr("Running handoff tests…") : tr("%1 handoff tests awaiting verification").arg(it->ids.size());
     }
-    if (selectedHandoff_ < 0 && it->console) {
+    if (it->imported && it->console) {
         handoffStatus_->setText(tr("%1 · %2").arg(integrationLabel(*it->console), status));
     } else {
         handoffStatus_->setText(tr("#%1 · %2\nOriginal configuration: %3").arg(selectedHandoff_).arg(status, it->baseline));

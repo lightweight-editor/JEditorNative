@@ -163,7 +163,7 @@ bool TestsPanel::reviewExternalTest(const QString& projectId, const QString& sou
     const auto id = test->nodeId;
     mergeTests(console, {id}, source);
     auto it = handoffs_.find(selectedHandoff_);
-    if (selectedHandoff_ >= 0 || it == handoffs_.end() || it->console != console || !it->ids.contains(id)) {
+    if (it == handoffs_.end() || !it->imported || it->console != console || !it->ids.contains(id)) {
         return false;
     }
     if (observation) {

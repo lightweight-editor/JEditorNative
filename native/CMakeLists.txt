@@ -43,6 +43,7 @@ add_library(jeditor_core STATIC
     core/ModelPrices.cpp
     core/RunningAgents.cpp
     core/AgentHandoff.cpp
+    core/AssignmentReview.cpp
     core/HandoffTeam.cpp
     core/HandoffImpact.cpp
     core/HandoffPackage.cpp
@@ -206,6 +207,7 @@ add_library(jeditor_core STATIC
     core/CaseSequence.cpp
     core/SequenceTrial.cpp
     core/SequencePackage.cpp
+    core/SequenceRule.cpp
     core/PytestResults.cpp
     core/PytestDebug.cpp
     core/PytestDebug.h
@@ -357,6 +359,9 @@ add_library(jeditor_ui STATIC
     ui/AgentPanel.cpp
     ui/AgentHandoffDialog.cpp
     ui/HandoffSplit.cpp
+    ui/HandoffInbox.cpp
+    ui/HandoffReassign.cpp
+    ui/AssignmentReviewDialog.cpp
     ui/HandoffOpinions.cpp
     ui/HandoffIntegration.cpp
     ui/HandoffImpactView.cpp
@@ -372,6 +377,8 @@ add_library(jeditor_ui STATIC
     ui/SequenceTransfer.cpp
     ui/SequenceReplies.cpp
     ui/SequenceDebug.cpp
+    ui/SequenceVerification.cpp
+    ui/SequenceCheckDialog.cpp
     ui/SequenceRuns.h
     ui/RerunPlan.cpp
     ui/WorktreePairs.cpp

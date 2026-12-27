@@ -73,6 +73,15 @@ void SequenceRuns::open(TestConsole* console, int reportIndex) {
     dialog_->show();
 }
 
+bool SequenceRuns::openTrial(int session) {
+    const auto saved = sample(session);
+    if (!available(saved)) return false;
+    open(saved.console, -1);
+    if (!dialog_) return false;
+    dialog_->useTrial(saved);
+    return true;
+}
+
 void SequenceRuns::reset() {
     emit projectReset();
     if (dialog_) dialog_->close();
@@ -146,11 +155,21 @@ bool SequenceSample::contains(const SequencePlan& plan) const {
 }
 
 bool SequenceRuns::run(const SequenceSample& source, const SequencePlan& plan, const SequenceLink& link) {
+    return begin(source, plan, link, Purpose::Trial);
+}
+
+bool SequenceRuns::runFull(const SequenceSample& source) {
+    return begin(source, source.trial.plan, source.link, Purpose::FullConfiguration);
+}
+
+bool SequenceRuns::begin(SequenceSample source, SequencePlan plan, SequenceLink link, Purpose purpose) {
     if (busy() || !available(source) || !source.contains(plan) || (panel_->unsaved_ && panel_->unsaved_())) return false;
     const auto console = source.console;
     panel_->tabs_->setCurrentWidget(console);
-    console->beginRun(true, 0, TestConsole::Phase::Sampling);
+    if (busy() || !available(source)) return false;
+    console->beginRun(purpose == Purpose::Trial, 0, TestConsole::Phase::Sampling);
     if (!console || !console->currentProject_ || console->phase_ != TestConsole::Phase::Sampling) return false;
+    purpose_ = purpose;
     active_.console = console;
     active_.title = source.title;
     active_.configuration = source.configuration;
@@ -160,10 +179,10 @@ bool SequenceRuns::run(const SequenceSample& source, const SequencePlan& plan, c
     trial.plan = plan;
     active_.directory = source.directory;
     active_.root = source.root;
-    active_.link = link;
+    if (link.present() && link.local.nodes.value(link.local.target) == plan.nodes.at(plan.target)) active_.link = link;
     active_.selected = QSet<QString>(plan.nodes.cbegin(), plan.nodes.cend());
-    trial.origin = link.label();
-    trial.variant = link.variant(plan);
+    trial.origin = active_.link.label();
+    trial.variant = active_.link.variant(plan);
     emit started();
     panel_->sample(this, [this, id = trial.session](const QString& tree) {
         if (active_.trial.session == id) verify(tree);
@@ -184,7 +203,7 @@ void SequenceRuns::verify(const QString& tree) {
             console->finish(tr("Invalid integration test list"));
             return;
         }
-        console->prepare(active_.trial.plan.nodes);
+        console->prepare(purpose_ == Purpose::Trial ? active_.trial.plan.nodes : QStringList{});
     });
     watcher->setFuture(QtConcurrent::run(testFilesInside, panel_->integrationRoot(command), command.workingDirectory,
                                          active_.trial.plan.nodes));
@@ -215,6 +234,12 @@ void SequenceRuns::finish(const QString& tree) {
         return;
     }
     if (tree != trial.tree || (panel_->unsaved_ && panel_->unsaved_())) trial.tree.clear();
+    if (purpose_ == Purpose::FullConfiguration) {
+        recordFull(finished);
+        emit changed();
+        return;
+    }
+    rememberCounterexamples(finished);
     int lost = 0;
     if (history_.size() >= kMaxTrials) {
         for (auto i = history_.size(); i > 0; --i) {

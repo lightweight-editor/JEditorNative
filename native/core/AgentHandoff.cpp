@@ -54,7 +54,12 @@ QStringList scopeIntersections(const QStringList& first, const QStringList& seco
     return common;
 }
 
+bool HandoffReceipt::activeCriterion(int index) const {
+    return index >= 0 && index < criteria.size() && (!remaining || remaining->criteria.contains(index));
+}
+
 void HandoffReceipt::decide(HandoffDecision choice, const QString& tree, int revision, const QList<int>& checked) {
+    recheck = false;
     decision = choice;
     decidedAt = QDateTime::currentDateTime();
     decidedTree = tree;
@@ -64,17 +69,34 @@ void HandoffReceipt::decide(HandoffDecision choice, const QString& tree, int rev
 }
 
 bool HandoffReceipt::acceptedFor(const QString& tree, int revision) const {
-    return decision == HandoffDecision::Accepted && !tree.isEmpty() && tree == decidedTree && revision == decidedRevision &&
+    return !missingPoint && !recheck && decision == HandoffDecision::Accepted && !tree.isEmpty() &&
+           tree == decidedTree && revision == decidedRevision &&
            inspected.tree == tree && inspected.unseen == 0 && inspected == decidedInspection;
 }
 
-HandoffReceipt* HandoffHistory::entry(int number) {
-    for (auto& item : recent_) {
-        if (item.number == number) {
-            return &item;
-        }
+bool HandoffHistory::checkSources(const QList<Checkpoint>& available) {
+    bool changed = false;
+    for (auto& receipt : receipts_) {
+        const bool missing = receipt.point && !available.contains(*receipt.point);
+        changed |= receipt.missingPoint != missing;
+        receipt.missingPoint = missing;
     }
-    return nullptr;
+    return changed;
+}
+
+HandoffReceipt* HandoffHistory::entry(int number) {
+    auto it = receipts_.find(number);
+    return it == receipts_.end() ? nullptr : &it.value();
+}
+
+QList<HandoffReceipt> HandoffHistory::retained() const {
+    auto result = receipts_.values();
+    std::reverse(result.begin(), result.end());
+    return result;
+}
+
+QList<HandoffReceipt> HandoffHistory::recent() const {
+    return retained().mid(0, kCapacity);
 }
 
 bool HandoffHistory::rememberReview(int number, const QString& tree, const QDateTime& when) {
@@ -89,7 +111,7 @@ bool HandoffHistory::rememberReview(int number, const QString& tree, const QDate
 
 QList<int> HandoffHistory::children(int number) const {
     QList<int> result;
-    for (const auto& item : recent_) {
+    for (const auto& item : retained()) {
         if (item.source == number) {
             result.append(item.number);
         }
@@ -98,8 +120,8 @@ QList<int> HandoffHistory::children(int number) const {
 }
 
 const HandoffReceipt* HandoffHistory::find(int number) const {
-    const auto it = std::find_if(recent_.cbegin(), recent_.cend(), [number](const auto& item) { return item.number == number; });
-    return it == recent_.cend() ? nullptr : &*it;
+    const auto it = receipts_.constFind(number);
+    return it == receipts_.cend() ? nullptr : &it.value();
 }
 
 bool HandoffHistory::select(int number) {
@@ -111,10 +133,46 @@ bool HandoffHistory::select(int number) {
 }
 
 int HandoffHistory::record(HandoffReceipt receipt) {
+    return recordAndReconcile(std::move(receipt), pins_.values()).value(0);
+}
+
+QList<int> HandoffHistory::recordAndReconcile(HandoffReceipt receipt, QList<int> assignments, int part) {
     selected_ = next_++;
     receipt.number = selected_;
-    recent_.prepend(receipt);
-    return recent_.size() > kCapacity ? recent_.takeLast().number : 0;
+    receipts_.insert(selected_, std::move(receipt));
+    if (part >= 0 && part < assignments.size()) {
+        assignments[part] = selected_;
+    }
+    return reconcile(assignments);
+}
+
+QList<int> HandoffHistory::releasedBy(const QList<int>& assignments, bool posting) const {
+    QList<int> result;
+    const auto keep = assignments.mid(0, kCapacity);
+    const int oldest = next_ - kCapacity + int(posting);
+    for (auto it = receipts_.cbegin(); it != receipts_.cend() && it.key() < oldest; ++it) {
+        if (!keep.contains(it.key())) {
+            result << it.key();
+        }
+    }
+    return result;
+}
+
+QList<int> HandoffHistory::reconcile(const QList<int>& assignments) {
+    pins_.clear();
+    for (int number : assignments.mid(0, kCapacity)) {
+        if (find(number)) {
+            pins_.insert(number);
+        }
+    }
+    const auto released = releasedBy(assignments);
+    for (int number : released) {
+        receipts_.remove(number);
+    }
+    if (!find(selected_)) {
+        selected_ = receipts_.isEmpty() ? 0 : receipts_.lastKey();
+    }
+    return released;
 }
 
 QString HandoffItem::text() const {

@@ -125,6 +125,7 @@ void addLocals(QTreeWidget* tree, const QList<DebugVariable>& locals, const QLis
     QHash<QString, QTreeWidgetItem*> rows;
     for (const auto& variable : locals) {
         auto* item = addField(tree, variable.name, variable.value);
+        item->setData(Field, Qt::UserRole, variable.expandedChild);
         item->setText(Type, variable.type);
         rows.insert(variable.name, rows.contains(variable.name) ? nullptr : item);
     }
@@ -291,7 +292,9 @@ public:
             if (row->isDisabled() || row->checkState(Field) != Qt::Checked) {
                 continue;
             }
-            lines.append(row->text(Field) + QStringLiteral(" = ") + (i < firstLocal ? row->text(Value) : QStringLiteral("[…]")));
+            const auto label = row->data(Field, Qt::UserRole).toBool()
+                ? SharedDebug::tr("Field %1").arg(i - firstLocal + 1) : row->text(Field);
+            lines.append(label + QStringLiteral(" = ") + (i < firstLocal ? row->text(Value) : QStringLiteral("[…]")));
             if (i >= firstLocal && !row->data(Value, Qt::UserRole).toBool()) {
                 const auto field = row->text(Field);
                 const auto saved = sensitive.match(field).hasMatch() ? QStringLiteral("[…]") : row->text(Value).left(kMaxHistoryWidth);

@@ -62,7 +62,7 @@ bool Assessment::linkedPass(const HandoffCriterion& condition) const {
 
 int openCount(const HandoffReceipt& item, const ReviewCommentStore* comments) {
     int count = 0;
-    for (int id : item.comments) {
+    for (int id : item.activeComments()) {
         const auto* comment = comments->find(id);
         count += !comment || !comment->handled;
     }
@@ -70,15 +70,16 @@ int openCount(const HandoffReceipt& item, const ReviewCommentStore* comments) {
 }
 
 bool Assessment::verified() const {
-    return !item.hasTests || tests->handoffVerified(item.number, tree);
+    return !item.needsTests() || tests->handoffVerified(item.number, tree);
 }
 
 QList<int> Assessment::passed() const {
     QList<int> result;
     for (int i = 0; i < checks->count(); ++i) {
-        const auto& condition = item.criteria.at(i);
+        const int index = checks->item(i)->data(Qt::UserRole).toInt();
+        const auto& condition = item.criteria.at(index);
         if (condition.commentId || !condition.nodeId.isEmpty() ? linkedPass(condition) : checks->item(i)->checkState() == Qt::Checked) {
-            result.append(i);
+            result.append(index);
         }
     }
     return result;
@@ -86,7 +87,7 @@ QList<int> Assessment::passed() const {
 
 bool Assessment::eligible() const {
     return !tree.isEmpty() && item.inspected.tree == tree && item.inspected.unseen == 0 && !openCount(item, comments) &&
-           verified() && passed().size() == item.criteria.size() && inspected->isChecked();
+           verified() && passed().size() == checks->count() && inspected->isChecked();
 }
 
 void Assessment::update() const {
@@ -106,7 +107,7 @@ void Assessment::update() const {
         lines << AgentHandoffDialog::tr("Unseen: %1 · Outside scope: %2 · Recheck: %3").arg(review.unseen).arg(review.outside).arg(review.reconsider);
     }
     lines << AgentHandoffDialog::tr("Open or missing comments: %1").arg(openCount(item, comments));
-    lines << (item.hasTests ? (summary.isEmpty() ? AgentHandoffDialog::tr("Not verified") : summary) : AgentHandoffDialog::tr("No tests selected"));
+    lines << (item.needsTests() ? (summary.isEmpty() ? AgentHandoffDialog::tr("Not verified") : summary) : AgentHandoffDialog::tr("No tests selected"));
     if (!verified()) {
         lines << AgentHandoffDialog::tr("Run all targets on this version.");
     }
@@ -117,6 +118,7 @@ void Assessment::update() const {
         }
     }
     for (int i = 0; i < item.criteria.size(); ++i) {
+        if (!item.activeCriterion(i)) continue;
         lines << (done.contains(i) ? QStringLiteral("[x] ") : QStringLiteral("[ ] ")) + item.criteria.at(i).text;
     }
     lines << AgentHandoffDialog::tr("Next action: %1").arg(decision->currentText());
@@ -127,17 +129,20 @@ void Assessment::update() const {
 void Assessment::addChecks(QVBoxLayout* layout) {
     checks->setObjectName(QStringLiteral("acceptanceChecks"));
     for (int i = 0; i < item.criteria.size(); ++i) {
+        if (!item.activeCriterion(i)) continue;
         const auto& condition = item.criteria.at(i);
         auto* row = new QListWidgetItem(condition.text, checks);
+        row->setData(Qt::UserRole, i);
         if (condition.commentId || !condition.nodeId.isEmpty()) {
             row->setFlags(row->flags() & ~Qt::ItemIsUserCheckable);
             row->setCheckState(linkedPass(condition) ? Qt::Checked : Qt::Unchecked);
             row->setToolTip(condition.commentId ? QStringLiteral("#%1").arg(condition.commentId) : condition.nodeId);
         } else {
-            row->setCheckState(!tree.isEmpty() && tree == item.decidedTree && item.checkedCriteria.contains(i) ? Qt::Checked : Qt::Unchecked);
+            const bool checked = !item.recheck && !tree.isEmpty() && tree == item.decidedTree && item.checkedCriteria.contains(i);
+            row->setCheckState(checked ? Qt::Checked : Qt::Unchecked);
         }
     }
-    checks->setVisible(!item.criteria.isEmpty());
+    checks->setVisible(checks->count() > 0);
     layout->addWidget(checks);
     inspected = new QCheckBox(AgentHandoffDialog::tr("I checked the changes outside scope and the comments flagged for recheck."));
     const bool needsCheck = item.inspected.outside || item.inspected.reconsider;
@@ -168,7 +173,7 @@ void Assessment::build(QDialog& dialog) {
         auto* review = buttons->addButton(AgentHandoffDialog::tr("Review Changes"), QDialogButtonBox::ActionRole);
         QObject::connect(review, &QPushButton::clicked, &dialog, [&dialog] { dialog.done(Action::Review); });
     }
-    if (item.hasTests) {
+    if (item.needsTests()) {
         auto* cases = buttons->addButton(AgentHandoffDialog::tr("Handoff tests"), QDialogButtonBox::ActionRole);
         QObject::connect(cases, &QPushButton::clicked, &dialog, [&dialog] { dialog.done(Action::Tests); });
     }
@@ -238,12 +243,13 @@ void AgentHandoffDialog::showAssessment(int number, const QString& tree) {
     const auto choice = evidence.choice();
     const auto checked = evidence.passed();
     const int revision = evidence.revision;
-    inspectSavedTree([this, number, tree, revision, choice, checked, review = evidence.item.inspected](const QString& latest) {
+    inspectSavedTree([this, number, tree, revision, choice, checked, plan = team_.revision(),
+                      review = evidence.item.inspected](const QString& latest) {
         auto* receipt = history_.entry(number);
-        if (!receipt || tree != latest || revision != tests_->handoffRevision(number) ||
+        if (!receipt || plan != team_.revision() || tree != latest || revision != tests_->handoffRevision(number) ||
             (choice == Decision::Accepted && (latest.isEmpty() || receipt->inspected != review || review.tree != latest ||
                                              review.unseen != 0 || openCount(*receipt, comments_) ||
-                                             (receipt->hasTests && !tests_->handoffVerified(number, latest))))) {
+                                             (receipt->needsTests() && !tests_->handoffVerified(number, latest))))) {
             notice_ = tr("Evidence changed. Check acceptance again.");
         } else {
             receipt->decide(choice, tree, revision, checked);

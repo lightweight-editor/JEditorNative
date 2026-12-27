@@ -595,7 +595,8 @@ QString HandoffReplies::evidence(const Local& local, bool* resolved) const {
     }
     if (local.receipt) {
         if (const auto* receipt = owner_->history_.find(local.receipt)) {
-            if (resolved) *resolved = !tree_.isEmpty() && receipt->decidedTree == tree_ &&
+            if (resolved) *resolved = receipt->activeCriterion(local.criterion) && !receipt->recheck && !receipt->missingPoint &&
+                !tree_.isEmpty() && receipt->decidedTree == tree_ &&
                 (receipt->acceptedFor(tree_, owner_->tests_->handoffRevision(receipt->number)) ||
                  receipt->checkedCriteria.contains(local.criterion));
             return QStringLiteral("#%1 · ").arg(local.receipt) +
@@ -615,7 +616,7 @@ void HandoffReplies::link() {
         labels << QString::number(labels.size() + 1) + " · " + evidence(local).left(240);
     };
     for (const auto& comment : owner_->comments_->comments()) offer({.comment = comment.id});
-    for (const auto& receipt : owner_->history_.recent()) {
+    for (const auto& receipt : owner_->history_.retained()) {
         for (int i = 0; i < receipt.criteria.size(); ++i) offer({.receipt = receipt.number, .criterion = i});
     }
     bool ok = false;

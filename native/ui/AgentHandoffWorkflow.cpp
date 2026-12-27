@@ -40,7 +40,7 @@ void AgentHandoffDialog::followUps() {
 
 QList<QPair<int, QString>> AgentHandoffDialog::candidates(const QString& terminal) const {
     QList<QPair<int, QString>> result;
-    for (const auto& receipt : history_.recent()) {
+    for (const auto& receipt : history_.retained()) {
         if (terminal.isEmpty() || receipt.terminal != terminal) {
             continue;
         }
@@ -48,7 +48,7 @@ QList<QPair<int, QString>> AgentHandoffDialog::candidates(const QString& termina
         if (receipt.confirmedAt.isValid()) {
             parts.append(tr("Confirmed %1").arg(receipt.confirmedAt.toString(Qt::ISODate)));
         }
-        if (receipt.hasTests) {
+        if (receipt.needsTests()) {
             const QString summary = tests_->handoffSummary(receipt.number);
             parts.append(summary.isEmpty() ? tr("Not verified") : summary);
         }

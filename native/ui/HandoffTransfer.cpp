@@ -471,7 +471,7 @@ void HandoffTransfer::exportReceipt(const HandoffReceipt& receipt) {
         return item.id;
     };
     for (const auto& scope : receipt.scope) add({.kind = Kind::Scope, .path = scope});
-    for (int id : receipt.comments) {
+    for (int id : receipt.activeComments()) {
         const auto* comment = owner_->comments_->find(id);
         if (!comment) {
             add({.kind = Kind::Comment, .path = QStringLiteral("#%1").arg(id)}, true);
@@ -481,14 +481,16 @@ void HandoffTransfer::exportReceipt(const HandoffReceipt& receipt) {
         }
     }
     const auto nodes = owner_->tests_->handoffTargets(receipt_);
-    if (receipt.hasTests && nodes.isEmpty()) add({.kind = Kind::Test, .node = tr("Source missing")}, true);
+    if (receipt.needsTests() && nodes.isEmpty()) add({.kind = Kind::Test, .node = tr("Source missing")}, true);
     for (const auto& node : nodes) {
         const auto path = owner_->tests_->projectNode(receipt_, node);
         const auto id = add({.kind = Kind::Test, .node = path, .observation = owner_->tests_->handoffObservation(receipt_, node)},
                             path.isEmpty());
         if (!path.isEmpty()) tests.insert(node, id);
     }
-    for (const auto& criterion : receipt.criteria) {
+    for (int index = 0; index < receipt.criteria.size(); ++index) {
+        if (!receipt.activeCriterion(index)) continue;
+        const auto& criterion = receipt.criteria.at(index);
         const auto link = criterion.commentId ? comments.value(criterion.commentId) : tests.value(criterion.nodeId);
         const bool unlinked = link.isEmpty() && (criterion.commentId || !criterion.nodeId.isEmpty());
         add({.kind = Kind::Criterion, .text = editableLine(criterion.text), .link = link}, false, unlinked);

@@ -9,6 +9,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QVBoxLayout>
@@ -16,6 +17,18 @@
 namespace je {
 
 bool AgentHandoffDialog::canCloseTransfer() {
+    const auto links = linkSummary(true);
+    if (!links.isEmpty()) {
+        QMessageBox question(QMessageBox::Question, tr("Work plan…"), tr("Close this project and release these local links?"),
+                             QMessageBox::Yes | QMessageBox::Cancel, this);
+        question.setObjectName("handoffRelease");
+        question.setTextFormat(Qt::PlainText);
+        question.setInformativeText(links);
+        question.setDefaultButton(QMessageBox::Cancel);
+        if (question.exec() != QMessageBox::Yes) {
+            return false;
+        }
+    }
     return !transfer_ || transfer_->canClose();
 }
 
@@ -169,7 +182,11 @@ int selectQuestion(QWidget* parent, const QList<Clarification>& questions, const
 
 void AgentHandoffDialog::clarify(const QString& source, const QString& question) {
     const int index = selectQuestion(this, team_.questions, source, question);
-    if (index < 0 || index >= kMaxQuestions) {
+    editQuestion(index, source, question);
+}
+
+void AgentHandoffDialog::editQuestion(int index, const QString& source, const QString& question) {
+    if (index < 0 || index > team_.questions.size() || index >= kMaxQuestions) {
         return;
     }
     const bool adding = index == team_.questions.size();
@@ -182,10 +199,14 @@ void AgentHandoffDialog::clarify(const QString& source, const QString& question)
         dialog.criterion->hide();
     }
     connect(this, &QDialog::finished, &dialog, &QDialog::reject);
-    if (dialog.exec() != QDialog::Accepted) {
+    const auto revision = team_.revision();
+    if (dialog.exec() != QDialog::Accepted || team_.revision() != revision) {
         return;
     }
     const auto updated = dialog.resultFor(original);
+    if (adding || updated.revision != original.revision || dialog.criterion->isChecked()) {
+        team_.changed();
+    }
     if (adding) {
         team_.questions.append(updated);
     } else {
@@ -231,6 +252,7 @@ void AgentHandoffDialog::prepareAnswer(int question, int part, bool criterion) {
     };
     if (!prepareReturn(std::move(draft), guard, [this, question, part, assignment](int number) {
             team_.questions[question].delivered(part, assignment, number);
+            team_.changed();
             emit receiptsChanged();
         })) {
         notice_ = tr("Clear the draft to prepare a different part.");

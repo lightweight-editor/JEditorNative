@@ -93,7 +93,7 @@ AgentPanel::AgentPanel(AgentMonitor* monitor, AgentWatch* watch, AgentLimitWatch
 void AgentPanel::showEvent(QShowEvent* event) {
     QWidget::showEvent(event);
     watch_->setWatched(true);
-    showPending();
+    refreshHandoffs();
     limits_->refresh();
 }
 

@@ -21,9 +21,10 @@ namespace {
 
 constexpr int kMaxLine = 10000000;
 
-int suggestedLine(const SequenceTrial& trial, const QString& node) {
+int suggestedLine(const SequenceTrial& trial, const QString& node, int occurrence) {
     for (int i = 0; i < trial.sequence.steps.size(); ++i) {
-        if (node != trial.sequence.steps.at(i).node) continue;
+        const auto& step = trial.sequence.steps.at(i);
+        if (node != step.node || step.occurrence != occurrence) continue;
         const auto point = trial.evidence.value(i);
         if (point.failureLine >= 0 && point.failureFile == node.section("::", 0, 0)) return point.failureLine;
         return qMax(0, point.line);
@@ -54,10 +55,11 @@ void SequenceRuns::debug(const SequenceSample& source, const SequencePlan& plan)
     auto* step = new QComboBox;
     step->setObjectName("sequenceBreakStep");
     step->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    QHash<QString, int> occurrences;
     for (int i = 0; i < plan.nodes.size(); ++i) {
         const auto name = QStringLiteral("%1 · %2").arg(i + 1).arg(plan.nodes.at(i));
         order->appendPlainText(name);
-        step->addItem(name, suggestedLine(source.trial, plan.nodes.at(i)));
+        step->addItem(name, suggestedLine(source.trial, plan.nodes.at(i), ++occurrences[plan.nodes.at(i)]));
     }
     order->appendPlainText(options(source));
     layout->addWidget(order);

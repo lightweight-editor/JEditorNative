@@ -154,6 +154,9 @@ CaseSequenceDialog::CaseSequenceDialog(QWidget* parent, SequenceRuns* runs, cons
     load(source, reportIndex);
     refresh();
     connect(runs_, &SequenceRuns::started, this, &CaseSequenceDialog::preview);
+    connect(runs_, &SequenceRuns::fullSettled, this, [this](int, bool passed) {
+        if (!passed) message(tr("Full configuration did not pass."));
+    }, Qt::QueuedConnection);
     connect(runs_, &SequenceRuns::changed, this, &CaseSequenceDialog::refresh);
     connect(runs_, &SequenceRuns::settled, this, [this](int) {
         tabs_->setCurrentWidget(history_->parentWidget());
@@ -163,6 +166,17 @@ CaseSequenceDialog::CaseSequenceDialog(QWidget* parent, SequenceRuns* runs, cons
 
 TestConsole* CaseSequenceDialog::sourceConsole() const {
     return source_.console;
+}
+
+void CaseSequenceDialog::useTrial(const SequenceSample& trial) {
+    load(trial);
+    for (int i = 0; i < history_->topLevelItemCount(); ++i) {
+        if (history_->topLevelItem(i)->data(0, kId).toInt() == trial.trial.session) {
+            history_->setCurrentItem(history_->topLevelItem(i));
+            break;
+        }
+    }
+    tabs_->setCurrentWidget(order_->parentWidget());
 }
 
 void CaseSequenceDialog::message(const QString& text) {
@@ -189,7 +203,10 @@ void CaseSequenceDialog::addReport() {
     auto* bar = new QHBoxLayout;
     layout->addLayout(bar);
     action(bar, tr("Use as target"), "sequenceTarget", [this] {
-        setTarget(steps_->indexOfTopLevelItem(steps_->currentItem()));
+        const int row = steps_->indexOfTopLevelItem(steps_->currentItem());
+        if (link_.present() && source_.trial.sequence.steps.value(row).node != link_.local.nodes.value(link_.local.target))
+            link_ = {};
+        setTarget(row);
         tabs_->setCurrentWidget(order_->parentWidget());
     });
     action(bar, tr("Go to Source"), "sequenceSource", [this] { openLocation(false); });
@@ -254,6 +271,9 @@ void CaseSequenceDialog::addHistory() {
     action(shareBar, tr("Add to Handoff Draft"), "sequenceHandoff", [this] { share(); });
     action(shareBar, tr("Export sequence…"), "sequenceExport", [this] { exportTrials(); });
     action(shareBar, tr("Open sequence…"), "sequenceImport", [this] { importTrial(); });
+    auto* verify = new QHBoxLayout;
+    layout->addLayout(verify);
+    action(verify, tr("Run full configuration…"), "sequenceFull", [this] { verifyAll(); });
     observation_ = pane(layout, "sequenceObservation");
     tabs_->addTab(page, tr("Trials"));
 }
@@ -536,6 +556,8 @@ void CaseSequenceDialog::showTrial() {
         lines << tr("Local") << sample.link.mapped.nodes.join(QStringLiteral(" → "));
     }
     if (!trial.tree.isEmpty()) lines << tr("Version") + QStringLiteral(" · ") + trial.tree;
+    if (sample.fullSession) lines << tr("Full configuration") + QStringLiteral(" · #%1 · %2").arg(sample.fullSession).arg(sample.fullTree);
+    if (sample.counterexample) lines << tr("Counterexample on this version · #%1").arg(sample.counterexample);
     if (!runs_->available(sample)) lines << tr("Original test session closed or unavailable");
     if (!trial.sequence.complete()) lines << sequenceIssueText(trial.sequence.issue);
     lines << tr("Requested") << trial.plan.nodes.join(QStringLiteral(" → ")) << tr("Observed");
@@ -598,6 +620,17 @@ void CaseSequenceDialog::forget(bool all) {
     if (prompt.exec() == QMessageBox::Yes) {
         for (const auto id : selected) runs_->remove(id);
     }
+}
+
+void CaseSequenceDialog::verifyAll() {
+    const auto sample = runs_->sample(selectedSession());
+    if (!runs_->available(sample) || runs_->busy()) return message(tr("Local rerun required"));
+    QMessageBox ask(QMessageBox::Question, tr("Run full configuration…"), title(sample), QMessageBox::Ok | QMessageBox::Cancel, this);
+    ask.setInformativeText(tr("Run the original configuration with all its arguments?"));
+    ask.setTextFormat(Qt::PlainText);
+    ask.setDefaultButton(QMessageBox::Cancel);
+    connect(this, &QDialog::finished, &ask, &QDialog::reject);
+    if (ask.exec() == QMessageBox::Ok && !runs_->runFull(sample)) message(tr("Local rerun required"));
 }
 
 void CaseSequenceDialog::share() {

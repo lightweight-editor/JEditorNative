@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/SequencePackage.h"
+#include "core/SequenceRule.h"
 
 #include <QMap>
 #include <QObject>
@@ -25,6 +26,9 @@ struct SequenceSample {
     bool pinned = false;
     SequenceLink link;
     QSet<QString> selected;
+    int counterexample = 0;
+    int fullSession = 0;
+    QString fullTree;
     QString directory;
     QString root;
     QString projectNode(const QString& node) const;
@@ -40,7 +44,9 @@ public:
     explicit SequenceRuns(TestsPanel* panel);
     static bool supports(const TestConsole* console);
     void open(TestConsole* console, int reportIndex);
+    bool openTrial(int session);
     void reset();
+    void starting(TestConsole* console);
     void ended(TestConsole* console);
     void closed(TestConsole* console);
     bool available(const SequenceSample& sample) const;
@@ -50,6 +56,8 @@ public:
     SequenceSample sample(int session) const;
     QList<SequenceSample> reports() const;
     bool run(const SequenceSample& source, const SequencePlan& plan, const SequenceLink& link = {});
+    bool runFull(const SequenceSample& source);
+    SequenceReview review(const SequenceRule& rule, const QString& tree) const;
     QString project() const;
     QList<int> observations(const SourceRef& source, const QString& criterion) const;
     QString observation(int session) const;
@@ -72,11 +80,16 @@ signals:
     void changed();
     void started();
     void settled(int session);
+    void fullSettled(int session, bool passed);
     void invalidated(int session);
     void projectReset();
 
 private:
     SequenceSample read(TestConsole* console) const;
+    enum class Purpose { Trial, FullConfiguration };
+    bool begin(SequenceSample source, SequencePlan plan, SequenceLink link, Purpose purpose);
+    void recordFull(const SequenceSample& finished);
+    void rememberCounterexamples(SequenceSample& finished);
     void verify(const QString& tree);
     void launchDebug(QDialog* view, const SequenceSample& source, const SequencePlan& plan, int step, int line, QLabel* notice);
     void finish(const QString& tree);
@@ -84,6 +97,7 @@ private:
     QPointer<CaseSequenceDialog> dialog_;
     QList<SequenceSample> history_;
     SequenceSample active_;
+    Purpose purpose_ = Purpose::Trial;
 };
 
 }  // namespace je

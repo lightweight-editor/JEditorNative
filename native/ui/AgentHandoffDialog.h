@@ -38,6 +38,8 @@ public:
     bool canCloseTransfer();
     void openTeam();
     QString teamSummary() const;
+    QList<CollaborationIssue> collaborationIssues() const;
+    void openCollaborationIssue(const QString& key);
     void invalidateTeamReview();
     void setIntegration(const IntegrationReport& report);
     void setBranchProvider(std::function<QString()> provider) { branch_ = std::move(provider); }
@@ -65,27 +67,48 @@ signals:
     void receiptsChanged();
 
 private:
+    void appendSequenceIssues(QList<CollaborationIssue>& rows) const;
+    void openSequenceIssue(const QString& key);
+    struct Handover {
+        Reassignment request;
+        HandoffTeam candidate;
+        int destination;
+        QStringList evidence;
+    };
     friend struct HandoffTransfer;
     friend class HandoffReplies;
     bool prepareReturn(HandoffDraft draft, std::function<QString()> changed, std::function<void(int)> pastedCallback,
                        std::function<QString()> checkFiles = {});
     void clarify(const QString& source, const QString& question);
+    void editQuestion(int index, const QString& source, const QString& question);
     void compareExcerpt(const QString& excerpt);
+    void showOpinions(const QString& excerpt, int row);
     void prepareAnswer(int question, int part, bool criterion);
-    void showTeam(const QString& tree, bool splitSequence = false);
+    void openPlan(int part, int scope = -1, int row = -1);
+    void showTeam(QString tree, int part, int scope, int row, bool splitSequence = false);
     void seedSequenceParts(HandoffTeam& plan) const;
     bool sequencesReady(const QString& tree = {}) const;
     void offerDraft(std::optional<Checkpoint> point);
+    void prepareScopeUpdate(int part);
+    void reassignPart(int part, const QString& tree);
+    void acceptHandover(const Handover& preview, const QString& tree);
+    void restartEvidence(const Handover& preview);
+    QSet<int> unfinished(int part, const QString& tree) const;
+    QStringList handoverEvidence(int part, const QString& tree) const;
+    QString assignmentProblem() const;
+    const HandoffTeam& proposedTeam() const;
+    void releaseHandoffs(QList<int> released, const QList<int>& previousLocal = {});
+    QString linkSummary(bool project) const;
     void opinions();
     void checkTeam();
-    void showTeamCheck(const QString& tree, bool integrationValid);
+    void showTeamCheck(const QString& tree, bool integrationValid, int focusRow = -1);
     void returnGaps(int row, const QString& tree, bool current);
     void preparePart(int index, const QString& tree);
     void sampleTeam(std::function<void(const QString&, bool)> ready);
     void chooseTeamActions(QVBoxLayout* layout);
     void verifyPart(std::optional<Checkpoint> point);
     void verifyPartTree(std::optional<Checkpoint> point);
-    bool eligibleReviewer(const QString& terminal) const;
+    bool eligibleReviewer(const AgentSession& agent) const;
     void createHistory(QVBoxLayout* layout);
     void populateHistory();
     QString receiptText(const HandoffReceipt& receipt) const;
@@ -102,6 +125,7 @@ private:
     bool acceptAddition(const QString& text);
     void createEditors(QVBoxLayout* layout);
     void createActions(QVBoxLayout* layout);
+    void trackTests();
     void refreshTargets();
     void populate();
     void clearDraft();
@@ -127,6 +151,9 @@ private:
     HandoffDraft draft_;
     HandoffHistory history_;
     HandoffTeam team_;
+    std::optional<Handover> handover_;
+    quint64 activeRevision_ = 0;
+    std::optional<AgentSession> requestedTarget_;
     int activePart_ = -1;
     QString activeVersion_;
     std::function<bool()> gapsUnchanged_;

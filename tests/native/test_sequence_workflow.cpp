@@ -8,7 +8,10 @@
 #include "ui/SequenceTransfer.h"
 #include "ui/CaseSequenceDialog.h"
 
+#include "ui/SequenceCheckDialog.h"
+
 #include <QCheckBox>
+#include <QMessageBox>
 #include <QDialogButtonBox>
 #include <QPlainTextEdit>
 #include <QProcess>
@@ -18,6 +21,7 @@
 #include <QDialog>
 #include <QLabel>
 #include <QPushButton>
+#include <QTabWidget>
 #include <QTemporaryDir>
 #include <QToolButton>
 #include <QTimer>
@@ -72,6 +76,42 @@ void checkDebugPreview(je::TestsPanel& panel, const je::SequenceSample& source) 
     panel.setSharedDebug(nullptr);
 }
 
+void checkChangedFiles(je::SequenceTransfer& read, je::SequenceRuns* runs, const je::HandoffPackage& task,
+                       const QString& source, const QString& attachment) {
+    const auto linked = read.link();
+    auto* apply = read.findChild<QPushButton*>("sequenceConfirm");
+    auto* report = read.findChild<QComboBox*>("sequenceReport");
+    const auto originalCopy = je::readCopy(attachment);
+    auto altered = je::decodeSequence(originalCopy).package;
+    QVERIFY(altered);
+    altered->orders[0].target = 0;
+    writeFile(attachment, je::encodeSequence(*altered));
+    apply->click();
+    QTRY_VERIFY_WITH_TIMEOUT(report->isEnabled(), kTimeout);
+    QVERIFY(!apply->isEnabled() && read.result() != QDialog::Accepted);
+    read.openAttachment(attachment);
+    QTRY_VERIFY_WITH_TIMEOUT(report->isEnabled(), kTimeout);
+    QCOMPARE(read.link().attachment, linked.attachment);
+    QCOMPARE(read.link().requested.target, 1);
+    emit runs->changed();
+    QVERIFY(!apply->isEnabled());
+    writeFile(attachment, originalCopy);
+    read.openAttachment(attachment);
+    QTRY_VERIFY_WITH_TIMEOUT(apply->isEnabled(), kTimeout);
+    QCOMPARE(read.link().local.nodes, linked.local.nodes);
+    auto different = task;
+    different.items.first().text = "Changed";
+    writeFile(source, je::encodePackage(different));
+    apply->click();
+    QTRY_VERIFY_WITH_TIMEOUT(report->isEnabled(), kTimeout);
+    QVERIFY(!apply->isEnabled() && read.result() != QDialog::Accepted);
+    read.openHandoff(source);
+    QTRY_VERIFY_WITH_TIMEOUT(report->isEnabled(), kTimeout);
+    QCOMPARE(read.link().source, je::reference(task));
+    emit runs->changed();
+    QVERIFY(!apply->isEnabled());
+}
+
 void checkAttachment(je::TestsPanel& panel, const je::SequenceSample& sample) {
     QTemporaryDir files;
     je::HandoffPackage task;
@@ -118,31 +158,65 @@ void checkAttachment(je::TestsPanel& panel, const je::SequenceSample& sample) {
     QVERIFY(linked.present() && linked.variant(linked.local));
     QCOMPARE(linked.local.nodes, QStringList({currency, refund}));
     QCOMPARE(linked.requested.nodes, QStringList({"T1", refund}));
+    auto changedTarget = sample.trial;
+    changedTarget.plan.target = 0;
+    QVERIFY(je::sequenceObservation(linked, changedTarget, nullptr).isEmpty());
     const auto text = je::sequenceObservation(linked, sample.trial, &sample.trial);
     QVERIFY(!text.contains("test_order"));
     QVERIFY(text.contains(QString::fromLatin1(linked.attachment.digest.toHex())));
-    const auto originalCopy = je::readCopy(attachment);
-    auto altered = je::decodeSequence(originalCopy).package;
-    QVERIFY(altered);
-    altered->orders[0].target = 0;
-    writeFile(attachment, je::encodeSequence(*altered));
-    read.openAttachment(attachment);
-    QTRY_VERIFY_WITH_TIMEOUT(report->isEnabled(), kTimeout);
-    QCOMPARE(read.link().attachment, linked.attachment);
-    QCOMPARE(read.link().requested.target, 1);
-    QVERIFY(!apply->isEnabled());
-    writeFile(attachment, originalCopy);
-    read.openAttachment(attachment);
-    QTRY_VERIFY_WITH_TIMEOUT(apply->isEnabled(), kTimeout);
-    QCOMPARE(read.link().local.nodes, linked.local.nodes);
-    auto different = task;
-    different.items.first().text = "Changed";
-    writeFile(source, je::encodePackage(different));
-    read.openHandoff(source);
-    QTRY_VERIFY_WITH_TIMEOUT(report->isEnabled(), kTimeout);
-    QCOMPARE(read.link().source, je::reference(task));
+    checkChangedFiles(read, runs, task, source, attachment);
     QCOMPARE(panel.session(0)->id, initial);
     QVERIFY(!panel.isRunning());
+}
+
+void confirmRule(je::SequenceRuns* runs, je::SequenceRule& rule, const QString& tree) {
+    QDialog parent;
+    QList<je::SequenceRule> rules;
+    int open = 0;
+    bool reviewed = false;
+    QTimer::singleShot(0, &parent, [&] {
+        auto* dialog = parent.findChild<QDialog*>("orderRequirements");
+        auto* choices = dialog->findChild<QComboBox*>("orderAfter");
+        choices->setCurrentIndex(choices->findData(rule.after));
+        emit choices->activated(choices->currentIndex());
+        auto* confirm = dialog->findChild<QPushButton*>("orderConfirm");
+        if (!confirm || !confirm->isEnabled()) return dialog->reject();
+        QTimer::singleShot(0, dialog, [] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+                box->button(QMessageBox::Yes)->click();
+        });
+        confirm->click();
+        reviewed = !confirm->isEnabled();
+        dialog->findChild<QPushButton*>("orderSave")->click();
+    });
+    QVERIFY(je::reviewOrders(&parent, runs, rules, tree, rule.before, open));
+    QVERIFY(reviewed);
+    QCOMPARE(rules.size(), 1);
+    QCOMPARE(rules.first().before, rule.before);
+    QCOMPARE(rules.first().after, rule.after);
+    rule = rules.first();
+}
+
+void checkTransfer(je::TestsPanel& panel, const QString& tree) {
+    auto* rerun = panel.findChild<QToolButton*>("rerunHandoff");
+    QVERIFY(rerun && rerun->isEnabled());
+    rerun->click();
+    QTRY_VERIFY_WITH_TIMEOUT(panel.handoffVerified(1, tree), kTimeout);
+    QCOMPARE(panel.localHandoff(1, {currency}), 0);
+    const int local = panel.localHandoff(1, {refund});
+    QVERIFY(local < 0);
+    QCOMPARE(panel.handoffTargets(local), QStringList{refund});
+    QVERIFY(!panel.handoffVerified(local, tree));
+    QVERIFY(panel.handoffSummary(local).isEmpty());
+    rerun->click();
+    QTRY_VERIFY_WITH_TIMEOUT(panel.handoffVerified(local, tree), kTimeout);
+    panel.reassignHandoff(2, local, {refund});
+    QVERIFY(!panel.handoffVerified(2, tree));
+    QVERIFY(panel.handoffSummary(2).isEmpty());
+    panel.forgetHandoff(local);
+    QVERIFY(panel.handoffTargets(local).isEmpty());
+    QCOMPARE(panel.handoffTargets(2), QStringList{refund});
+    QVERIFY(panel.handoffVerified(1, tree));
 }
 
 void checkDraftPreview(je::TestsPanel& panel, int session) {
@@ -175,6 +249,31 @@ void checkDraftPreview(je::TestsPanel& panel, int session) {
     QCOMPARE(drafted.first().at(0).toInt(), session);
     QVERIFY(!drafted.first().at(1).toString().contains(currency));
     QVERIFY(drafted.first().at(2).toBool());
+}
+
+void checkTrialHistory(je::TestsPanel& panel, QTreeWidget* history) {
+    auto* trials = panel.sequences();
+    const auto samples = trials->history();
+    QCOMPARE(samples.at(0).trial.status(), je::TrialStatus::Reordered);
+    QCOMPARE(samples.at(1).trial.status(), je::TrialStatus::Passed);
+    QCOMPARE(samples.at(2).trial.status(), je::TrialStatus::FailedTarget);
+    QCOMPARE(samples.at(3).trial.status(), je::TrialStatus::Passed);
+    QVERIFY(samples.at(2).trial.sameFailure(samples.at(2).trial));
+    QVERIFY(trials->pin(samples.first().trial.session));
+    QVERIFY(trials->pin(samples.last().trial.session));
+    QVERIFY(!trials->pin(samples.at(1).trial.session));
+    const auto text = trials->summary(samples.at(2), false, true, "actual cap");
+    QVERIFY(text.contains("T1") && text.contains("T2") && !text.contains("test_order"));
+    QVERIFY(trials->summary(samples.at(2), true, false, "").contains(currency));
+    history->setCurrentItem(history->topLevelItem(2));
+    checkDraftPreview(panel, samples.at(2).trial.session);
+    checkAttachment(panel, samples.at(2));
+    checkDebugPreview(panel, samples.first());
+    auto changed = samples.at(2).trial;
+    changed.evidence[0].conditions.testDigest = "different";
+    QVERIFY(!samples.at(2).trial.sameFailure(changed));
+    trials->remove(samples.at(2).trial.session);
+    QVERIFY(!trials->current(samples.at(2).trial.session, samples.at(2).trial.tree));
 }
 
 }  // namespace
@@ -248,6 +347,163 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeout);
         QVERIFY(runs->history().isEmpty());
         QVERIFY(!runs->run(source, plan));
+    }
+
+    void takeoverAndExternalImportsStaySeparate() {
+        QTemporaryDir root, store;
+        writeFile(root.filePath(".gitignore"), ".pytest_cache/\n__pycache__/\n");
+        writeFile(root.filePath("test_order.py"), "def test_currency(): pass\ndef test_refund(): pass\n");
+        je::CheckpointQueue queue(store.path());
+        queue.setProject(root.path());
+        je::TestsPanel panel;
+        panel.setHandoffChecks(&queue, [] { return false; });
+        panel.run("Primary", fixture(root.path()));
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeout);
+        panel.setHandoff(1, panel.session(0)->id, {refund});
+        const int mine = panel.localHandoff(1, {refund});
+        QVERIFY(mine < 0);
+        const int revision = panel.handoffRevision(mine);
+        QVERIFY(panel.reviewExternalTest(currency, "Other assignment", {}));
+        QCOMPARE(panel.handoffTargets(mine), QStringList{refund});
+        QCOMPARE(panel.handoffRevision(mine), revision);
+        panel.forgetHandoff(mine);
+        QVERIFY(panel.findChild<QToolButton*>("rerunHandoff")->isEnabled());
+        const int self = panel.localHandoff(1, {refund});
+        QVERIFY(self < 0);
+        auto* tabs = panel.findChild<QTabWidget*>();
+        emit tabs->tabCloseRequested(tabs->currentIndex());
+        QCOMPARE(panel.handoffTargets(self), QStringList{refund});
+        QCOMPARE(panel.localHandoff(1, {refund}), 0);
+        panel.reassignHandoff(2, 1, {refund});
+        QVERIFY(panel.handoffTargets(2).isEmpty());
+    }
+
+    void takeoverRequiresSecondaryRun() {
+        QTemporaryDir root, store;
+        writeFile(root.filePath(".gitignore"), ".pytest_cache/\n__pycache__/\n");
+        writeFile(root.filePath("test_order.py"), "def test_currency(): pass\ndef test_refund(): pass\n");
+        je::CheckpointQueue queue(store.path());
+        queue.setProject(root.path());
+        je::TestsPanel panel;
+        panel.setHandoffChecks(&queue, [] { return false; });
+        panel.run("Primary", fixture(root.path()));
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeout);
+        panel.setHandoff(1, panel.session(0)->id, {refund, currency});
+        panel.run("Secondary", fixture(root.path()));
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeout);
+        QVERIFY(panel.setTestEnvironment(1, refund, panel.session(0)->id, true));
+        const int mine = panel.localHandoff(1, {refund});
+        QVERIFY(mine < 0);
+        panel.findChild<QToolButton*>("rerunHandoff")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(panel.handoffSummary(mine).contains("Samples match"), kTimeout);
+        const auto tree = panel.handoffObservation(mine, refund)->tree;
+        QVERIFY(!panel.handoffVerified(mine, tree));
+        panel.planReruns({mine});
+        auto* list = panel.findChild<QTreeWidget*>("rerunPlan");
+        const auto matches = list->findItems("Secondary", Qt::MatchExactly, 1);
+        QCOMPARE(matches.size(), 1);
+        list->setCurrentItem(matches.first());
+        panel.findChild<QPushButton*>("runGroup")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(panel.handoffVerified(mine, tree), kTimeout);
+        panel.reassignHandoff(2, mine, {refund});
+        panel.findChild<QToolButton*>("rerunHandoff")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(panel.handoffSummary(2).contains("Samples match"), kTimeout);
+        QVERIFY(!panel.handoffVerified(2, tree));
+        QVERIFY(panel.handoffVerified(mine, tree));
+        panel.restartHandoff(1, {currency});
+        QCOMPARE(panel.handoffTargets(1), QStringList{currency});
+        panel.selectHandoff(1);
+        panel.findChild<QToolButton*>("rerunHandoff")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(panel.handoffVerified(1, tree), kTimeout);
+        const int previous = panel.handoffRevision(1);
+        panel.restartHandoff(1, {currency});
+        QVERIFY(!panel.handoffVerified(1, tree));
+        QVERIFY(panel.handoffRevision(1) > previous);
+    }
+
+    void requireWholeConfigurationAndChangedTestReview() {
+        QTemporaryDir root, store;
+        writeFile(root.filePath(".gitignore"), ".pytest_cache/\n__pycache__/\n");
+        const auto path = root.filePath("test_order.py");
+        writeFile(path, "def test_currency(): pass\ndef test_refund(): assert False\n");
+        je::CheckpointQueue queue(store.path());
+        queue.setProject(root.path());
+        je::TestsPanel panel;
+        bool dirty = false;
+        panel.setHandoffChecks(&queue, [&] { return dirty; });
+        const auto command = fixture(root.path());
+        panel.run("Original", command);
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeout);
+        auto* runs = panel.sequences();
+        QVERIFY(!runs->reports().isEmpty());
+        const auto source = runs->reports().first();
+        const je::SequencePlan plan{{currency, refund}, 1};
+        panel.setHandoff(1, source.trial.session, {refund});
+        QVERIFY(runs->run(source, plan));
+        QTRY_VERIFY_WITH_TIMEOUT(!runs->busy(), kTimeout);
+        const auto before = runs->history().first();
+        QCOMPARE(before.trial.status(), je::TrialStatus::FailedTarget);
+        writeFile(path, "def test_currency(): pass\ndef test_refund(): assert 1 + 1 == 2\n");
+        QVERIFY(runs->run(before, plan));
+        QTRY_VERIFY_WITH_TIMEOUT(!runs->busy(), kTimeout);
+        const auto after = runs->history().first();
+        const auto tree = after.trial.tree;
+        QCOMPARE(after.trial.status(), je::TrialStatus::Passed);
+        QVERIFY(!tree.isEmpty() && tree != before.trial.tree);
+        je::SequenceRule rule{before.trial.session, after.trial.session};
+        QVERIFY(!runs->review(rule, tree).gaps.isEmpty());
+        QSignalSpy full(runs, &je::SequenceRuns::fullSettled);
+        QVERIFY(runs->runFull(before));
+        QTRY_COMPARE_WITH_TIMEOUT(full.size(), 1, kTimeout);
+        QVERIFY(full.first().last().toBool());
+        QCOMPARE(runs->history().size(), 2);
+        QVERIFY(!panel.handoffVerified(1, tree));
+        confirmRule(runs, rule, tree);
+        QVERIFY(!rule.reviewed.isEmpty());
+        const auto ready = runs->review(rule, tree);
+        QVERIFY2(ready.gaps.isEmpty(), qPrintable(ready.gaps.join('\n')));
+        dirty = true;
+        QVERIFY(!runs->review(rule, tree).gaps.isEmpty());
+        dirty = false;
+        checkTransfer(panel, tree);
+        QVERIFY(!runs->review(rule, before.trial.tree).gaps.isEmpty());
+        runs->remove(before.trial.session);
+        QVERIFY(!runs->review(rule, tree).gaps.isEmpty());
+    }
+
+    void counterexampleSurvivesRemoval() {
+        QTemporaryDir root, store;
+        writeFile(root.filePath(".gitignore"), ".pytest_cache/\n__pycache__/\n");
+        writeFile(root.filePath("test_order.py"),
+                  "import os\ndef test_refund(): assert os.path.isfile(os.environ['PASS_FILE'])\n");
+        je::CheckpointQueue queue(store.path());
+        queue.setProject(root.path());
+        je::TestsPanel panel;
+        panel.setHandoffChecks(&queue, [] { return false; });
+        auto command = fixture(root.path());
+        const auto flag = store.filePath("now-passing");
+        command.environment.insert("PASS_FILE", flag);
+        panel.run("Occasional", command);
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeout);
+        auto* runs = panel.sequences();
+        QVERIFY(!runs->reports().isEmpty());
+        const auto source = runs->reports().first();
+        for (int i = 0; i < 3; ++i) {
+            if (i == 1) writeFile(flag, "pass");
+            if (i == 2) QVERIFY(QFile::remove(flag));
+            QVERIFY(runs->run(source, {{refund}, 0}));
+            QTRY_VERIFY_WITH_TIMEOUT(!runs->busy(), kTimeout);
+        }
+        const auto history = runs->history();
+        const auto tree = history.first().trial.tree;
+        const auto failed = history.first().trial.session;
+        je::SequenceRule rule{history.last().trial.session, history.at(1).trial.session};
+        QCOMPARE(history.at(1).trial.status(), je::TrialStatus::Passed);
+        QCOMPARE(history.at(1).counterexample, failed);
+        runs->remove(failed);
+        QCOMPARE(runs->sample(rule.after).counterexample, failed);
+        QVERIFY(!runs->review(rule, tree).gaps.isEmpty());
+        QVERIFY(runs->review(rule, tree).confirmation.isEmpty());
     }
 
     void selectedFailureIsTheBaseline() {
@@ -332,28 +588,7 @@ private slots:
             QVERIFY(!panel.handoffVerified(1, "any"));
         }
         QVERIFY(history->topLevelItem(0)->text(1).contains("order", Qt::CaseInsensitive));
-        auto* trials = panel.sequences();
-        const auto samples = trials->history();
-        QCOMPARE(samples.at(0).trial.status(), je::TrialStatus::Reordered);
-        QCOMPARE(samples.at(1).trial.status(), je::TrialStatus::Passed);
-        QCOMPARE(samples.at(2).trial.status(), je::TrialStatus::FailedTarget);
-        QCOMPARE(samples.at(3).trial.status(), je::TrialStatus::Passed);
-        QVERIFY(samples.at(2).trial.sameFailure(samples.at(2).trial));
-        QVERIFY(trials->pin(samples.first().trial.session));
-        QVERIFY(trials->pin(samples.last().trial.session));
-        QVERIFY(!trials->pin(samples.at(1).trial.session));
-        const auto text = trials->summary(samples.at(2), false, true, "actual cap");
-        QVERIFY(text.contains("T1") && text.contains("T2") && !text.contains("test_order"));
-        QVERIFY(trials->summary(samples.at(2), true, false, "").contains(currency));
-        history->setCurrentItem(history->topLevelItem(2));
-        checkDraftPreview(panel, samples.at(2).trial.session);
-        checkAttachment(panel, samples.at(2));
-        checkDebugPreview(panel, samples.first());
-        auto changed = samples.at(2).trial;
-        changed.evidence[0].conditions.testDigest = "different";
-        QVERIFY(!samples.at(2).trial.sameFailure(changed));
-        trials->remove(samples.at(2).trial.session);
-        QVERIFY(!trials->current(samples.at(2).trial.session, samples.at(2).trial.tree));
+        checkTrialHistory(panel, history);
         QPointer<QDialog> view = panel.findChild<QDialog*>("sequenceDialog");
         QTimer::singleShot(0, &panel, [&panel] { panel.resetHandoffProject(); });
         auto* remove = panel.findChild<QPushButton*>("sequenceClear");

@@ -394,7 +394,7 @@ AgentHandoffDialog* MainWindow::handoffDialog() {
         connect(handoff_, &AgentHandoffDialog::testsRequested, this, [this] { showBottomPanel(tests_); });
         connect(handoff_, &AgentHandoffDialog::reviewRequested, this, [this](const HandoffReceipt& receipt) {
             auto* panel = reviewPanel();
-            panel->reviewHandoff(receipt.number, *receipt.point, receipt.comments, receipt.confirmedTree, receipt.confirmedAt, receipt.scope);
+            panel->reviewHandoff(receipt.number, *receipt.point, receipt.activeComments(), receipt.confirmedTree, receipt.confirmedAt, receipt.scope);
             focusReview(panel);
         });
         connect(handoff_, &AgentHandoffDialog::pasted, this, [this](const QString& terminal) {
@@ -406,6 +406,15 @@ AgentHandoffDialog* MainWindow::handoffDialog() {
 }
 
 void MainWindow::connectAgentPanel(AgentPanel* panel) {
+    panel->setCollaboration([this] { return handoff_ ? handoff_->collaborationIssues() : QList<CollaborationIssue>{}; },
+                            [this](const QString& key) {
+        if (handoff_) {
+            handoff_->openCollaborationIssue(key);
+        }
+    });
+    if (handoff_) {
+        panel->setTeamSummary(handoff_->teamSummary());
+    }
     panel->setHandoffLookup([this](const QString& terminal) {
         return handoff_ && terminal_->terminalNamed(terminal) ? handoff_->candidates(terminal) : QList<QPair<int, QString>>{};
     });

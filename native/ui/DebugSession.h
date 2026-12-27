@@ -88,6 +88,7 @@ struct DebugVariable {
     int reference = 0;
     QString evaluateName;
     bool readOnly = false;
+    bool expandedChild = false;
 };
 
 /// 停在沒被使用者的程式碼接住的例外：測試框架會接住失敗的測試，單靠 uncaught 停不下來。只在「只停在自己的程式碼」時有效。

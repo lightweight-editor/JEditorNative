@@ -293,7 +293,9 @@ again before `canReceive` checks project, turn, terminal and approval state. If 
 Direct messages typed in `ui/AgentPanel` still go through `TerminalWidget::submitText`.
 
 `MainWindow` owns one lazy `AgentHandoffDialog` per project. `HandoffDraft` separates editable text from comment IDs and pytest node IDs.
-Each successful terminal write adds a numbered receipt to `HandoffHistory`. The last five receipts live in this window only.
+Each successful terminal write adds a numbered receipt to `HandoffHistory`. The window retains the last five
+plus one current receipt per active part, with a maximum of ten distinct receipts. Replacing or ending a plan
+releases unreferenced test groups. Team checks query the checkpoint store for expired baselines.
 The draft's source number stays fixed when the user browses another receipt. A second review excludes the first terminal and uses
 open comments, verification status and changed paths. A return draft includes unresolved comments and confirmed failures from
 the source rerun, plus remaining acceptance criteria. It inherits the selected test configuration before the oldest receipt expires.
@@ -330,6 +332,17 @@ assignments and prerequisites. Only a successful paste binds a part to a local r
 independent replies and decisions against saved versions and receipt IDs. `HandoffIntegration` checks selected
 parts, comments, local test evidence, decisions and the attached worktree report. It samples again before saving.
 A return draft retains the evidence it was based on and checks it again before pasting.
+
+`AssignmentReview` compares positive and protected paths by component. Agreements affect future drafts.
+Previously pasted scopes stay attached to their receipts. A separate paste records delivery of the new agreement.
+`HandoffReassign` previews changes on a copy. A successful terminal write or an explicit local takeover commits
+ownership after checks of the plan revision, source identity, saved tree and evidence. Partial transfers keep
+the original receipt indices for late replies. Only remaining criteria, tests and comments count for that owner.
+
+`TestsPanel` separates local assignments from imports and rerun groups. A transfer resets dependent checks and
+records the current run number for each required environment. `SequenceRule` checks the observed failure,
+a later pass with matching order and configuration, and a full run. A newer counterexample blocks acceptance
+even after its trial leaves the list. `HandoffInbox` derives outstanding issues from this evidence on demand.
 
 `HandoffTransfer` keeps the import selection separate from the five recent receipts. `core/HandoffPackage`
 validates versioned JSON, item links and size limits. `core/HandoffAnchors` searches user-selected local sources.

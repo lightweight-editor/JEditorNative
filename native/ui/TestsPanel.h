@@ -208,6 +208,11 @@ public:
     SequenceRuns* sequences() const { return sequences_; }
     void setHandoff(int number, int session, const QStringList& ids);
     void inheritHandoff(int number, int source, const QStringList& ids);
+    int sessionBoundary() const;
+    bool canReassignHandoff(int source, const QStringList& ids) const;
+    void restartHandoff(int number, const QStringList& ids);
+    void reassignHandoff(int number, int source, const QStringList& ids);
+    int localHandoff(int source, const QStringList& ids);
     void selectHandoff(int number);
     void forgetHandoff(int number);
     void resetHandoffProject();
@@ -273,6 +278,7 @@ private:
         TargetObservation candidate;
     };
     struct Handoff {
+        bool imported = false;
         int plannerConfiguration = 0;
         bool groupRun = false;
         QHash<QString, QList<Environment>> environments;
@@ -301,6 +307,7 @@ private:
         QString latest;
         bool unsaved = false;
     };
+    Handoff freshAssignment(const Handoff& original, const QStringList& ids) const;
     TestConsole* handoffSource(int session) const;
     void rerunHandoff();
     void runTargets(const QStringList& selected, bool original = false, int number = 0, bool groupRun = false);

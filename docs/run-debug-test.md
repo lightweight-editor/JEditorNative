@@ -157,6 +157,16 @@ and first failure. Expand the cache fields you need before selecting them for a 
 The selected values expire with the session. Return to the order and run it again for verification.
 [Share the order and compare replies](collaboration-ai.md#share-a-pytest-order-with-another-agent).
 
+#### Require an order for acceptance
+
+In **Check integration…**, select a criterion and open **Order requirements…**. Select a failing trial
+from before the fix. Run the same order on the saved changes with the same local mapping and configuration.
+Choose the passing trial and optionally add a target-first control. In **Tests**, choose **Run full configuration…**.
+
+Review changes to tests and fixtures. A later failure on this version requires another successful trial.
+Removing the failed entry cannot clear that requirement. Select **Reference only** for a comparison that
+should not block acceptance. Each required environment and the original handoff still need verification.
+
 ### Plan reruns across configurations
 
 Choose **Plan reruns** in the handoff test toolbar. Check the reason for each suggestion. Select a local report with

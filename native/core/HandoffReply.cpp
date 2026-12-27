@@ -110,14 +110,19 @@ QByteArray readCopy(const QString& path) {
 }
 
 QString saveNewCopy(const QString& path, const QByteArray& bytes) {
+    return savePendingCopy(path, bytes, std::atomic_bool{false});
+}
+
+QString savePendingCopy(const QString& path, const QByteArray& bytes, const std::atomic_bool& cancelled) {
+    if (cancelled.load()) return QCoreApplication::translate("HandoffReplies", "Cancelled");
     if (bytes.isEmpty() || bytes.size() > HandoffPackage::kMaxBytes) return invalid("256 KiB");
     if (QFileInfo::exists(path) || QFileInfo(path).isSymLink()) {
         return QCoreApplication::translate("HandoffReplies", "Choose a new filename.");
     }
     QTemporaryFile file(path + QStringLiteral(".XXXXXX"));
-    if (!file.open() || file.write(bytes) != bytes.size() || !file.flush() || !file.rename(path)) {
-        return file.errorString();
-    }
+    if (!file.open() || file.write(bytes) != bytes.size() || !file.flush()) return file.errorString();
+    if (cancelled.load()) return QCoreApplication::translate("HandoffReplies", "Cancelled");
+    if (!file.rename(path)) return file.errorString();
     file.setAutoRemove(false);
     return {};
 }

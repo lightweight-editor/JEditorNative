@@ -16,6 +16,7 @@
 #include <QStyle>
 #include <QTabWidget>
 #include <QTextDocument>
+#include <QTreeWidget>
 #include <QVBoxLayout>
 #include <QtConcurrentRun>
 
@@ -80,6 +81,8 @@ QWidget* AgentPanel::createPending() {
     layout->addWidget(hidden_);
     layout->addWidget(nothingPending_, 1);
     layout->addWidget(pending_, 1);
+    collaboration_ = createCollaboration(page);
+    layout->addWidget(collaboration_, 2);
     const auto open = [this](const QListWidgetItem* item) {
         const QString turn = item->data(Qt::UserRole).toString();
         const QList<AgentSession> queue = monitor_->needYou();
@@ -96,7 +99,7 @@ QWidget* AgentPanel::createPending() {
         connect(pending_, &QListWidget::itemClicked, this, open);
     }
     connect(pending_, &QListWidget::currentRowChanged, this, &AgentPanel::updatePendingActions);
-    connect(pages_, &QTabWidget::currentChanged, this, &AgentPanel::showPending);
+    connect(pages_, &QTabWidget::currentChanged, this, &AgentPanel::refreshHandoffs);
     connect(monitor_, &AgentMonitor::changed, this, &AgentPanel::showPending, Qt::QueuedConnection);
     connect(watch_, &AgentWatch::scanned, this, &AgentPanel::showPending);
     return page;
@@ -302,8 +305,105 @@ void AgentPanel::setHandoffLookup(std::function<Handoffs(const QString&)> lookup
     refreshHandoffs();
 }
 
+QWidget* AgentPanel::createCollaboration(QWidget* parent) {
+    auto* section = new QWidget(parent);
+    auto* layout = new QVBoxLayout(section);
+    layout->setContentsMargins(0, 0, 0, 0);
+    auto* line = new QHBoxLayout;
+    auto* label = new QLabel(tr("This window"));
+    issueOrder_ = new QComboBox;
+    issueOrder_->setObjectName("collaborationOrder");
+    issueOrder_->addItems({tr("Most blocked parts"), tr("Handoff order")});
+    issueOrder_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    line->addWidget(label);
+    line->addWidget(issueOrder_, 1);
+    layout->addLayout(line);
+    issues_ = new QTreeWidget;
+    issues_->setObjectName("collaborationIssues");
+    issues_->setAccessibleName(tr("Collaboration in this window"));
+    issues_->setHeaderHidden(true);
+    issues_->setUniformRowHeights(true);
+    issues_->setExpandsOnDoubleClick(false);
+    layout->addWidget(issues_);
+    connect(issueOrder_, &QComboBox::currentIndexChanged, this, &AgentPanel::showCollaboration);
+    connect(issues_, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* item) {
+        const auto key = item->data(0, Qt::UserRole).toString();
+        if (key.isEmpty()) {
+            item->setExpanded(!item->isExpanded());
+        } else if (openIssue_) {
+            openIssue_(key);
+        }
+    });
+    section->hide();
+    return section;
+}
+
+void AgentPanel::setCollaboration(std::function<QList<CollaborationIssue>()> issues, std::function<void(const QString&)> open) {
+    issueList_ = std::move(issues);
+    openIssue_ = std::move(open);
+    if (!issueList_) {
+        issues_->clear();
+        collaboration_->hide();
+        return;
+    }
+    showCollaboration();
+}
+
+void AgentPanel::showCollaboration() {
+    if (!issueList_ || !isVisible() || pages_->currentWidget() != pending_->parentWidget()) {
+        return;
+    }
+    auto rows = issueList_();
+    const bool byCount = issueOrder_->currentIndex() == 0;
+    std::stable_sort(rows.begin(), rows.end(), [byCount](const auto& left, const auto& right) {
+        if (byCount && left.affected.size() != right.affected.size()) {
+            return left.affected.size() > right.affected.size();
+        }
+        return left.order < right.order;
+    });
+    QSet<QString> expanded;
+    for (int i = 0; i < issues_->topLevelItemCount(); ++i) {
+        auto* group = issues_->topLevelItem(i);
+        for (int j = 0; j < group->childCount(); ++j) {
+            if (group->child(j)->isExpanded()) {
+                expanded.insert(group->child(j)->data(0, Qt::UserRole).toString());
+            }
+        }
+    }
+    const auto selected = issues_->currentItem() ? issues_->currentItem()->data(0, Qt::UserRole).toString() : QString();
+    issues_->clear();
+    collaboration_->setVisible(!rows.isEmpty());
+    const QStringList labels{tr("Needs matching"), tr("Confirm scope"), tr("Waiting for reply"),
+                             tr("Recheck"), tr("Independent work")};
+    for (int i = 0; i < labels.size(); ++i) {
+        QTreeWidgetItem* group = nullptr;
+        for (const auto& row : std::as_const(rows)) {
+            if (static_cast<int>(row.kind) != i) {
+                continue;
+            }
+            if (!group) {
+                group = new QTreeWidgetItem(issues_, {labels.at(i)});
+                group->setExpanded(true);
+            }
+            auto* item = new QTreeWidgetItem(group, {row.title.simplified()});
+            item->setData(0, Qt::UserRole, row.key);
+            item->setToolTip(0, Qt::convertFromPlainText(row.title));
+            for (const auto& detail : row.affected) {
+                auto* child = new QTreeWidgetItem(item, {detail.simplified()});
+                child->setToolTip(0, Qt::convertFromPlainText(detail));
+                child->setData(0, Qt::UserRole, row.key);
+            }
+            item->setExpanded(expanded.contains(row.key));
+            if (selected == row.key) {
+                issues_->setCurrentItem(item);
+            }
+        }
+    }
+}
+
 void AgentPanel::refreshHandoffs() {
     showPending();
+    showCollaboration();
 }
 
 void AgentPanel::setTeamSummary(const QString& text) {
@@ -316,6 +416,8 @@ void AgentPanel::setTeamSummary(const QString& text) {
 
 void AgentPanel::resetPending() {
     setTeamSummary({});
+    collaboration_->hide();
+    issues_->clear();
     ++pendingGeneration_;
     links_.clear();
     deferred_.clear();

@@ -71,6 +71,8 @@ void exchangeFile(QObject* context, Task task, Done done) {
 SequenceTransfer::SequenceTransfer(QWidget* parent, SequenceRuns* runs, int session)
     : QDialog(parent), runs_(runs), writing_(session != 0), project_(runs->project()) {
     setObjectName("sequenceTransfer");
+    connect(this, &QDialog::rejected, [flag = cancelled_] { flag->store(true); });
+    connect(this, &QObject::destroyed, [flag = cancelled_] { flag->store(true); });
     setWindowTitle(writing_ ? tr("Export sequence…") : tr("Open sequence…"));
     resize(scaled(kWidth), scaled(kHeight));
     auto* layout = new QVBoxLayout(this);
@@ -146,16 +148,18 @@ void SequenceTransfer::openHandoff(const QString& path) {
     if (busy_ || path.isEmpty()) return;
     if (project_.isEmpty()) return warn(tr("Select a local run"));
     setBusy(true);
-    exchangeFile(this, [path, root = project_] { return loadPackage(path, root); }, [this](const PackageRead& result) {
+    exchangeFile(this, [path, root = project_] { return loadPackage(path, root); }, [this, path](const PackageRead& result) {
         setBusy(false);
-        if (!result.package) return warn(result.error);
+        if (!result.package) return warn(originalError_ = result.error);
         const auto& source = *result.package;
         if (!required_.id.isEmpty() && required_ != reference(source))
-            return warn(tr("Open the original handoff · %1").arg(required_.id));
+            return warn(originalError_ = tr("Open the original handoff · %1").arg(required_.id));
         if (!writing_ && !package_.id.isEmpty()) {
             const auto reason = sequenceMismatch(source, package_);
-            if (!reason.isEmpty()) return warn(reason);
+            if (!reason.isEmpty()) return warn(originalError_ = reason);
         }
+        sourcePath_ = path;
+        originalError_.clear();
         setSource(source);
     });
 }
@@ -177,21 +181,25 @@ void SequenceTransfer::setSource(const HandoffPackage& source) {
 void SequenceTransfer::openAttachment(const QString& path) {
     if (writing_ || busy_ || path.isEmpty()) return;
     setBusy(true);
-    exchangeFile(this, [path] { return readCopy(path); }, [this](const QByteArray& bytes) {
+    exchangeFile(this, [path] { return readCopy(path); }, [this, path](const QByteArray& bytes) {
         setBusy(false);
         const auto decoded = decodeSequence(bytes);
-        if (!decoded.package) return warn(decoded.error);
+        if (!decoded.package) return warn(attachmentError_ = decoded.error);
         const auto& package = *decoded.package;
         if (package.id == package_.id) {
-            if (reference(package) != reference(package_)) return warn(tr("Source changed · %1").arg(package.id));
+            if (reference(package) != reference(package_)) return warn(attachmentError_ = tr("Source changed · %1").arg(package.id));
+            attachmentPath_ = path;
+            attachmentError_.clear();
             return showSteps();
         }
         if (!required_.id.isEmpty() && (package.source != required_ || package.criterion != criterion_))
-            return warn(tr("Missing acceptance criterion · %1").arg(criterion_));
+            return warn(attachmentError_ = tr("Missing acceptance criterion · %1").arg(criterion_));
         if (handoff_) {
             const auto reason = sequenceMismatch(*handoff_, package);
-            if (!reason.isEmpty()) return warn(reason);
+            if (!reason.isEmpty()) return warn(attachmentError_ = reason);
         }
+        attachmentPath_ = path;
+        attachmentError_.clear();
         setPackage(package, bytes);
     });
 }
@@ -209,7 +217,11 @@ void SequenceTransfer::saveAttachment(const QString& path) {
     showPackage();
     if (!confirm_->isEnabled()) return;
     setBusy(true);
-    exchangeFile(this, [path, bytes = bytes_] { return saveNewCopy(path, bytes); }, [this](const QString& error) {
+    exchangeFile(this, [path, bytes = bytes_, original = sourcePath_, root = project_, source = package_.source, flag = cancelled_] {
+        const auto actual = loadPackage(original, root);
+        if (!actual.package || reference(*actual.package) != source) return tr("Source changed · %1").arg(source.id);
+        return savePendingCopy(path, bytes, *flag);
+    }, [this](const QString& error) {
         setBusy(false);
         if (error.isEmpty()) accept();
         else {
@@ -260,6 +272,7 @@ void SequenceTransfer::updateNodes() {
 
 void SequenceTransfer::showPackage() {
     if (busy_) return;
+    if (!originalError_.isEmpty()) return warn(originalError_);
     bytes_.clear();
     preview_->clear();
     summary_->clear();
@@ -330,6 +343,8 @@ void SequenceTransfer::showReport() {
 
 void SequenceTransfer::showSteps() {
     if (busy_) return;
+    if (!originalError_.isEmpty()) return warn(originalError_);
+    if (!attachmentError_.isEmpty()) return warn(attachmentError_);
     const QSignalBlocker block(rows_);
     const int index = qMax(0, rows_->indexOfTopLevelItem(rows_->currentItem()));
     rows_->clear();
@@ -378,7 +393,22 @@ void SequenceTransfer::changeMapping() {
 
 void SequenceTransfer::prepare() {
     showSteps();
-    if (link_.present() && !runs_->busy() && runs_->available(source())) accept();
+    if (!confirm_->isEnabled() || !link_.present() || runs_->busy() || !runs_->available(source())) return;
+    setBusy(true);
+    exchangeFile(this, [original = sourcePath_, attachment = attachmentPath_, root = project_, link = link_] {
+        if (!original.isEmpty()) {
+            const auto task = loadPackage(original, root);
+            if (!task.package || reference(*task.package) != link.source) return 1;
+        }
+        const auto orders = decodeSequence(readCopy(attachment));
+        return orders.package && reference(*orders.package) == link.attachment ? 0 : 2;
+    }, [this](int changed) {
+        setBusy(false);
+        if (changed == 1) return warn(originalError_ = tr("Source changed · %1").arg(link_.source.id));
+        if (changed == 2) return warn(attachmentError_ = tr("Source changed · %1").arg(link_.attachment.id));
+        if (!cancelled_->load() && !runs_->busy() && runs_->available(source())) accept();
+        else warn(tr("Local rerun required"));
+    });
 }
 
 
@@ -407,6 +437,7 @@ void CaseSequenceDialog::prepare(const SequenceSample& sample, const SequenceLin
 bool SequenceRuns::prepare(QWidget* parent, const HandoffPackage& source, const QString& criterion) {
     if (busy()) return false;
     SequenceTransfer dialog(parent, this, 0);
+    if (auto* owner = qobject_cast<QDialog*>(parent)) connect(owner, &QDialog::finished, &dialog, &QDialog::reject);
     dialog.require(source, criterion);
     if (dialog.exec() != QDialog::Accepted || !available(dialog.source())) return false;
     open(dialog.source().console, -1);

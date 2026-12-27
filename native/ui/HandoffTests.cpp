@@ -400,7 +400,7 @@ void TestsPanel::importTests(TestConsole* console) {
     const auto& command = console->command_;
     const auto module = command.arguments.indexOf(QStringLiteral("-m"));
     for (auto it = handoffs_.cbegin(); it != handoffs_.cend() && it.key() < 0; ++it) {
-        if (!it->plannerConfiguration && it->console == console && sameLocalCommand(it->command, command)) {
+        if (it->imported && it->console == console && sameLocalCommand(it->command, command)) {
             auto* open = new QPushButton(tr("Show integrated cases"), view);
             view->layout()->addWidget(open);
             connect(open, &QPushButton::clicked, view, [this, view, number = it.key()] {
@@ -444,7 +444,7 @@ void TestsPanel::importTests(TestConsole* console) {
 void TestsPanel::mergeTests(TestConsole* console, const QStringList& ids, const QString& source) {
     int number = 0;
     for (auto it = handoffs_.cbegin(); it != handoffs_.cend() && it.key() < 0; ++it) {
-        if (!it->plannerConfiguration && it->console == console && sameLocalCommand(it->command, console->command_)) {
+        if (it->imported && it->console == console && sameLocalCommand(it->command, console->command_)) {
             number = it.key();
             break;
         }
@@ -453,6 +453,7 @@ void TestsPanel::mergeTests(TestConsole* console, const QStringList& ids, const 
         number = --nextIntegration_;
     }
     auto group = handoffs_.value(number);
+    group.imported = true;
     group.console = console;
     group.command = console->command_;
     group.baseline = console->lastConfigurationRun_;

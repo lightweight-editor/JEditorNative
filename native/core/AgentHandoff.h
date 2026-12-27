@@ -6,8 +6,12 @@
 #include "core/GitParse.h"
 
 #include <QList>
+#include <QMap>
+#include <QSet>
 #include <QString>
 #include <QStringList>
+
+#include <algorithm>
 
 namespace je {
 
@@ -34,6 +38,12 @@ struct HandoffInspection {
 bool validScopePath(const QString& rule);
 QStringList scopeIntersections(const QStringList& first, const QStringList& second);
 
+struct ReceiptWork {
+    QSet<int> criteria;
+    QList<int> comments;
+    bool hasTests = false;
+};
+
 struct HandoffReceipt {
     int number = 0;
     int source = 0;
@@ -55,6 +65,15 @@ struct HandoffReceipt {
     HandoffInspection decidedInspection;
     int decidedRevision = 0;
     QList<int> checkedCriteria;
+    // 移交後沿用原編號，晚到的答覆才能對回原條件。
+    // Keep pasted criterion indices stable for late replies after a partial transfer.
+    std::optional<ReceiptWork> remaining;
+    bool recheck = false;
+    bool missingPoint = false;
+
+    bool activeCriterion(int index) const;
+    const QList<int>& activeComments() const { return remaining ? remaining->comments : comments; }
+    bool needsTests() const { return remaining ? remaining->hasTests : hasTests; }
 
     void decide(HandoffDecision choice, const QString& tree, int revision, const QList<int>& checked);
     bool acceptedFor(const QString& tree, int revision) const;
@@ -63,10 +82,17 @@ struct HandoffReceipt {
 class HandoffHistory {
 public:
     static constexpr int kCapacity = 5;
-    const QList<HandoffReceipt>& recent() const { return recent_; }
+    QList<HandoffReceipt> recent() const;
+    QList<HandoffReceipt> retained() const;
+    bool pinned(int number) const { return pins_.contains(number); }
+    int nextDeparture() const { return std::max(0, next_ - kCapacity); }
+    QList<int> releasedBy(const QList<int>& assignments, bool posting = false) const;
+    QList<int> reconcile(const QList<int>& assignments);
+    QList<int> recordAndReconcile(HandoffReceipt receipt, QList<int> assignments, int part = -1);
     const HandoffReceipt* find(int number) const;
     HandoffReceipt* entry(int number);
     bool rememberReview(int number, const QString& tree, const QDateTime& when);
+    bool checkSources(const QList<Checkpoint>& available);
     QList<int> children(int number) const;
     const HandoffReceipt* current() const { return find(selected_); }
     bool select(int number);
@@ -74,7 +100,8 @@ public:
     int record(HandoffReceipt receipt);
 
 private:
-    QList<HandoffReceipt> recent_;
+    QMap<int, HandoffReceipt> receipts_;
+    QSet<int> pins_;
     int selected_ = 0;
     int next_ = 1;
 };
@@ -94,6 +121,7 @@ struct HandoffItem {
 };
 
 struct HandoffDraft {
+    static constexpr int kMaxRules = 100;
     HandoffPurpose purpose = HandoffPurpose::Work;
     int source = 0;
     QString goal;

@@ -198,13 +198,20 @@ void AgentHandoffDialog::opinions() {
 }
 
 void AgentHandoffDialog::compareExcerpt(const QString& excerpt) {
+    showOpinions(excerpt, -1);
+}
+
+void AgentHandoffDialog::showOpinions(const QString& excerpt, int row) {
     if (team_.parts.isEmpty() || activePart_ >= 0) {
         notice_ = tr("Prepare and paste two review parts for one criterion first.");
         updatePreview();
         return;
     }
-    sampleTeam([this, excerpt](const QString& tree, bool) {
+    sampleTeam([this, excerpt, row](const QString& tree, bool) {
         Opinions dialog(this, team_, history_, tree);
+        if (const int found = dialog.criteria->findData(row); found >= 0) {
+            dialog.criteria->setCurrentIndex(found);
+        }
         if (!excerpt.isEmpty()) {
             auto* claim = new QPlainTextEdit(excerpt, &dialog);
             claim->setReadOnly(true);
@@ -220,7 +227,7 @@ void AgentHandoffDialog::compareExcerpt(const QString& excerpt) {
         }
         QStringList ids;
         for (const auto& part : std::as_const(team_.parts)) {
-            ids.append(tests_->handoffTargets(part.receipt));
+            ids.append(tests_->handoffTargets(part.testKey()));
         }
         ids.removeDuplicates();
         for (const auto& id : ids) {
@@ -228,7 +235,8 @@ void AgentHandoffDialog::compareExcerpt(const QString& excerpt) {
         }
         dialog.load();
         connect(this, &QDialog::finished, &dialog, &QDialog::reject);
-        if (dialog.exec() == QDialog::Accepted) {
+        const auto revision = team_.revision();
+        if (dialog.exec() == QDialog::Accepted && revision == team_.revision()) {
             team_ = std::move(dialog.work);
             emit receiptsChanged();
         }

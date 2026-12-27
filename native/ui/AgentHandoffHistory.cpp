@@ -14,7 +14,7 @@
 namespace je {
 
 QString AgentHandoffDialog::receiptText(const HandoffReceipt& receipt) const {
-    const auto open = std::count_if(receipt.comments.cbegin(), receipt.comments.cend(), [this](int id) {
+    const auto open = std::count_if(receipt.activeComments().cbegin(), receipt.activeComments().cend(), [this](int id) {
         const auto* comment = comments_->find(id);
         return comment && !comment->handled;
     });
@@ -71,22 +71,26 @@ void AgentHandoffDialog::updateHistory() {
     }
     const QSignalBlocker block(recent_);
     recent_->setCurrentIndex(recent_->findData(receipt->number));
-    recent_->setToolTip(recent_->currentText());
+    recent_->setPlaceholderText(receiptText(*receipt));
+    recent_->setToolTip(receiptText(*receipt));
     original_->setVisible(receipt->source != 0);
     original_->setText(tr("Back to #%1").arg(receipt->source));
     original_->setEnabled(history_.find(receipt->source) != nullptr);
     followUps_->setVisible(!history_.children(receipt->number).isEmpty());
     changes_->setEnabled(receipt->point.has_value());
     QStringList notes;
+    if (history_.pinned(receipt->number)) {
+        notes << tr("Kept by the work plan");
+    }
     if (receipt->confirmedAt.isValid()) {
         notes.append(tr("Confirmed %1").arg(receipt->confirmedAt.toString(Qt::ISODate)));
     }
-    const auto missing = std::count_if(receipt->comments.cbegin(), receipt->comments.cend(),
+    const auto missing = std::count_if(receipt->activeComments().cbegin(), receipt->activeComments().cend(),
                                        [this](int id) { return !comments_->find(id); });
     if (missing) {
         notes.append(tr("%1 comments no longer available").arg(missing));
     }
-    if (!receipt->point) {
+    if (!receipt->point || receipt->missingPoint) {
         notes.append(tr("No checkpoint for this handoff"));
     }
     if (receipt->source && !history_.find(receipt->source)) {
@@ -112,31 +116,52 @@ void AgentHandoffDialog::reviewChanges(int number) {
     emit reviewRequested(selected);
 }
 
+void AgentHandoffDialog::releaseHandoffs(QList<int> released, const QList<int>& previousLocal) {
+    const auto current = team_.localTestNumbers();
+    for (int key : previousLocal) {
+        if (!current.contains(key)) {
+            released.append(key);
+        }
+    }
+    for (int number : std::as_const(released)) {
+        tests_->forgetHandoff(number);
+    }
+    if (!released.isEmpty() && history_.current()) {
+        tests_->selectHandoff(history_.current()->number);
+    }
+    populateHistory();
+    emit receiptsChanged();
+}
+
 void AgentHandoffDialog::recordPaste(const AgentSession& target, const std::optional<Checkpoint>& point) {
-    const int evicted = history_.record({.source = draft_.source,
-                                         .purpose = draft_.purpose,
-                                         .terminal = target.terminal,
-                                         .agentId = target.id,
-                                         .time = QDateTime::currentDateTime(),
-                                         .comments = draft_.commentIds(),
-                                         .point = point,
-                                         .scope = draft_.scope(),
-                                         .criteria = draft_.criteria(),
-                                         .hasTests = !draft_.testIds().isEmpty()});
+    const auto local = team_.localTestNumbers();
+    if (handover_) {
+        team_ = std::move(handover_->candidate);
+    }
+    HandoffReceipt receipt{.source = draft_.source,
+                           .purpose = draft_.purpose,
+                           .terminal = target.terminal,
+                           .agentId = target.id,
+                           .time = QDateTime::currentDateTime(),
+                           .comments = draft_.commentIds(),
+                           .point = point,
+                           .scope = draft_.scope(),
+                           .criteria = draft_.criteria(),
+                           .hasTests = !draft_.testIds().isEmpty()};
+    const auto released = history_.recordAndReconcile(std::move(receipt), team_.receiptNumbers(), activePart_);
     const int number = history_.current()->number;
     if (activePart_ >= 0) {
         team_.posted(activePart_, number);
     }
-    if (draft_.purpose == HandoffPurpose::Return && !draft_.testIds().isEmpty()) {
+    if (handover_ && handover_->request.source && !draft_.testIds().isEmpty()) {
+        tests_->reassignHandoff(number, handover_->request.source, draft_.testIds());
+    } else if (draft_.purpose == HandoffPurpose::Return && !draft_.testIds().isEmpty()) {
         tests_->inheritHandoff(number, draft_.source, draft_.testIds());
     } else {
         tests_->setHandoff(number, draft_.session, draft_.testIds());
     }
-    if (evicted) {
-        tests_->forgetHandoff(evicted);
-    }
-    populateHistory();
-    emit receiptsChanged();
+    if (handover_) restartEvidence(*handover_);
+    releaseHandoffs(released, local);
 }
 
 void AgentHandoffDialog::startFollowUp(HandoffPurpose purpose) {
@@ -167,8 +192,10 @@ void AgentHandoffDialog::startFollowUp(HandoffPurpose purpose) {
 
 void AgentHandoffDialog::includeUnfinished(const HandoffReceipt& receipt, const QString& tree) {
     for (int i = 0; i < receipt.criteria.size(); ++i) {
+        if (!receipt.activeCriterion(i)) continue;
         const auto& criterion = receipt.criteria.at(i);
-        bool done = !tree.isEmpty() && tree == receipt.decidedTree && receipt.checkedCriteria.contains(i);
+        bool done = !receipt.recheck && !receipt.missingPoint && !tree.isEmpty() && tree == receipt.decidedTree &&
+                    receipt.checkedCriteria.contains(i);
         if (criterion.commentId) {
             const auto* comment = comments_->find(criterion.commentId);
             done = comment && comment->handled;
@@ -188,7 +215,7 @@ void AgentHandoffDialog::includeUnfinished(const HandoffReceipt& receipt, const 
 void AgentHandoffDialog::prepareFollowUp(const HandoffReceipt& receipt, HandoffPurpose purpose, const QString& tree) {
     draft_.source = receipt.number;
     draft_.purpose = purpose;
-    includeComments(receipt.comments);
+    includeComments(receipt.activeComments());
     verification_ = tests_->handoffSummary(receipt.number);
     verificationRevision_ = tests_->handoffRevision(receipt.number);
     const bool review = purpose == HandoffPurpose::Review;

@@ -21,7 +21,7 @@ namespace je {
 namespace {
 
 using Kind = HandoffItem::Kind;
-constexpr int kMaxRules = 100;
+constexpr int kMaxRules = HandoffDraft::kMaxRules;
 
 QStringList readRules(const QString& text) {
     QStringList rules;
@@ -101,7 +101,7 @@ void Terms::addPaths(QVBoxLayout* layout, const ReviewCommentStore& comments) {
         }
     });
     previous->addItem(AgentHandoffDialog::tr("Compare scope with…"), 0);
-    for (const auto& receipt : history.recent()) {
+    for (const auto& receipt : history.retained()) {
         if (!receipt.scope.isEmpty()) {
             previous->addItem(QStringLiteral("#%1 · %2").arg(receipt.number).arg(receipt.terminal), receipt.number);
         }

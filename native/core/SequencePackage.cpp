@@ -142,7 +142,7 @@ QString SequenceLink::label() const {
 }
 
 QString sequenceObservation(const SequenceLink& link, const SequenceTrial& trial, const SequenceTrial* baseline) {
-    if (!link.present() || !trial.plan.valid()) return {};
+    if (!link.present() || !trial.plan.valid() || link.local.nodes.value(link.local.target) != trial.plan.nodes.at(trial.plan.target)) return {};
     QStringList parts{link.label(), finding(trial, baseline), trialStatusText(trial.status())};
     if (link.variant(trial.plan)) parts.append(tr("Local variant"));
     if (!trial.tree.isEmpty()) parts.append(trial.tree);

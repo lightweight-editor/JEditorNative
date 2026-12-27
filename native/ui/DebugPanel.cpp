@@ -548,7 +548,7 @@ QList<DebugVariable> DebugPanel::loadedLocals(bool includeExpanded) const {
                     const auto expression = row->data(kNameColumn, kExpressionRole).toString();
                     name = expression != name ? expression : itemPath(row).section(kPathSeparator, 1).replace(kPathSeparator, u'.');
                 }
-                locals.append(DebugVariable{name, row->text(kValueColumn), row->text(kTypeColumn)});
+                locals.append(DebugVariable{name, row->text(kValueColumn), row->text(kTypeColumn), 0, {}, false, group != scope});
             }
             if (includeExpanded && row->isExpanded() && row->childCount() > 0) {
                 groups.append(row);

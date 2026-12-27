@@ -6,6 +6,8 @@
 #include "core/WorktreeComparison.h"
 #include "ui/TestsPanel.h"
 #include "ui/HandoffImpactView.h"
+#include "ui/SequenceCheckDialog.h"
+#include "ui/SequenceRuns.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -60,7 +62,10 @@ struct Assessment {
 QStringList Assessment::partGaps(const HandoffTeam& work, int index) const {
     const auto& part = work.parts.at(index);
     auto gaps = work.blockers(index, history, tree);
+    if (work.scopePending(index)) gaps << Dialog::tr("Confirm the updated scope.");
     if (part.role == PartRole::Self) {
+        if (part.localTests && !tests.handoffVerified(part.localTests, tree))
+            gaps << Dialog::tr("Run all targets on this version.");
         if (tree.isEmpty() || tree != part.confirmed) {
             gaps << Dialog::tr("Confirm this part in the work plan.");
         }
@@ -72,15 +77,16 @@ QStringList Assessment::partGaps(const HandoffTeam& work, int index) const {
         return gaps;
     }
     if (!receipt->acceptedFor(tree, tests.handoffRevision(part.receipt))) {
-        gaps << Dialog::tr("Check acceptance for #%1").arg(part.receipt);
+        gaps << (receipt->missingPoint ? Dialog::tr("No checkpoint for this handoff")
+                                      : Dialog::tr("Check acceptance for #%1").arg(part.receipt));
     }
-    for (int id : receipt->comments) {
+    for (int id : receipt->activeComments()) {
         const auto* comment = comments.find(id);
         if (!comment || !comment->handled) {
             gaps << Dialog::tr("Open or missing comment #%1").arg(id);
         }
     }
-    if (receipt->hasTests && !tests.handoffVerified(part.receipt, tree)) {
+    if (receipt->needsTests() && !tests.handoffVerified(part.receipt, tree)) {
         gaps << Dialog::tr("Run all targets on this version.");
     }
     return gaps;
@@ -101,9 +107,9 @@ QStringList Assessment::gaps(const HandoffTeam& work, int row) const {
         }
         found = true;
         const auto* receipt = history.find(part.receipt);
-        if (receipt && receipt->hasTests && (!item.nodeId.isEmpty() || checks.reproduction || checks.coverage)) {
+        if ((part.localTests || (receipt && receipt->needsTests())) && (!item.nodeId.isEmpty() || checks.reproduction || checks.coverage)) {
             hasCases = true;
-            result.append(tests.handoffGaps(part.receipt, tree, checks.reproduction, checks.coverage, part.target(item.nodeId)));
+            result.append(tests.handoffGaps(part.testKey(), tree, checks.reproduction, checks.coverage, part.target(item.nodeId)));
         }
         if (work.missingLink(index, row)) {
             result << Dialog::tr("Missing link");
@@ -120,6 +126,10 @@ QStringList Assessment::gaps(const HandoffTeam& work, int row) const {
     }
     if (!hasCases && (checks.coverage || checks.reproduction || item.kind == Kind::Failure)) {
         result << Dialog::tr("No local test cases");
+    }
+    for (const auto& order : checks.orders) {
+        const auto review = tests.sequences()->review(order, tree);
+        for (const auto& gap : review.gaps) result << QStringLiteral("#%1 · %2").arg(order.before).arg(gap);
     }
     if (checks.reopen) {
         result << Dialog::tr("Reopened for review");
@@ -151,10 +161,11 @@ QStringList Assessment::details(const HandoffTeam& work, int row) const {
         if (part.receipt && !history.find(part.receipt)) {
             result << Dialog::tr("Source expired");
         }
-        if (const auto* receipt = history.find(part.receipt); receipt && receipt->hasTests) {
-            result << tests.handoffSummary(part.receipt);
+        if (const auto* receipt = history.find(part.receipt); part.localTests || (receipt && receipt->needsTests())) {
+            result << tests.handoffSummary(part.testKey());
         }
     }
+    for (const auto& order : rule.orders) result << tests.sequences()->review(order, tree).details;
     for (const auto& ref : rule.links) {
         const int index = report && current ? matchingChange(*report, ref) : -1;
         const auto status = index < 0 ? Dialog::tr("Version changed")
@@ -189,7 +200,8 @@ QStringList Assessment::evidence(const HandoffTeam& work) const {
             continue;
         }
         const auto& part = work.parts.at(i);
-        evidence << part.name << QString::number(part.receipt) << part.confirmed << tests.handoffSummary(part.receipt);
+        evidence << part.name << QString::number(part.identity) << QString::number(part.testKey()) << part.confirmed
+                 << tests.handoffSummary(part.testKey()) << QString::number(tests.handoffRevision(part.testKey()));
         if (const auto* receipt = history.find(part.receipt)) {
             evidence << receipt->decidedAt.toString(Qt::ISODateWithMs) << QString::number(tests.handoffRevision(part.receipt));
         }
@@ -229,6 +241,7 @@ struct Check : QDialog {
     QPushButton* save = nullptr;
     QPushButton* send = nullptr;
     int jump = 0;
+    int trial = 0;
     bool tests = false;
     bool returning = false;
     bool requirementsOnly = false;
@@ -311,8 +324,9 @@ void Check::buttons(QVBoxLayout* layout) {
         auto* open = actions->addButton(showTests ? tr("Handoff tests") : tr("Open Handoff…"), QDialogButtonBox::ActionRole);
         connect(open, &QPushButton::clicked, this, [this, showTests] {
             if (parts->currentRow() >= 0) {
-                jump = work.parts.at(parts->currentRow()).receipt;
-                if (assessment.history.find(jump)) {
+                const auto& part = work.parts.at(parts->currentRow());
+                jump = showTests ? part.testKey() : part.receipt;
+                if (jump < 0 || assessment.history.find(jump)) {
                     tests = showTests;
                     accept();
                 }
@@ -328,6 +342,23 @@ void Check::impactTools(QVBoxLayout* layout) {
     layout->addWidget(bar);
     auto* impact = bar->addButton(tr("Impact and evidence…"), QDialogButtonBox::ActionRole);
     impact->setObjectName("integrationImpact");
+    auto* orders = bar->addButton(tr("Order requirements…"), QDialogButtonBox::ActionRole);
+    orders->setObjectName("integrationOrders");
+    connect(orders, &QPushButton::clicked, this, [this] {
+        const int row = selectedRow();
+        if (row < 0 || rows->topLevelItem(row)->isHidden()) return;
+        QList<SequenceRule> rules = work.checks.value(row).orders;
+        if (!reviewOrders(this, assessment.tests.sequences(), rules, assessment.tree,
+                          work.source.items.at(row).sequenceSession, trial, work.checks.value(row).reassignedAfter)) return;
+        work.checks[row].orders = rules;
+        if (trial) {
+            requirementsOnly = true;
+            accept();
+            return;
+        }
+        refresh();
+        fillOwners();
+    });
     auto* keep = bar->addButton(tr("Save requirements"), QDialogButtonBox::ActionRole);
     keep->setObjectName("integrationKeep");
     auto* share = bar->addButton(tr("Share changes…"), QDialogButtonBox::ActionRole);
@@ -422,6 +453,9 @@ void Check::refresh() {
         entry->setText(Changes, rule.links.isEmpty() ? QString() : QString::number(rule.links.size()));
         if (included) {
             const auto gaps = assessment.gaps(work, i);
+            for (const auto& order : rule.orders) {
+                lines << assessment.tests.sequences()->review(order, assessment.tree).details;
+            }
             const auto priorDetails = work.accepted.details.value(i);
             const bool changed = !priorDetails.isEmpty() && priorDetails != assessment.details(work, i);
             entry->setText(Name, (changed ? QStringLiteral("Δ ") : QString()) + itemName(work.source.items.at(i)));
@@ -459,26 +493,33 @@ void AgentHandoffDialog::setIntegration(const IntegrationReport& report) {
 void AgentHandoffDialog::sampleTeam(std::function<void(const QString&, bool)> ready) {
     auto tree = std::make_shared<QString>();
     auto valid = std::make_shared<bool>(false);
+    auto available = std::make_shared<QList<Checkpoint>>();
     const auto folder = QDir(configDirectory()).filePath(QStringLiteral("checkpoints"));
     const auto report = integration_;
     setBusy(true);
-    queue_->run(this, [tree, valid, report, folder](const CheckpointStore& store, const QString&) {
+    queue_->run(this, [tree, valid, report, folder, available](const CheckpointStore& store, const QString&) {
         if (store.isValid()) {
             bool incomplete = false;
             QString error;
+            *available = checkpoints(store);
             const auto result = snapshotTree(store, &error, &incomplete);
             if (!incomplete && error.isEmpty()) {
                 *tree = result;
                 *valid = report && report->tree == result && integrationCurrent(*report, folder);
             }
         }
-    }, [this, tree, valid, generation = generation_, report, ready = std::move(ready)] {
+    }, [this, tree, valid, available, generation = generation_, report, ready = std::move(ready)] {
         if (generation != generation_ || !isVisible()) {
             return;
         }
         setBusy(false);
         teamTree_ = unsaved_ && unsaved_() ? QString() : *tree;
-        ready(teamTree_, !teamTree_.isEmpty() && *valid && report == integration_);
+        if (!tree->isEmpty() && history_.checkSources(*available)) {
+            updateHistory();
+            emit receiptsChanged();
+        }
+        const auto sampled = teamTree_;
+        ready(sampled, !sampled.isEmpty() && *valid && report == integration_);
     });
 }
 
@@ -491,25 +532,44 @@ void AgentHandoffDialog::checkTeam() {
     sampleTeam([this](const QString& tree, bool valid) { showTeamCheck(tree, valid); });
 }
 
-void AgentHandoffDialog::showTeamCheck(const QString& tree, bool integrationValid) {
+void AgentHandoffDialog::showTeamCheck(const QString& tree, bool integrationValid, int focusRow) {
+    const auto revision = team_.revision();
     const auto report = integration_;
     Check dialog(this, team_, {history_, *comments_, *tests_, report.get(), tree, integrationValid});
     const auto comparison = comparison_;
     dialog.comparison = comparison.get();
+    if (focusRow >= 0 && focusRow < dialog.rows->topLevelItemCount())
+        dialog.rows->setCurrentItem(dialog.rows->topLevelItem(focusRow));
+    connect(tests_->sequences(), &SequenceRuns::changed, &dialog, &QDialog::reject);
     connect(this, &QDialog::finished, &dialog, &QDialog::reject);
     connect(comments_, &ReviewCommentStore::changed, &dialog, &QDialog::reject);
     connect(tests_, &TestsPanel::handoffChanged, &dialog, &QDialog::reject);
     if (dialog.exec() != QDialog::Accepted) {
         return;
     }
+    if (team_.revision() != revision || tree != teamTree_ || project_ != queue_->project()) {
+        notice_ = tr("Evidence changed. Check acceptance again.");
+        updatePreview();
+        return;
+    }
     team_ = std::move(dialog.work);
+    team_.changed();
     if (dialog.requirementsOnly) {
         notice_ = tr("Requirements saved. Check acceptance again.");
         updatePreview();
         emit receiptsChanged();
-        if (!dialog.reruns.receipts.isEmpty()) {
+        if (dialog.trial && tests_->sequences()->openTrial(dialog.trial)) {
+            reject();
+            emit testsRequested();
+        } else if (!dialog.reruns.receipts.isEmpty()) {
             tests_->planReruns(dialog.reruns.receipts, dialog.reruns.reasons);
         }
+        return;
+    }
+    if (dialog.jump < 0) {
+        tests_->selectHandoff(dialog.jump);
+        reject();
+        emit testsRequested();
         return;
     }
     if (dialog.jump) {
@@ -525,9 +585,9 @@ void AgentHandoffDialog::showTeamCheck(const QString& tree, bool integrationVali
     }
     const auto evidence = dialog.assessment.evidence(team_);
     const auto decision = dialog.decision();
-    sampleTeam([this, tree, report, evidence, decision, ready = dialog.ready](const QString& latest, bool current) {
+    sampleTeam([this, tree, report, evidence, decision, ready = dialog.ready, saved = team_.revision()](const QString& latest, bool current) {
         const Assessment after{history_, *comments_, *tests_, report.get(), latest, current};
-        if (tree != latest || report != integration_ || evidence != after.evidence(team_) ||
+        if (tree != latest || report != integration_ || saved != team_.revision() || evidence != after.evidence(team_) ||
             (decision == HandoffDecision::Accepted && (!ready || latest.isEmpty()))) {
             notice_ = tr("Evidence changed. Check acceptance again.");
         } else {
@@ -535,6 +595,7 @@ void AgentHandoffDialog::showTeamCheck(const QString& tree, bool integrationVali
             if (decision == HandoffDecision::Accepted) {
                 team_.accepted = team_.last;
             }
+            team_.changed();
             notice_ = tr("Recorded: %1").arg(decisionName(decision));
             emit receiptsChanged();
         }

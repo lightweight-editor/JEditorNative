@@ -1,11 +1,13 @@
 #include "ui/AgentHandoffDialog.h"
 
 #include "core/ReviewComments.h"
+#include "ui/AssignmentReviewDialog.h"
 #include "ui/TestsPanel.h"
 
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QHBoxLayout>
+#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -15,6 +17,7 @@
 #include <QSignalBlocker>
 #include <QTextDocument>
 #include <QTreeWidget>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -29,8 +32,11 @@ using Dialog = AgentHandoffDialog;
 QString partState(const HandoffTeam& team, int index, const HandoffHistory& history, const QString& tree) {
     const auto& part = team.parts.at(index);
     const auto* receipt = history.find(part.receipt);
-    if (part.receipt && !receipt) {
+    if (part.receipt && (!receipt || receipt->missingPoint)) {
         return Dialog::tr("Source expired");
+    }
+    if (team.scopePending(index)) {
+        return Dialog::tr("Scope update needed");
     }
     const auto waiting = team.blockers(index, history, tree);
     if (!waiting.isEmpty()) {
@@ -60,14 +66,28 @@ struct Split : QDialog {
     QPushButton* manual = nullptr;
     QPushButton* move = nullptr;
     QPushButton* peers = nullptr;
+    QPushButton* scopes = nullptr;
+    QPushButton* path = nullptr;
+    QPushButton* update = nullptr;
+    QPushButton* receipt = nullptr;
+    QPushButton* tests = nullptr;
     int prepared = -1;
     int open = 0;
+    int transferPart = -1;
+    int updatePart = -1;
+    bool showTests = false;
+    bool end = false;
     bool restore = false;
     bool canPrepare;
+    QString links;
     enum Column { Item, Owners, State };
     Split(QWidget* parent, const HandoffTeam& work, const HandoffHistory& receipts, const QString& version, bool ready);
     void addTools(QVBoxLayout* layout);
     void addActions(QVBoxLayout* layout);
+    void addPlanActions(QVBoxLayout* layout, QPushButton* original);
+    void finish(bool original);
+    void reviewScopes(int issue);
+    void addScope();
     void connectChanges();
     void select(int index);
     void refresh();
@@ -81,7 +101,7 @@ struct Split : QDialog {
 Split::Split(QWidget* parent, const HandoffTeam& work, const HandoffHistory& receipts, const QString& version, bool ready)
     : QDialog(parent), team(work), history(receipts), tree(version), canPrepare(ready) {
     setWindowTitle(tr("Work plan…"));
-    resize(860, 630);
+    resize(650, 660);
     auto* layout = new QVBoxLayout(this);
     addTools(layout);
     items->setObjectName("teamItems");
@@ -89,7 +109,7 @@ Split::Split(QWidget* parent, const HandoffTeam& work, const HandoffHistory& rec
     items->setColumnWidth(Item, 350);
     items->setColumnWidth(Owners, 260);
     for (const auto& item : std::as_const(team.source.items)) {
-        const auto label = item.kind == Kind::Criterion ? item.body : item.title;
+        const auto label = item.kind == Kind::Criterion || item.kind == Kind::Scope ? item.body : item.title;
         auto* entry = new QTreeWidgetItem(items, {label});
         entry->setToolTip(Item, Qt::convertFromPlainText(item.text()));
     }
@@ -121,12 +141,12 @@ void Split::addTools(QVBoxLayout* layout) {
     role->addItems({tr("Fix"), tr("Test"), tr("Review"), tr("My own check")});
     auto* add = new QPushButton(tr("Add part"));
     add->setObjectName("teamAdd");
-    peers = new QPushButton(tr("Create two independent reviews"));
+    peers = new QPushButton(tr("Add two reviewers"));
+    peers->setToolTip(tr("Create two independent reviews"));
     peers->setObjectName("teamPeers");
     bar->addWidget(name, 1);
     bar->addWidget(role);
     bar->addWidget(add);
-    bar->addWidget(peers);
     layout->addLayout(bar);
     auto* line = new QHBoxLayout;
     parts->setObjectName("teamParts");
@@ -135,6 +155,11 @@ void Split::addTools(QVBoxLayout* layout) {
     goal->setObjectName("teamGoal");
     line->addWidget(parts, 2);
     line->addWidget(goal, 3);
+    path = new QPushButton(tr("Add path…"));
+    path->setObjectName("teamPath");
+    path->setAutoDefault(false);
+    line->addWidget(path);
+    connect(path, &QPushButton::clicked, this, &Split::addScope);
     layout->addLayout(line);
     connect(add, &QPushButton::clicked, this, [this] {
         if (team.add(name->text(), static_cast<PartRole>(role->currentIndex()))) {
@@ -158,21 +183,29 @@ void Split::addActions(QVBoxLayout* layout) {
     confirm = new QPushButton(tr("Confirm prerequisite"));
     confirm->setObjectName("teamConfirm");
     auto* original = new QPushButton(tr("Restore original draft"));
-    for (auto* action : {move, manual, confirm, original}) {
+    original->setObjectName("teamRestore");
+    for (auto* action : {move, manual, peers}) {
         controls->addWidget(action);
+        action->setAutoDefault(false);
     }
     original->setEnabled(canPrepare);
     layout->addLayout(controls);
+    addPlanActions(layout, original);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
+    auto* stop = buttons->addButton(tr("End plan…"), QDialogButtonBox::DestructiveRole);
+    stop->setObjectName("teamEnd");
+    stop->setAutoDefault(false);
+    connect(stop, &QPushButton::clicked, this, [this] { finish(false); });
     commit = buttons->addButton(tr("Prepare this part"), QDialogButtonBox::ActionRole);
     commit->setObjectName("teamPrepare");
-    connect(commit, &QPushButton::clicked, this, [this] { prepared = current(); accept(); });
-    auto* receipt = buttons->addButton(tr("Open Handoff…"), QDialogButtonBox::ActionRole);
-    connect(receipt, &QPushButton::clicked, this, [this] {
-        if (current() >= 0 && history.find(team.parts.at(current()).receipt)) {
-            open = team.parts.at(current()).receipt;
-            accept();
+    connect(commit, &QPushButton::clicked, this, [this] {
+        const auto& part = team.parts.at(current());
+        if (part.receipt || part.role == PartRole::Self) {
+            transferPart = current();
+        } else {
+            prepared = current();
         }
+        accept();
     });
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
@@ -181,16 +214,81 @@ void Split::addActions(QVBoxLayout* layout) {
     connect(confirm, &QPushButton::clicked, this, [this] {
         auto& part = team.parts[current()];
         part.confirmed = part.confirmed == tree ? QString() : tree;
+        team.changed();
         refresh();
     });
-    connect(original, &QPushButton::clicked, this, [this] {
-        if (QMessageBox::question(this, tr("Work plan…"), tr("Discard this plan and restore its original draft?"),
-                                  QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) == QMessageBox::Yes) {
-            restore = true;
-            accept();
-        }
-    });
+    connect(original, &QPushButton::clicked, this, [this] { finish(true); });
     layout->addWidget(buttons);
+}
+
+void Split::finish(bool original) {
+    const auto message = original ? tr("Discard this plan and restore its original draft?") : tr("End this work plan?");
+    QMessageBox question(QMessageBox::Question, tr("Work plan…"), message, QMessageBox::Yes | QMessageBox::Cancel, this);
+    question.setTextFormat(Qt::PlainText);
+    question.setInformativeText(links);
+    question.setDefaultButton(QMessageBox::Cancel);
+    if (question.exec() == QMessageBox::Yes) {
+        restore = original;
+        end = true;
+        accept();
+    }
+}
+
+void Split::addPlanActions(QVBoxLayout* layout, QPushButton* original) {
+    scopes = new QPushButton(tr("Review scopes…"));
+    scopes->setObjectName("teamScopes");
+    update = new QPushButton(tr("Scope update…"));
+    update->setObjectName("teamScopeUpdate");
+    receipt = new QPushButton(tr("Open Handoff…"));
+    receipt->setObjectName("teamOpen");
+    tests = new QPushButton(tr("Handoff tests"));
+    tests->setObjectName("teamTests");
+    const auto line = [layout](const QList<QPushButton*>& buttons) {
+        auto* row = new QHBoxLayout;
+        for (auto* button : buttons) {
+            row->addWidget(button);
+            button->setAutoDefault(false);
+        }
+        layout->addLayout(row);
+    };
+    line({scopes, update, confirm});
+    line({receipt, tests, original});
+    connect(scopes, &QPushButton::clicked, this, [this] { reviewScopes(0); });
+    connect(update, &QPushButton::clicked, this, [this] { updatePart = current(); accept(); });
+    for (auto* button : {receipt, tests}) {
+        connect(button, &QPushButton::clicked, this, [this, button] {
+            showTests = button == tests;
+            open = team.parts.at(current()).testKey();
+            accept();
+        });
+    }
+}
+
+void Split::addScope() {
+    bool accepted = false;
+    const auto rule = QInputDialog::getText(this, tr("Add path…"), tr("End folders with / and prefix protected paths with !."),
+                                            QLineEdit::Normal, {}, &accepted).trimmed();
+    if (!accepted) {
+        return;
+    }
+    const int index = team.addScope(current(), rule);
+    if (index < 0) {
+        status->setText(tr("Use up to %1 relative paths within the project.").arg(HandoffDraft::kMaxRules));
+        return;
+    }
+    if (index == items->topLevelItemCount()) {
+        const QSignalBlocker quiet(items);
+        auto* entry = new QTreeWidgetItem(items, {rule});
+        entry->setToolTip(Item, Qt::convertFromPlainText(team.source.items.at(index).text()));
+    }
+    items->setCurrentItem(items->topLevelItem(index));
+    refresh();
+}
+
+void Split::reviewScopes(int issue) {
+    if (editAssignmentScopes(this, team, history, issue)) {
+        select(current());
+    }
 }
 
 void Split::connectChanges() {
@@ -198,7 +296,7 @@ void Split::connectChanges() {
     connect(goal, &QLineEdit::textEdited, this, [this](const QString& text) {
         auto& part = team.parts[current()];
         part.goal = text;
-        part.confirmed.clear();
+        team.invalidate(current());
         refresh();
     });
     connect(items, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem* entry) {
@@ -226,15 +324,21 @@ void Split::select(int index) {
     waits->clear();
     for (int i = 0; i < team.parts.size(); ++i) {
         const auto& part = team.parts.at(i);
-        parts->addItem(part.name + QStringLiteral(" · ") + role->itemText(static_cast<int>(part.role)));
+        const auto suffix = part.receipt ? QStringLiteral(" · #%1").arg(part.receipt) : QString();
+        parts->addItem(part.name + QStringLiteral(" · ") + role->itemText(static_cast<int>(part.role)) + suffix);
         if (i != index && index >= 0 && index < team.parts.size()) {
             auto* entry = new QListWidgetItem(part.name, waits);
             entry->setData(Qt::UserRole, i);
-            entry->setCheckState(team.parts.at(index).prerequisites.contains(i) ? Qt::Checked : Qt::Unchecked);
+            const bool required = team.prerequisites(index).contains(i);
+            entry->setCheckState(required ? Qt::Checked : Qt::Unchecked);
+            if (required && !team.parts.at(index).prerequisites.contains(i)) {
+                entry->setFlags(entry->flags() & ~Qt::ItemIsUserCheckable);
+                entry->setText(part.name + QStringLiteral(" · ") + tr("Scope agreement"));
+            }
         }
     }
     parts->setCurrentIndex(index);
-    goal->setEnabled(current() >= 0 && !team.parts.at(current()).receipt);
+    goal->setEnabled(current() >= 0 && !team.parts.at(current()).testKey());
     goal->setText(current() < 0 ? QString() : team.parts.at(current()).goal);
     refresh();
 }
@@ -255,7 +359,7 @@ void Split::refresh() {
     const QSignalBlocker block(items);
     int free = 0, shared = 0;
     const int index = current();
-    const bool editable = index >= 0 && !team.parts.at(index).receipt;
+    const bool editable = index >= 0 && !team.parts.at(index).testKey();
     for (int i = 0; i < items->topLevelItemCount(); ++i) {
         auto* entry = items->topLevelItem(i);
         QStringList labels;
@@ -271,13 +375,28 @@ void Split::refresh() {
     }
     QStringList lines{tr("Unassigned: %1 · Shared: %2").arg(free).arg(shared)};
     if (index >= 0) {
+        const auto& part = team.parts.at(index);
+        if (part.receipt) {
+            lines << tr("Kept by the work plan") + QStringLiteral(" #%1").arg(part.receipt);
+        }
         lines << partState(team, index, history, tree);
-        preview->setPlainText(team.draft(index).preview());
+        QStringList content{team.draft(index).preview()};
+        if (const auto* posted = history.find(part.receipt)) {
+            content << tr("Pasted scope #%1").arg(part.receipt) << posted->scope << team.scopeNotes(index);
+            if (part.scopeDelivery && !team.scopePending(index)) {
+                content << tr("Agreement pasted as #%1").arg(part.scopeDelivery);
+            }
+        }
+        preview->setPlainText(content.join(u'\n'));
     } else {
         lines << tr("Add a part, then check its items.");
     }
     if (!canPrepare) {
         lines << tr("Clear the draft to prepare a different part.");
+    }
+    if (const int number = history.nextDeparture()) {
+        lines << (history.pinned(number) ? tr("#%1 leaves Recent next but stays in this plan.")
+                                        : tr("#%1 leaves Recent on the next paste.")).arg(number);
     }
     status->setText(lines.join(QStringLiteral(" · ")));
     updateButtons();
@@ -288,10 +407,16 @@ void Split::updateButtons() {
     const int item = row();
     const bool criterion = item >= 0 && team.source.items.at(item).kind == Kind::Criterion;
     peers->setEnabled(criterion && team.parts.size() + 2 <= HandoffTeam::kLimit);
-    const bool editable = index >= 0 && !team.parts.at(index).receipt;
+    const bool editable = index >= 0 && !team.parts.at(index).testKey();
     const auto owners = team.owners(item);
+    path->setEnabled(editable);
     manual->setEnabled(editable && criterion && owners.contains(index));
-    move->setEnabled(editable && item >= 0 && std::none_of(owners.cbegin(), owners.cend(), [this](int p) { return team.parts.at(p).receipt; }));
+    move->setEnabled(editable && item >= 0 && std::none_of(owners.cbegin(), owners.cend(), [this](int p) { return team.parts.at(p).testKey(); }));
+    scopes->setEnabled(team.parts.size() >= 2);
+    update->setEnabled(index >= 0 && canPrepare && team.scopePending(index));
+    const auto* posted = index >= 0 ? history.find(team.parts.at(index).receipt) : nullptr;
+    receipt->setEnabled(posted != nullptr);
+    tests->setEnabled((posted && posted->needsTests()) || (index >= 0 && team.parts.at(index).localTests));
     confirm->setEnabled(false);
     commit->setEnabled(false);
     if (index < 0) {
@@ -301,16 +426,18 @@ void Split::updateButtons() {
     const bool ready = !part.rows.isEmpty() && team.blockers(index, history, tree).isEmpty()
                        && std::none_of(part.rows.cbegin(), part.rows.cend(), [&](int i) { return team.missingLink(index, i); });
     confirm->setText(!tree.isEmpty() && part.confirmed == tree ? tr("Withdraw confirmation") : tr("Confirm prerequisite"));
-    confirm->setEnabled(ready && !tree.isEmpty() && (part.role == PartRole::Self || history.find(part.receipt)));
-    commit->setText(part.receipt ? tr("Reassign unfinished work") : tr("Prepare this part"));
-    commit->setEnabled(canPrepare && ready && part.role != PartRole::Self);
+    confirm->setEnabled(ready && !tree.isEmpty() && !team.scopePending(index) &&
+                        (part.role == PartRole::Self || (posted && !posted->missingPoint)));
+    const bool change = part.receipt || part.role == PartRole::Self;
+    commit->setText(change ? tr("Reassign…") : tr("Prepare this part"));
+    commit->setEnabled(canPrepare && ready && (!part.receipt || posted));
 }
 
 }  // namespace
 
 void AgentHandoffDialog::chooseTeamActions(QVBoxLayout* layout) {
     auto* line = new QHBoxLayout;
-    const auto add = [&](const QString& text, const char* name, auto action) {
+    const auto add = [this, &line](const QString& text, const char* name, auto action) {
         auto* button = new QPushButton(text);
         button->setObjectName(QString::fromLatin1(name));
         button->setAutoDefault(false);
@@ -319,9 +446,11 @@ void AgentHandoffDialog::chooseTeamActions(QVBoxLayout* layout) {
     };
     add(tr("Work plan…"), "handoffTeam", &AgentHandoffDialog::openTeam);
     add(tr("Transfer handoffs…"), "handoffTransfer", &AgentHandoffDialog::openTransfer);
+    add(tr("Questions…"), "handoffQuestions", [this] { clarify({}, {}); });
+    layout->addLayout(line);
+    line = new QHBoxLayout;
     add(tr("Compare opinions…"), "handoffOpinions", &AgentHandoffDialog::opinions);
     add(tr("Check integration…"), "handoffIntegration", &AgentHandoffDialog::checkTeam);
-    add(tr("Questions…"), "handoffQuestions", [this] { clarify({}, {}); });
     layout->addLayout(line);
 }
 
@@ -346,6 +475,10 @@ QString AgentHandoffDialog::teamSummary() const {
 }
 
 void AgentHandoffDialog::openTeam() {
+    openPlan(0);
+}
+
+void AgentHandoffDialog::openPlan(int part, int scope, int row) {
     if (!isVisible()) {
         edit();
     }
@@ -359,10 +492,32 @@ void AgentHandoffDialog::openTeam() {
         updatePreview();
         return;
     }
-    sampleTeam([this](const QString& tree, bool) { showTeam(tree); });
+    sampleTeam([this, part, scope, row](const QString& tree, bool) { showTeam(tree, part, scope, row); });
 }
 
-void AgentHandoffDialog::showTeam(const QString& tree, bool splitSequence) {
+QString AgentHandoffDialog::linkSummary(bool project) const {
+    QStringList lines;
+    const auto released = history_.releasedBy({});
+    for (const auto& part : team_.parts) {
+        if (part.receipt) {
+            const auto label = project || released.contains(part.receipt) ? tr("%1 · Release #%2 and its local test links")
+                                                                         : tr("%1 · #%2 stays in Recent");
+            lines << label.arg(part.name).arg(part.receipt);
+        } else if (part.localTests) {
+            lines << tr("%1 · Release local test links").arg(part.name);
+        }
+    }
+    if (project && !team_.parts.isEmpty()) {
+        for (const auto& receipt : history_.recent()) {
+            if (!history_.pinned(receipt.number)) {
+                lines << tr("%1 · Release #%2 and its local test links").arg(receipt.terminal).arg(receipt.number);
+            }
+        }
+    }
+    return lines.join(u'\n');
+}
+
+void AgentHandoffDialog::showTeam(QString tree, int part, int scope, int row, bool splitSequence) {
     const bool starting = team_.source.empty();
     HandoffTeam copy = team_;
     if (starting && !copy.begin(draft_)) {
@@ -370,89 +525,140 @@ void AgentHandoffDialog::showTeam(const QString& tree, bool splitSequence) {
         updatePreview();
         return;
     }
+    const auto revision = team_.revision();
     if (starting && splitSequence) seedSequenceParts(copy);
     Split dialog(this, copy, history_, tree, starting || draft_.empty());
+    dialog.links = linkSummary(false);
+    if (part > 0 && part < copy.parts.size()) {
+        dialog.select(part);
+    }
+    if (row >= 0 && row < dialog.items->topLevelItemCount()) {
+        dialog.items->setCurrentItem(dialog.items->topLevelItem(row));
+    }
+    if (scope >= 0) {
+        QTimer::singleShot(0, &dialog, [&dialog, scope] { dialog.reviewScopes(scope); });
+    }
     connect(this, &QDialog::finished, &dialog, &QDialog::reject);
-    if (dialog.exec() != QDialog::Accepted || (dialog.team.parts.isEmpty() && !dialog.restore)) {
+    if (dialog.exec() != QDialog::Accepted || (dialog.team.parts.isEmpty() && !dialog.end)) {
         return;
     }
-    if (dialog.restore) {
-        draft_ = copy.source;
-        team_ = {};
+    if (project_ != queue_->project() || team_.revision() != revision) {
+        notice_ = tr("Version changed. Prepare the part again.");
+        updatePreview();
+        return;
+    }
+    if (dialog.end) {
+        const auto local = team_.localTestNumbers();
+        team_.finish();
         integration_.reset();
+        if (dialog.restore) {
+            draft_ = copy.source;
+        }
+        releaseHandoffs(history_.reconcile({}), local);
         populate();
         refreshTargets();
-    } else {
-        team_ = std::move(dialog.team);
+        return;
+    }
+    auto apply = [this, revision, tree, starting, work = std::move(dialog.team), openId = dialog.open,
+                  showTests = dialog.showTests, prepared = dialog.prepared, transferPart = dialog.transferPart,
+                  updatePart = dialog.updatePart](const QString& latest, bool) mutable {
+        if (tree != latest || team_.revision() != revision || project_ != queue_->project()) {
+            notice_ = tr("Version changed. Prepare the part again.");
+            updatePreview();
+            return;
+        }
+        team_ = std::move(work);
         if (starting) {
             clearDraft();
         }
-        if (dialog.open) {
-            selectReceipt(dialog.open);
-        } else if (dialog.prepared >= 0) {
-            preparePart(dialog.prepared, tree);
+        emit receiptsChanged();
+        if (openId) {
+            if (openId < 0 && showTests) {
+                tests_->selectHandoff(openId);
+                reject();
+                emit testsRequested();
+            } else if (showTests) {
+                openReceipt(openId, true);
+            } else {
+                selectReceipt(openId);
+            }
+        } else if (prepared >= 0) {
+            preparePart(prepared, tree);
+        } else if (transferPart >= 0) {
+            reassignPart(transferPart, tree);
+        } else if (updatePart >= 0) {
+            prepareScopeUpdate(updatePart);
         }
-    }
-    emit receiptsChanged();
+    };
+    if (tree == teamTree_) apply(tree, false);
+    else sampleTeam(std::move(apply));
 }
 
 void AgentHandoffDialog::preparePart(int index, const QString& tree) {
     const auto& part = team_.parts.at(index);
-    if (!draft_.empty() || !team_.blockers(index, history_, tree).isEmpty()) {
+    if (part.receipt || !draft_.empty() || !team_.blockers(index, history_, tree).isEmpty()) {
         return;
     }
-    auto assigned = team_.draft(index);
-    QStringList notes{part.name};
-    if (part.receipt) {
-        const auto* receipt = history_.find(part.receipt);
-        if (!receipt) {
-            notice_ = tr("Source expired");
-            updatePreview();
-            return;
-        }
-        notes.append(tr("Previous recipient: %1").arg(receipt->terminal));
-        draft_.purpose = HandoffPurpose::Return;
-        draft_.source = part.receipt;
-        verification_ = tests_->handoffSummary(part.receipt);
-        verificationRevision_ = tests_->handoffRevision(part.receipt);
-        includeComments(receipt->comments);
-        includeUnfinished(*receipt, tree);
-        if (draft_.items.isEmpty()) {
-            clearDraft();
-            notice_ = tr("No open comments or confirmed failing tests to return.");
-            updatePreview();
-            return;
-        }
-        draft_.goal = assigned.goal;
-        for (const auto& item : std::as_const(assigned.items)) {
-            if (item.kind == Kind::Scope) {
-                draft_.items.append(item);
-            }
-        }
-    } else {
-        draft_ = std::move(assigned);
-    }
+    draft_ = team_.draft(index);
     activePart_ = index;
+    activeRevision_ = team_.revision();
     activeVersion_ = tree;
-    notice_ = notes.join(QStringLiteral(" · "));
+    notice_ = part.name;
     populate();
     refreshTargets();
     recipient_->setCurrentIndex(-1);
 }
 
-bool AgentHandoffDialog::eligibleReviewer(const QString& terminal) const {
-    if (activePart_ < 0 || team_.parts.at(activePart_).role != PartRole::Review) {
-        return true;
+void AgentHandoffDialog::prepareScopeUpdate(int part) {
+    const auto& value = team_.parts.at(part);
+    const auto* previous = history_.find(value.receipt);
+    if (!previous || !team_.scopePending(part)) {
+        return;
     }
-    for (int i = 0; i < team_.parts.size(); ++i) {
-        const auto& part = team_.parts.at(i);
-        if (i != activePart_ && part.role == PartRole::Review && part.rows.intersects(team_.parts.at(activePart_).rows)) {
-            if (const auto* prior = history_.find(part.receipt); prior && prior->terminal == terminal) {
-                return false;
-            }
+    HandoffDraft note;
+    note.source = value.receipt;
+    note.goal = tr("Scope update for %1").arg(value.name);
+    auto effective = team_;
+    effective.parts[part].receipt = 0;
+    const auto pending = effective.draft(part);
+    for (const auto& item : pending.items) {
+        if (item.kind == Kind::Scope || item.kind == Kind::Coordination) {
+            note.items.append(item);
         }
     }
-    return true;
+    if (!value.communicated.isEmpty()) {
+        note.items.prepend({Kind::Coordination, tr("This replaces the previous scope agreement."), {}});
+    }
+    const auto guard = [this, part, number = previous->number, revision = team_.revision()] {
+        if (revision != team_.revision() || !team_.scopePending(part)) {
+            return tr("Version changed. Prepare the part again.");
+        }
+        if (recipient_->currentIndex() >= 0) {
+            const auto& target = targets_.at(recipient_->currentIndex());
+            const auto* receipt = history_.find(number);
+            if (!receipt || receipt->terminal != target.terminal || receipt->agentId != target.id) {
+                return tr("Choose the original recipient for this part.");
+            }
+        }
+        return QString();
+    };
+    prepareReturn(std::move(note), guard, [this, part, assignment = previous->number](int number) {
+        team_.deliverScope(part, assignment, number);
+        emit receiptsChanged();
+    });
+}
+
+bool AgentHandoffDialog::eligibleReviewer(const AgentSession& agent) const {
+    if (activePart_ < 0) {
+        return true;
+    }
+    if (handover_ && handover_->request.source > 0) {
+        const auto* prior = history_.find(handover_->request.source);
+        if (!prior || prior->terminal == agent.terminal || (!agent.id.isEmpty() && prior->agentId == agent.id)) {
+            return false;
+        }
+    }
+    return proposedTeam().canAssign(activePart_, agent.terminal, agent.id, history_);
 }
 
 void AgentHandoffDialog::verifyPart(std::optional<Checkpoint> point) {
@@ -479,7 +685,7 @@ void AgentHandoffDialog::verifyPart(std::optional<Checkpoint> point) {
 void AgentHandoffDialog::verifyPartTree(std::optional<Checkpoint> point) {
     sampleTeam([this, point](const QString& tree, bool valid) {
         if ((unsaved_ && unsaved_()) || tree.isEmpty() || tree != activeVersion_ || (gapsUnchanged_ && integration_ && !valid) ||
-            (activePart_ >= 0 && !team_.blockers(activePart_, history_, tree).isEmpty())) {
+            (activePart_ >= 0 && !proposedTeam().blockers(activePart_, history_, tree).isEmpty())) {
             notice_ = tr("Version changed. Prepare the part again.");
             updatePreview();
             return;

@@ -99,8 +99,8 @@ QStringList showPaths(QTreeWidget* list, const HandoffTeam& team, int row) {
             }
         }
         auto* entry = new QTreeWidgetItem(list, {part.name + QStringLiteral(" · #%1").arg(part.receipt), names.join(u'\n'), items.join(u'\n')});
-        entry->setData(0, Qt::UserRole, part.receipt);
-        if (part.receipt) {
+        entry->setData(0, Qt::UserRole, part.testKey());
+        if (part.testKey()) {
             entry->setCheckState(0, Qt::Checked);
         }
         for (const auto& name : names) {
