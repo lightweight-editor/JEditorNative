@@ -9,6 +9,7 @@ class QComboBox;
 class QLabel;
 class QPlainTextEdit;
 class QPushButton;
+class QTabWidget;
 class QTreeWidget;
 class QVBoxLayout;
 
@@ -18,14 +19,22 @@ class SequenceTransfer final : public QDialog {
 public:
     SequenceTransfer(QWidget* parent, SequenceRuns* runs, int session);
     void openHandoff(const QString& path);
-    void openAttachment(const QString& path);
+    void openAttachment(const QString& path) { openFiles({path}); }
+    void openFiles(const QStringList& paths);
     void saveAttachment(const QString& path);
     SequenceSample source() const;
     const SequenceLink& link() const { return link_; }
     void require(const HandoffPackage& source, const QString& criterion);
 
+protected:
+    void dragEnterEvent(QDragEnterEvent* event) override;
+    void dropEvent(QDropEvent* event) override;
+
 private:
+    QString checkFiles(const SequenceFiles& files) const;
+    void showTask();
     void addFiles(QVBoxLayout* layout);
+    void addPreview(QVBoxLayout* layout);
     void addExport(QVBoxLayout* layout, int session);
     void addImport(QVBoxLayout* layout);
     void updateNodes();
@@ -62,6 +71,8 @@ private:
     QTreeWidget* rows_;
     QComboBox* replacement_ = nullptr;
     QPlainTextEdit* preview_;
+    QPlainTextEdit* task_ = nullptr;
+    QTabWidget* previews_ = nullptr;
     QLabel* status_;
     QLabel* summary_;
     QPushButton* confirm_;

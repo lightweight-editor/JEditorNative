@@ -19,6 +19,16 @@ struct SequenceRead {
     QString error;
 };
 
+struct SequenceFiles {
+    static constexpr int kMaxFiles = 2;
+    std::optional<SequencePackage> package;
+    QString error;
+    QString attachmentPath;
+    QByteArray bytes;
+    QString sourcePath;
+    std::optional<HandoffPackage> handoff;
+};
+
 struct SequenceLink {
     SourceRef source;
     QString criterion;
@@ -36,6 +46,7 @@ struct SequenceLink {
 SourceRef reference(const SequencePackage& package);
 QByteArray encodeSequence(const SequencePackage& package);
 SequenceRead decodeSequence(const QByteArray& data);
+SequenceFiles loadSequenceFiles(const QStringList& paths, const QString& project);
 QString sequenceMismatch(const HandoffPackage& source, const SequencePackage& package);
 QList<SequencePlan> maskSequences(QList<SequencePlan> orders, const QSet<QString>& disclosed);
 bool shareableNode(const QString& node);

@@ -12,6 +12,8 @@
 
 #include <QCheckBox>
 #include <QMessageBox>
+#include <QDragEnterEvent>
+#include <QMimeData>
 #include <QDialogButtonBox>
 #include <QPlainTextEdit>
 #include <QFutureWatcher>
@@ -50,6 +52,17 @@ je::RunCommand fixture(const QString& root) {
     env.insert("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1");
     env.insert("PYTHONDONTWRITEBYTECODE", "1");
     return je::buildRunCommand(config, root, qEnvironmentVariable("JEDITOR_TEST_PYTHON"), env);
+}
+
+bool dropJson(QDialog& dialog, const QList<QUrl>& urls, Qt::DropActions actions = Qt::CopyAction) {
+    QMimeData data;
+    data.setUrls(urls);
+    QDragEnterEvent enter(QPoint(5, 5), actions, &data, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(&dialog, &enter);
+    if (!enter.isAccepted()) return false;
+    QDropEvent drop(QPointF(5, 5), actions, &data, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(&dialog, &drop);
+    return drop.isAccepted() && drop.dropAction() == Qt::CopyAction;
 }
 
 void checkDebugPreview(je::TestsPanel& panel, const je::SequenceSample& source) {
@@ -318,6 +331,52 @@ private slots:
         if (!QFileInfo::exists(python) || QStandardPaths::findExecutable("git").isEmpty()) QSKIP("requires pytest and git");
         probe.start(python, {"-c", "import pytest"});
         if (!probe.waitForFinished(kTimeout) || probe.exitCode()) QSKIP("pytest unavailable");
+    }
+
+    void droppedSequencesRespectTheRequiredHandoff() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        je::TestsPanel panel;
+        panel.setIntegrationContext([&] { return dir.path(); }, {}, {});
+        auto* runs = panel.sequences();
+        je::HandoffPackage source;
+        source.id = "refund";
+        auto& item = source.items.emplaceBack("check", je::PackageItem::Criterion);
+        item.text = "Keep the original test";
+        const auto task = dir.filePath("handoff.json");
+        const auto orders = dir.filePath("orders.JSON");
+        const auto taskUrl = QUrl::fromLocalFile(task);
+        const auto orderUrl = QUrl::fromLocalFile(orders);
+        const je::SequencePackage attached{"orders", je::reference(source), "check", {{{refund}, 0}}};
+        writeFile(task, je::encodePackage(source));
+        writeFile(orders, je::encodeSequence(attached));
+        je::SequenceTransfer dialog(&panel, runs, 0);
+        dialog.require(source, "check");
+        dialog.show();
+        auto* report = dialog.findChild<QComboBox*>("sequenceReport");
+        auto* choices = dialog.findChild<QComboBox*>("sequenceChoice");
+        auto* preview = dialog.findChild<QPlainTextEdit*>("sequenceJson");
+        QVERIFY(report && choices && preview);
+        QVERIFY(!dropJson(dialog, {QUrl("https://example.invalid/orders.json")}));
+        QVERIFY(!dropJson(dialog, {orderUrl, taskUrl, orderUrl}));
+        QVERIFY(!dropJson(dialog, {orderUrl}, Qt::MoveAction));
+        QVERIFY(!dropJson(dialog, {QUrl::fromLocalFile(task + ".txt")}));
+        QCOMPARE(choices->count(), 0);
+        QVERIFY(dropJson(dialog, {taskUrl, orderUrl}, Qt::CopyAction | Qt::MoveAction));
+        QTRY_VERIFY_WITH_TIMEOUT(report->isEnabled(), kTimeout);
+        QCOMPARE(choices->count(), 1);
+        const auto first = preview->toPlainText();
+        QVERIFY(first.contains("orders"));
+        auto other = attached;
+        other.id = "new-orders";
+        source.id = "another";
+        other.source = je::reference(source);
+        writeFile(task, je::encodePackage(source));
+        writeFile(orders, je::encodeSequence(other));
+        QVERIFY(dropJson(dialog, {orderUrl, taskUrl}));
+        QTRY_VERIFY_WITH_TIMEOUT(report->isEnabled(), kTimeout);
+        QCOMPARE(preview->toPlainText(), first);
+        QVERIFY(!runs->busy() && runs->history().isEmpty());
     }
 
     void longExecutionOrder() {

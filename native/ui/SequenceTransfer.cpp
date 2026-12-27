@@ -1,16 +1,19 @@
 #include "ui/SequenceTransfer.h"
 
 #include "ui/CaseSequenceDialog.h"
+#include "ui/ElidingLabel.h"
 #include "ui/TestsPanel.h"
 #include "ui/UiMetrics.h"
 
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QDragEnterEvent>
 #include <QFileDialog>
 #include <QFutureWatcher>
 #include <QHeaderView>
 #include <QLabel>
 #include <QListWidget>
+#include <QMimeData>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSignalBlocker>
@@ -51,6 +54,20 @@ QTreeWidget* table(QBoxLayout* layout, const QString& id, const QStringList& hea
     return rows;
 }
 
+QStringList droppedFiles(const QDropEvent* event) {
+    if (!(event->possibleActions() & Qt::CopyAction)) return {};
+    const auto urls = event->mimeData()->urls();
+    if (urls.size() > SequenceFiles::kMaxFiles) return {};
+    QStringList paths;
+    for (const auto& url : urls) {
+        if (!url.isLocalFile() || !url.host().isEmpty() || url.hasQuery() || url.hasFragment()) return {};
+        const auto path = url.toLocalFile();
+        if (path.startsWith("//") || !path.endsWith(".json", Qt::CaseInsensitive)) return {};
+        paths.append(path);
+    }
+    return paths;
+}
+
 QString reportTitle(const SequenceSample& report) {
     return QStringLiteral("#%1 · %2 · %3").arg(report.trial.session).arg(report.title, report.directory);
 }
@@ -79,10 +96,7 @@ SequenceTransfer::SequenceTransfer(QWidget* parent, SequenceRuns* runs, int sess
     addFiles(layout);
     if (writing_) addExport(layout, session);
     else addImport(layout);
-    preview_ = new QPlainTextEdit;
-    preview_->setObjectName("sequenceJson");
-    preview_->setReadOnly(true);
-    layout->addWidget(preview_, 1);
+    addPreview(layout);
     status_ = new QLabel;
     status_->setTextFormat(Qt::PlainText);
     status_->setWordWrap(true);
@@ -96,17 +110,19 @@ SequenceTransfer::SequenceTransfer(QWidget* parent, SequenceRuns* runs, int sess
     connect(runs_, &SequenceRuns::changed, this, [this] { writing_ ? showPackage() : showSteps(); });
     connect(runs_, &SequenceRuns::projectReset, this, &QDialog::reject);
     if (writing_) updateNodes();
-    else warn(tr("Open a sequence to inspect its contents."));
+    else warn(tr("Choose or drop a sequence, optionally with its original handoff."));
 }
 
 void SequenceTransfer::addFiles(QVBoxLayout* layout) {
     auto* bar = new QHBoxLayout;
     layout->addLayout(bar);
     if (!writing_) {
-        open_ = new QPushButton(tr("Open sequence…"));
+        open_ = new QPushButton(tr("Open sequence with optional handoff…"));
+        open_->setObjectName("sequenceOpenFiles");
+        open_->setToolTip(tr("Choose or drop a sequence, optionally with its original handoff."));
         bar->addWidget(open_);
         connect(open_, &QPushButton::clicked, this, [this] {
-            openAttachment(QFileDialog::getOpenFileName(this, open_->text(), {}, filter));
+            openFiles(QFileDialog::getOpenFileNames(this, open_->text(), {}, filter));
         });
     }
     choose_ = new QPushButton(tr("Open original handoff…"));
@@ -115,10 +131,32 @@ void SequenceTransfer::addFiles(QVBoxLayout* layout) {
         openHandoff(QFileDialog::getOpenFileName(this, choose_->text(), {}, filter));
     });
     select_ = choice(layout, "sequenceChoice");
-    summary_ = new QLabel;
+    summary_ = new ElidingLabel;
+    summary_->setObjectName("sequenceSummary");
     summary_->setTextFormat(Qt::PlainText);
-    summary_->setWordWrap(true);
     layout->addWidget(summary_);
+}
+
+void SequenceTransfer::addPreview(QVBoxLayout* layout) {
+    preview_ = new QPlainTextEdit;
+    preview_->setObjectName("sequenceJson");
+    preview_->setReadOnly(true);
+    preview_->setAcceptDrops(false);
+    if (writing_) {
+        layout->addWidget(preview_, 1);
+        return;
+    }
+    setAcceptDrops(true);
+    previews_ = new QTabWidget;
+    previews_->setObjectName("sequencePreviews");
+    task_ = new QPlainTextEdit;
+    task_->setObjectName("sequenceTask");
+    task_->setReadOnly(true);
+    task_->setAcceptDrops(false);
+    previews_->addTab(task_, tr("Task and scope"));
+    previews_->addTab(preview_, tr("Sequence JSON"));
+    previews_->setTabEnabled(previews_->indexOf(task_), false);
+    layout->addWidget(previews_, 1);
 }
 
 void SequenceTransfer::warn(const QString& text) {
@@ -166,7 +204,10 @@ void SequenceTransfer::openHandoff(const QString& path) {
 
 void SequenceTransfer::setSource(const HandoffPackage& source) {
     handoff_ = source;
-    if (!writing_) return showSteps();
+    if (!writing_) {
+        showTask();
+        return showSteps();
+    }
     const QSignalBlocker block(select_);
     select_->clear();
     package_.source = reference(source);
@@ -178,29 +219,58 @@ void SequenceTransfer::setSource(const HandoffPackage& source) {
     showPackage();
 }
 
-void SequenceTransfer::openAttachment(const QString& path) {
-    if (writing_ || busy_ || path.isEmpty()) return;
+void SequenceTransfer::dragEnterEvent(QDragEnterEvent* event) {
+    if (writing_ || busy_ || droppedFiles(event).isEmpty()) return event->ignore();
+    event->setDropAction(Qt::CopyAction);
+    event->accept();
+}
+
+void SequenceTransfer::dropEvent(QDropEvent* event) {
+    const auto files = droppedFiles(event);
+    if (writing_ || busy_ || files.isEmpty()) return event->ignore();
+    event->setDropAction(Qt::CopyAction);
+    event->accept();
+    openFiles(files);
+}
+
+QString SequenceTransfer::checkFiles(const SequenceFiles& files) const {
+    if (!files.package) return files.error;
+    const auto& package = *files.package;
+    if (package.id == package_.id && reference(package) != reference(package_))
+        return tr("Source changed · %1").arg(package.id);
+    if (!required_.id.isEmpty()) {
+        if (package.source != required_) return tr("Open the original handoff · %1").arg(required_.id);
+        if (package.criterion != criterion_) return tr("Missing acceptance criterion · %1").arg(criterion_);
+    }
+    if (handoff_) {
+        if (!files.handoff) return sequenceMismatch(*handoff_, package);
+        if (handoff_->id == files.handoff->id && reference(*handoff_) != package.source)
+            return tr("Source changed · %1").arg(handoff_->id);
+    }
+    return {};
+}
+
+void SequenceTransfer::openFiles(const QStringList& paths) {
+    if (writing_ || busy_ || paths.isEmpty() || cancelled_->load()) return;
     setBusy(true);
-    exchangeFile(this, [path] { return readCopy(path); }, [this, path](const QByteArray& bytes) {
+    exchangeFile(this, [paths, project = project_] { return loadSequenceFiles(paths, project); }, [this](const SequenceFiles& files) {
+        if (cancelled_->load()) return;
         setBusy(false);
-        const auto decoded = decodeSequence(bytes);
-        if (!decoded.package) return warn(attachmentError_ = decoded.error);
-        const auto& package = *decoded.package;
-        if (package.id == package_.id) {
-            if (reference(package) != reference(package_)) return warn(attachmentError_ = tr("Source changed · %1").arg(package.id));
-            attachmentPath_ = path;
-            attachmentError_.clear();
-            return showSteps();
+        const auto error = checkFiles(files);
+        if (!error.isEmpty()) {
+            attachmentError_ = package_.id.isEmpty() ? error : tr("Showing the previous selection. %1").arg(error);
+            return warn(attachmentError_);
         }
-        if (!required_.id.isEmpty() && (package.source != required_ || package.criterion != criterion_))
-            return warn(attachmentError_ = tr("Missing acceptance criterion · %1").arg(criterion_));
-        if (handoff_) {
-            const auto reason = sequenceMismatch(*handoff_, package);
-            if (!reason.isEmpty()) return warn(attachmentError_ = reason);
+        // 通過整組檢查才換掉畫面上的任務和順序，保留舊配對時禁止試跑。
+        // Replace the task and orders together. A failed selection keeps the old preview with trials disabled.
+        if (files.handoff) {
+            handoff_ = files.handoff;
+            sourcePath_ = files.sourcePath;
+            originalError_.clear();
         }
-        attachmentPath_ = path;
+        attachmentPath_ = files.attachmentPath;
         attachmentError_.clear();
-        setPackage(package, bytes);
+        setPackage(*files.package, files.bytes);
     });
 }
 
@@ -317,16 +387,48 @@ void SequenceTransfer::addImport(QVBoxLayout* layout) {
 }
 
 void SequenceTransfer::setPackage(const SequencePackage& package, const QByteArray& bytes) {
-    const QSignalBlocker block(select_);
-    package_ = package;
-    mappings_.clear();
-    select_->clear();
-    for (const auto& order : package.orders) {
-        select_->addItem(tr("Order %1 · %2 steps · target %3").arg(select_->count() + 1).arg(order.nodes.size()).arg(order.target + 1));
+    if (package.id != package_.id) {
+        const QSignalBlocker block(select_);
+        package_ = package;
+        mappings_.clear();
+        select_->clear();
+        for (const auto& order : package.orders) {
+            select_->addItem(tr("Order %1 · %2 steps · target %3").arg(select_->count() + 1).arg(order.nodes.size()).arg(order.target + 1));
+        }
     }
-    preview_->setPlainText(QString::fromUtf8(bytes));
-    summary_->setText(tr("%1 · %2 bytes").arg(package.source.id + " / " + package.criterion).arg(bytes.size()));
+    bytes_ = bytes;
+    preview_->setPlainText(QString::fromUtf8(bytes_));
+    showTask();
     showSteps();
+}
+
+void SequenceTransfer::showTask() {
+    if (package_.id.isEmpty()) return;
+    const auto title = tr("%1 · %2 bytes").arg(package_.source.id + " / " + package_.criterion).arg(bytes_.size());
+    summary_->setToolTip(Qt::convertFromPlainText(title));
+    if (!handoff_) return summary_->setText(title);
+    QString criterion;
+    QStringList scope;
+    QStringList tests;
+    for (const auto& item : handoff_->items) {
+        if (item.kind == PackageItem::Criterion && item.id == package_.criterion) criterion = item.text;
+        if (item.kind == PackageItem::Test) tests.append(tr("Test") + " · " + item.node);
+        if (item.kind == PackageItem::Scope) {
+            if (item.path.startsWith(u'!')) scope.append(tr("Protected") + " · " + item.path.mid(1));
+            else scope.append(tr("Scope") + " · " + item.path);
+        }
+    }
+    summary_->setText(criterion.size() > kDescription ? criterion.left(kDescription) + u'…' : criterion);
+    QStringList lines{criterion, QString()};
+    lines.append(scope);
+    lines.append(tests);
+    lines.append(QString());
+    lines.append(title);
+    task_->setPlainText(lines.join(u'\n'));
+    if (!previews_->isTabEnabled(previews_->indexOf(task_))) {
+        previews_->setTabEnabled(previews_->indexOf(task_), true);
+        previews_->setCurrentWidget(task_);
+    }
 }
 
 SequenceSample SequenceTransfer::source() const {
@@ -350,7 +452,7 @@ void SequenceTransfer::showSteps() {
     rows_->clear();
     link_ = {};
     const int selected = select_->currentIndex();
-    if (selected < 0) return warn(tr("Open a sequence to inspect its contents."));
+    if (selected < 0) return warn(tr("Choose or drop a sequence, optionally with its original handoff."));
     const auto& order = package_.orders.at(selected);
     const auto mapping = mappings_.value(report_->currentIndex());
     for (int i = 0; i < order.nodes.size(); ++i) {

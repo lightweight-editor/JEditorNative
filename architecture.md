@@ -1013,8 +1013,12 @@ require another version check before paste. Switching projects discards pending 
 `SequencePackage` defines the optional `jeditor-sequence/1` attachment. Its independent ID, canonical content
 digest, original handoff ID and digest, and criterion ID identify an observation. The format permits three
 orders of up to 50 steps and 64 KiB total. Targets are one-based on disk. Each name is an alias or a full
-project-relative pytest node. `SequenceTransfer` uses one local report to resolve the entire order, then
-prepares a trial without launching it. Reply v1 stores the observation as plain text. No code reads execution
+project-relative pytest node. `loadSequenceFiles` reads only the selected sequence and optional handoff
+on a worker. It identifies the sequence by decoding its contents and checks the handoff against the project.
+`SequenceTransfer` accepts a pair through the file picker or a local copy drop. It checks any required
+criterion before replacing the preview. A failed selection leaves the old preview disabled for trial
+preparation. A new attachment clears the previous aliases. The user can inspect the task, scope and tests,
+resolve the whole order against one local report and prepare a trial after a final check of both files. Reply v1 stores the observation as plain text. No code reads execution
 instructions from a reply.
 
 `SequenceDebug` checks local files, control and the saved tree before requesting a breakpoint. The launched

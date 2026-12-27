@@ -452,12 +452,18 @@ The script sends nothing. Review the contents and choose who receives them.
 2. Choose the criterion and inspect the JSON. Names start as aliases. Repeated steps keep the same alias.
    Check a name only if its parameters are safe to share. Save a new attachment and give the recipient both files.
 3. In the receiving window, run the local pytest configuration once. Choose **Open sequence…** in **Trials**.
-   Inspect the attachment, then open the matching original. Choose one order and one local report. Select a row
+   Select or drop both JSON files together in either order. If you keep them in different folders, choose
+   the sequence first, then **Open original handoff…**. Check **Task and scope** for the criterion, paths
+   and tests. **Sequence JSON** shows the original steps. Choose one order and one local report. Select a row
    and choose its local case. Every occurrence changes together. A replacement is marked **Local variant**.
 4. Choose **Prepare trial** to compare the requested and local steps. Choose **Run trial** when ready.
    The attachment cannot supply the interpreter, terminal, working directory, environment or command.
 5. In the imported criterion's **Reply…** dialog, choose a trial and **Use trial observation**. Review the
    attachment reference, local version, first deviation and result. Choose the reply state yourself.
+
+You can switch assignments by choosing another pair in the same window. A mismatch keeps the previous
+preview visible and disables **Prepare trial** until you open a matching pair. If you started from a specific
+criterion, only its handoff and criterion are accepted. **Prepare trial** checks the files again.
 
 In **Check replies**, select the criterion, choose **Compare trial replies…** and click **Apply**. Choose the two
 external versions and compare them with the local column. **Prepare trial** opens a fresh attachment and

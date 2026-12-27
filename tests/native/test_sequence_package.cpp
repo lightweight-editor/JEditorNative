@@ -47,6 +47,37 @@ private slots:
         QVERIFY(reference(package) != reference(other));
     }
 
+    void loadASelectedPairInEitherOrder() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto handoff = dir.filePath("task 甲.json");
+        const auto attachment = dir.filePath("order.json");
+        const auto other = dir.filePath("task 乙.json");
+        QVERIFY(savePackage(handoff, encodePackage(original())).isEmpty());
+        const auto bytes = encodeSequence(example());
+        QVERIFY(saveNewCopy(attachment, bytes).isEmpty());
+        auto changed = original();
+        changed.items.first().text.append(" again");
+        QVERIFY(savePackage(other, encodePackage(changed)).isEmpty());
+        for (const QStringList& paths : {QStringList{attachment, handoff}, QStringList{handoff, attachment}}) {
+            const auto result = loadSequenceFiles(paths, dir.path());
+            QVERIFY2(result.package && result.handoff, qPrintable(result.error));
+            QCOMPARE(result.sourcePath, handoff);
+            QCOMPARE(result.attachmentPath, attachment);
+            QCOMPARE(result.bytes, bytes);
+            QCOMPARE(reference(*result.package), reference(example()));
+            QCOMPARE(*result.handoff, original());
+        }
+        const auto single = loadSequenceFiles({attachment}, dir.path());
+        QVERIFY(single.package && !single.handoff && single.sourcePath.isEmpty());
+        for (const auto& paths : QList<QStringList>{{}, {attachment, other}, {attachment, handoff, other},
+                                                   {attachment, attachment}, {other, handoff}, {handoff}, {attachment, other + ".missing"}}) {
+            const auto result = loadSequenceFiles(paths, dir.path());
+            QVERIFY(!result.error.isEmpty());
+            QVERIFY(!result.package && !result.handoff && result.bytes.isEmpty());
+        }
+    }
+
     void aliasesApplyToEveryOccurrence() {
         const auto orders = maskSequences({{{step, target, step}, 1}, {{step, target}, 1}}, {target});
         QCOMPARE(orders[0].nodes, QStringList({"T1", target, "T1"}));

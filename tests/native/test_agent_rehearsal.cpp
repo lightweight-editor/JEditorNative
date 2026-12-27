@@ -5,9 +5,14 @@
 #include "core/SequencePackage.h"
 #include "ui/CodeEditor.h"
 #include "ui/SequenceRuns.h"
+#include "ui/SequenceTransfer.h"
 #include "ui/TestsPanel.h"
 
+#include <QComboBox>
+#include <QLabel>
+#include <QPlainTextEdit>
 #include <QProcess>
+#include <QPushButton>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -88,11 +93,67 @@ void adoptBoth(const QString& root, const QString& store) {
     for (const auto& item : saved.report.items) QCOMPARE(item.status, je::IntegrationStatus::Same);
 }
 
+void selectAssignment(je::TestsPanel& panel, const QString& root, je::SequenceLink& selected) {
+    auto* runs = panel.sequences();
+    je::SequenceTransfer read(&panel, runs, 0);
+    auto* report = read.findChild<QComboBox*>("sequenceReport");
+    auto* choices = read.findChild<QComboBox*>("sequenceChoice");
+    auto* apply = read.findChild<QPushButton*>("sequenceConfirm");
+    QVERIFY(report && choices && apply);
+    const auto one = root + "/handoffs/cache/";
+    const auto two = root + "/handoffs/regression/";
+    const auto original = QStringLiteral("handoff.json");
+    const auto orderFile = QStringLiteral("sequence.json");
+    report->setCurrentIndex(1);
+    read.openFiles({one + original, one + orderFile});
+    QTRY_VERIFY_WITH_TIMEOUT(report->isEnabled(), kTimeoutMs);
+    QCOMPARE(choices->count(), 3);
+    QVERIFY(apply->isEnabled());
+    const auto first = read.link();
+    QVERIFY(first.present() && first.source.id.startsWith("refund-cache-"));
+    auto* summary = read.findChild<QLabel*>("sequenceSummary");
+    QVERIFY(summary && summary->text().contains("billing.py"));
+    auto* details = read.findChild<QPlainTextEdit*>("sequenceTask");
+    QVERIFY(details && details->isReadOnly() && details->isEnabled());
+    const auto task = details->toPlainText();
+    QVERIFY(task.contains("Protected · test_order.py"));
+    QVERIFY(task.contains("Scope · billing.py"));
+    QVERIFY(task.contains(order.nodes.first()) && task.contains(order.nodes.last()));
+    read.openFiles({two + orderFile, one + original});
+    QTRY_VERIFY_WITH_TIMEOUT(report->isEnabled(), kTimeoutMs);
+    QCOMPARE(read.link().source, first.source);
+    QCOMPARE(read.link().attachment, first.attachment);
+    QCOMPARE(details->toPlainText(), task);
+    emit runs->changed();
+    QVERIFY(!apply->isEnabled());
+    read.openFiles({two + orderFile, two + original});
+    QTRY_VERIFY_WITH_TIMEOUT(report->isEnabled(), kTimeoutMs);
+    QVERIFY(apply->isEnabled());
+    QVERIFY(summary->text().contains("test_order.py"));
+    QVERIFY(!summary->text().contains("billing.py"));
+    QVERIFY(details->toPlainText().contains("Protected · billing.py"));
+    QVERIFY(details->toPlainText().contains("Scope · test_order.py"));
+    QVERIFY(details->toPlainText().contains("report the failure before the fix."));
+    choices->setCurrentIndex(1);
+    QVERIFY(read.link().source.id.startsWith("refund-regression-"));
+    QVERIFY(order.sameRequest(read.link().requested));
+    apply->click();
+    QTRY_COMPARE_WITH_TIMEOUT(read.result(), QDialog::Accepted, kTimeoutMs);
+    selected = read.link();
+    QVERIFY(runs->history().isEmpty() && !runs->busy());
+}
+
 void verifyFix(je::TestsPanel& panel, const je::SequenceSample& before) {
     auto* runs = panel.sequences();
-    QVERIFY(runs->run(before, order));
-    QTRY_VERIFY_WITH_TIMEOUT(!runs->busy(), kTimeoutMs);
+    QVERIFY(runs->openTrial(before.trial.session));
+    auto* run = panel.findChild<QPushButton*>("sequenceRun");
+    QVERIFY(run && run->isEnabled());
+    run->click();
+    QTRY_VERIFY_WITH_TIMEOUT(!runs->busy() && runs->history().first().trial.session != before.trial.session, kTimeoutMs);
     const auto after = runs->history().first().trial;
+    QCOMPARE(runs->history().first().link.source, before.link.source);
+    QCOMPARE(runs->history().first().link.attachment, before.link.attachment);
+    QCOMPARE(runs->history().first().link.index, before.link.index);
     QCOMPARE(after.status(), je::TrialStatus::Passed);
     QVERIFY(after.tree != before.trial.tree);
     je::SequenceRule rule{before.trial.session, after.session};
@@ -178,7 +239,10 @@ private slots:
         auto* runs = panel.sequences();
         QVERIFY(!runs->reports().isEmpty());
         const auto source = runs->reports().first();
-        const auto schedule = je::decodeSequence(je::readCopy(root + "/handoffs/cache/sequence.json"));
+        je::SequenceLink selected;
+        selectAssignment(panel, root, selected);
+        if (QTest::currentTestFailed()) return;
+        const auto schedule = je::decodeSequence(je::readCopy(root + "/handoffs/regression/sequence.json"));
         QVERIFY2(schedule.package, qPrintable(schedule.error));
         const auto& plans = schedule.package->orders;
         QCOMPARE(plans.size(), 3);
@@ -187,10 +251,13 @@ private slots:
             QTRY_VERIFY_WITH_TIMEOUT(!runs->busy(), kTimeoutMs);
             QCOMPARE(runs->history().first().trial.status(), je::TrialStatus::Passed);
         }
-        QVERIFY(runs->run(source, plans.at(1)));
+        QCOMPARE(je::reference(*schedule.package), selected.attachment);
+        QVERIFY(runs->run(source, selected.local, selected));
         QTRY_VERIFY_WITH_TIMEOUT(!runs->busy(), kTimeoutMs);
         const auto before = runs->history().first();
         QCOMPARE(before.trial.status(), je::TrialStatus::FailedTarget);
+        QCOMPARE(before.link.source, selected.source);
+        QCOMPARE(before.link.attachment, selected.attachment);
         adoptBoth(root, store.path());
         if (QTest::currentTestFailed()) return;
         verifyFix(panel, before);

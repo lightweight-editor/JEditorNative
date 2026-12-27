@@ -97,6 +97,35 @@ SequenceRead decodeSequence(const QByteArray& data) {
     return {result};
 }
 
+SequenceFiles loadSequenceFiles(const QStringList& paths, const QString& project) {
+    constexpr int kPair = SequenceFiles::kMaxFiles;
+    if (paths.isEmpty() || paths.size() > kPair) {
+        return {{}, tr("Select a sequence, optionally with its original handoff.")};
+    }
+    SequenceFiles files;
+    files.attachmentPath = paths.first();
+    files.bytes = readCopy(files.attachmentPath);
+    auto order = decodeSequence(files.bytes);
+    if (paths.size() == kPair) files.sourcePath = paths.last();
+    if (!order.package && !files.sourcePath.isEmpty()) {
+        // 只檢查使用者選取的兩個檔案，檔名和選取順序都不能決定它們的用途。
+        // Use only the two selected files. Neither names nor selection order identify their roles.
+        files.attachmentPath.swap(files.sourcePath);
+        files.bytes = readCopy(files.attachmentPath);
+        order = decodeSequence(files.bytes);
+    }
+    if (!order.package) return {{}, order.error};
+    if (paths.size() == kPair) {
+        const auto source = loadPackage(files.sourcePath, project);
+        if (!source.package) return {{}, source.error};
+        const auto reason = sequenceMismatch(*source.package, *order.package);
+        if (!reason.isEmpty()) return {{}, reason};
+        files.handoff = source.package;
+    }
+    files.package = order.package;
+    return files;
+}
+
 QString sequenceMismatch(const HandoffPackage& source, const SequencePackage& package) {
     if (package.source.id != source.id) return tr("Open the original handoff · %1").arg(package.source.id);
     if (package.source != reference(source)) return tr("The handoff content changed · %1").arg(source.id);
