@@ -539,6 +539,7 @@ private slots:
         manager.refreshPythonInterpreter();
         QCOMPARE(manager.clientFor("python"), first);
         chosen = environment("env-b");
+        qRegisterMetaType<je::LspClient*>();
         QSignalSpy started(&manager, &je::LspManager::clientStarted);
         manager.refreshPythonInterpreter();
         QCOMPARE(started.size(), 1);

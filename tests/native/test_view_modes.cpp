@@ -12,6 +12,7 @@
 #include <QDockWidget>
 #include <QFile>
 #include <QMenuBar>
+#include <QProcess>
 #include <QScopeGuard>
 #include <QStatusBar>
 #include <QTabBar>
@@ -79,6 +80,12 @@ private slots:
         QFile file(project_.filePath("notes.txt"));
         QVERIFY(file.open(QIODevice::WriteOnly));
         file.write("first line\nsecond line\n");
+    }
+
+    void cleanupTestCase() {
+        // 視窗關閉後，讓應用程式回收已取消的 Git 查詢。
+        // Let the application reap cancelled Git queries after the last window closes.
+        QTRY_VERIFY(qApp->findChildren<QProcess*>(Qt::FindDirectChildrenOnly).isEmpty());
     }
 
     void everyModeRestoresTheLayout_data() {
