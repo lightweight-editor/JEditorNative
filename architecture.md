@@ -677,6 +677,8 @@ at least ten seconds apart and for no more than a twentieth of the time. `MainWi
 to `tests.json` in the project's checkpoint folder, which is how other windows and processes see it. An agent's `report_progress` note is
 kept the same way in `progress.json`. `core/WorktreeCleanup` asks the user's own `gh` or `glab` for each branch's request, at most every two
 minutes, and judges whether a worktree is finished. Git workers share access to their working directory by normalized path.
+`runGitWorker` uses `ProcessTree` to stop delegated index writers on read cancellation, read timeout or excessive
+output before releasing the folder lock. Windows can restrict job assignment. In that case only the launcher is stopped.
 `removeWorktree` waits on the worker thread for that folder's subprocesses to exit. New workers cannot enter the folder until removal
 finishes. This prevents Windows from keeping the directory open during deletion. Both single and batch removal check the current worktree
 record, including its branch and commit, before detaching junctions. Git on Windows could otherwise follow a junction outside the worktree.
