@@ -142,6 +142,25 @@ it needs. The result is `dist\launcher.dist` on Windows, `dist/launcher.dist` on
 `exe\check_memory.py` then starts the packaged editor, runs `exe\memory_check.perf` in it and fails when a step uses more
 memory than the budget, 512 MiB on every system. If a change is meant to use more, raise the budget in the same commit and say why.
 
+### Build a new version in one step
+
+On Windows, one script runs the release checks and makes the ZIP. It uses the `.venv` from the steps above:
+
+```powershell
+.venv\Scripts\python.exe exe\build_release.py                     # the version in CMakeLists.txt
+.venv\Scripts\python.exe exe\build_release.py --build-number 92   # 0.1.0.92
+```
+
+It runs the lint and translation checks, the build, all tests, the packaging, and the memory and start-up checks. It stops at
+the first failure. The result is `dist\JEditorNative-v<version>-windows-x64.zip`, and its SHA-256 is printed at the end.
+
+- Qt comes from `--qt`, then `JEDITOR_QT_DIR`, then the last build.
+- With a build number the editor looks for updates, as a published version does. Changing the number recompiles everything.
+- `--skip-tests` leaves out the C++ and Python tests.
+- Nothing is tagged, pushed or published.
+
+### Automatic builds
+
 GitHub Actions builds and tests every push to `main` and `dev` and every pull request, except one from `dev` to `main`,
 whose commits were already built. It checks the memory budget too. A push to `main` also publishes a
 [release](https://github.com/lightweight-editor/JEditorNative/releases) with the packages for all systems.

@@ -138,6 +138,25 @@ PYTHONPATH=src .venv/bin/python -m jeditor_native
 接著 `exe\check_memory.py` 會啟動封裝好的編輯器、執行 `exe\memory_check.perf`，任何一步的記憶體超過門檻（各系統都是 512 MiB）就失敗。
 刻意要用更多記憶體時，在同一個 commit 裡調高門檻並說明原因。
 
+### 一次建置新版
+
+在 Windows 上，一個腳本就能跑完發布前的檢查並產生 ZIP。它使用前面步驟建立的 `.venv`：
+
+```powershell
+.venv\Scripts\python.exe exe\build_release.py                     # 版本取自 CMakeLists.txt
+.venv\Scripts\python.exe exe\build_release.py --build-number 92   # 0.1.0.92
+```
+
+它會依序檢查程式碼風格和翻譯、編譯、跑全部測試、打包，再檢查記憶體和啟動時間，任何一步失敗就停下來。
+結果是 `dist\JEditorNative-v<版本>-windows-x64.zip`，最後會印出它的 SHA-256。
+
+- Qt 的位置依序取自 `--qt`、`JEDITOR_QT_DIR` 和上次的建置。
+- 指定建置編號後，編輯器會像正式版一樣檢查更新。換編號會重新編譯全部檔案。
+- `--skip-tests` 略過 C++ 和 Python 測試。
+- 不會加標籤、推送或發布。
+
+### 自動建置
+
 GitHub Actions 會建置並測試每次推送到 `main` 和 `dev` 的內容，以及每個 Pull Request；從 `dev` 到 `main` 的除外，因為那些 commit
 已經建置過。它也會檢查記憶體門檻。推送到 `main` 還會發布一個
 [版本](https://github.com/lightweight-editor/JEditorNative/releases)，附上所有系統的封裝檔。
