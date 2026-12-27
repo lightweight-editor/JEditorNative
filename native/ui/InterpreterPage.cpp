@@ -263,23 +263,22 @@ QString InterpreterPage::selectedPackage() const {
 void InterpreterPage::clearPackages() {
     listed_ = {};
     packages_->clear();
-    if (!listing_) return;
+    if (!listing_.running()) return;
     // 只停止查詢，不中斷已確認的安裝、解除安裝或虛擬環境建立。
     // Retire only the old listing. Never interrupt a confirmed install, uninstall or environment creation.
-    retireProcess(std::exchange(process_, nullptr), this);
+    listing_.cancel();
     setBusy(false);
 }
 
 void InterpreterPage::setBusy(bool busy) {
-    if (!busy) listing_ = false;
-    for (auto* control : std::as_const(selectors_)) control->setEnabled(!busy || listing_);
+    for (auto* control : std::as_const(selectors_)) control->setEnabled(!busy || listing_.running());
     for (QPushButton* button : std::as_const(buttons_)) {
         button->setEnabled(!busy);
     }
 }
 
 void InterpreterPage::runCommand(const QStringList& command, const std::function<void(int, const QByteArray&)>& done) {
-    if (process_ != nullptr || command.isEmpty()) {
+    if (process_ != nullptr || listing_.running() || command.isEmpty()) {
         return;
     }
     log_->appendPlainText(QStringLiteral("> ") + command.join(u' '));
@@ -355,24 +354,24 @@ void InterpreterPage::runPackageCommand(const QStringList& arguments, const Pack
 }
 
 void InterpreterPage::refreshPackages() {
-    if (process_ && !listing_) return;
+    if (process_) return;
     clearPackages();
     listed_ = packageEnvironment(python());
     if (!listed_.isValid()) return;
     const auto& interpreter = listed_.python;
-    listing_ = true;
     const QStringList command = packageCommandFor(packageTool(), interpreter, {QStringLiteral("list"), QStringLiteral("--format=json")},
                                                   interpreterHasPip(interpreter), PythonDiscovery::instance().tools().uv);
-    runCommand(command, [this](int exitCode, const QByteArray& output) {
+    log_->appendPlainText(QStringLiteral("> ") + command.join(u' '));
+    listing_.start(command, projectRoot_, listed_, [this](const PackageListResult& result) {
+        setBusy(false);
         if (!checkEnvironment(listed_)) return;
-        if (exitCode != 0) {
-            log_->appendPlainText(tr("Could not list packages (exit code %1).").arg(exitCode));
-            return;
-        }
-        for (const PackageInfo& package : parsePackageList(output)) {
+        if (!result.diagnostics.isEmpty()) log_->appendPlainText(QString::fromUtf8(result.diagnostics).trimmed());
+        if (!result.error.isEmpty()) log_->appendPlainText(result.error);
+        for (const auto& package : result.packages) {
             new QTreeWidgetItem(packages_, {package.name, package.version});
         }
     });
+    setBusy(true);
 }
 
 void InterpreterPage::createVirtualEnvironment() {

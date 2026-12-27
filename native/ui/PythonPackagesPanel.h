@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/PythonPackages.h"
+#include "ui/PackageListing.h"
 
 #include <QList>
 #include <QSet>
@@ -74,7 +75,7 @@ private:
     void installChosen();
     void deleteSelected();
     void runPackageCommand(const QStringList& arguments);
-    void runCommand(const QStringList& command, bool captureOutput, std::function<void(int, const QByteArray&)> done);
+    void runCommand(const QStringList& command, std::function<void(int)> done);
     void reportUpdateProgress();
     void appendLog(const QByteArray& text);
 
@@ -84,7 +85,7 @@ private:
     QStringList curlCommand_;
     PyPiClient* client_ = nullptr;
     QLabel* environment_ = nullptr;
-    bool listing_ = false;
+    PackageListing listing_;
     int revision_ = 0;
     QLineEdit* search_;
     QTimer* searchDelay_;
@@ -104,6 +105,7 @@ private:
     QPlainTextEdit* log_ = nullptr;
     QList<PackageInfo> installed_;
     PackageEnvironment listed_;
+    bool listReady_ = false;
     QSet<QString> updateChecks_;
     bool updatesChecked_ = false;
     QString failedKey_;

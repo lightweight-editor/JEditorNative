@@ -1,6 +1,7 @@
 #include "core/Packages.h"
 #include "core/PythonPackages.h"
 #include "ui/BytecodeViewer.h"
+#include "ui/PackageListing.h"
 #include "ui/PyPiClient.h"
 #include "ui/PythonPackagesPanel.h"
 
@@ -218,6 +219,61 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(list->topLevelItem(1)->childCount() == 1
                                      && list->topLevelItem(1)->child(0)->text(0).contains("No package named"),
                                  kProcessWaitMs);
+    }
+
+    void aQueuedListNeverStartsWithAReplacedInterpreter() {
+        const auto python = testPython();
+        if (python.isEmpty()) QSKIP("no test interpreter");
+        QTemporaryDir root;
+        QFile file(root.filePath("interpreter"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        const auto before = je::packageEnvironment(file.fileName());
+        QVERIFY(before.isValid());
+        QVERIFY(file.open(QIODevice::Append));
+        QCOMPARE(file.write("changed"), 7);
+        file.close();
+        je::PackageListing query;
+        QString error;
+        query.start({python, "-c", "open('called','w').close();print('[]')"}, root.path(), before,
+                    [&](const je::PackageListResult& result) { error = result.error; });
+        QTRY_VERIFY_WITH_TIMEOUT(!query.running(), kProcessWaitMs);
+        QVERIFY(!error.isEmpty());
+        QVERIFY(!QFileInfo::exists(root.filePath("called")));
+    }
+
+    void packageListingsRecoverFromBadReplies_data() {
+        QTest::addColumn<QString>("script");
+        QTest::addColumn<QString>("expected");
+        QTest::newRow("stdin") << "import sys;sys.stdin.read();print('[]')" << "0 packages";
+        QTest::newRow("invalid") << "print('not a list')" << "invalid";
+        QTest::newRow("large") << "print('[]'+' '*(5*1024*1024))" << "too large";
+        QTest::newRow("failed") << "import sys;print('[]');sys.exit(9)" << "exit code 9";
+        QTest::newRow("bad row") << "print('[{}]')" << "invalid";
+    }
+
+    void packageListingsRecoverFromBadReplies() {
+        QFETCH(QString, script);
+        QFETCH(QString, expected);
+        const auto python = testPython();
+        if (python.isEmpty()) QSKIP("no test interpreter");
+        QTemporaryDir root;
+        je::PythonPackagesPanel panel([&] { return python; }, root.path(), {python, "-c", kFakeCurl});
+        panel.setCommandBuilder([&](const QString&, const QStringList& arguments) {
+            return QStringList{python, "-c", script} + arguments;
+        });
+        auto* list = panel.findChild<QTreeWidget*>("packageList");
+        auto* status = panel.findChild<QLabel*>("packageStatus");
+        auto* check = panel.findChild<QToolButton*>("checkPackageUpdates");
+        panel.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!status->text().contains("Listing"), 5000);
+        QVERIFY2(status->text().contains(expected, Qt::CaseInsensitive), qPrintable(status->text()));
+        QCOMPARE(list->topLevelItem(0)->childCount(), 0);
+        QVERIFY(!check->isEnabled());
+        script = kFakePip;
+        panel.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(findRow(list, "Alpha"), kProcessWaitMs);
+        QVERIFY(check->isEnabled());
     }
 
     void failedVersionChecksNeverReportAllPackagesCurrent() {

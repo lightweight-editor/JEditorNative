@@ -34,7 +34,7 @@ struct PackageInfo {
 };
 
 /// 解析 `pip list --format=json`（uv 的輸出格式相同）/ Parse `pip list --format=json` (uv prints the same).
-QList<PackageInfo> parsePackageList(const QByteArray& json);
+QList<PackageInfo> parsePackageList(const QByteArray& json, bool* ok = nullptr);
 
 /// 直譯器的環境裡是否有 pip（看 site-packages，不必啟動 Python）。
 /// Whether the interpreter's environment has pip, judged from site-packages without starting Python.

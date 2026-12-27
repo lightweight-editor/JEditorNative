@@ -44,7 +44,15 @@ private slots:
                                                    "{\"name\": \"Black\", \"version\": \"25.1\"}]");
         QCOMPARE(packages.size(), 2);
         QCOMPARE(packages[0], (je::PackageInfo{"Black", "25.1"}));
-        QVERIFY(je::parsePackageList("nothing").isEmpty());
+        bool ok = false;
+        QVERIFY(je::parsePackageList("[notice] new version\n[]", &ok).isEmpty());
+        QVERIFY(ok);
+        QVERIFY(je::parsePackageList("nothing", &ok).isEmpty());
+        QVERIFY(!ok);
+        QVERIFY(je::parsePackageList(R"([{"name":"valid","version":"1"},{}])", &ok).isEmpty());
+        QVERIFY(!ok);
+        QVERIFY(je::parsePackageList(R"([{"name":"--flag","version":"1"}])", &ok).isEmpty());
+        QVERIFY(!ok);
     }
 
     void uvIsUsedOnlyWithoutPip() {

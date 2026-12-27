@@ -28,7 +28,6 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
-#include <memory>
 #include <utility>
 
 namespace je {
@@ -217,11 +216,9 @@ void PythonPackagesPanel::clearEnvironment() {
     // 清單可以取消，已確認的套件變更仍在原環境做完。輸出不得混到下一個專案。
     // Retire a listing but let a confirmed change finish in its original environment. Keep its output out of the new project.
     ++revision_;
-    if (listing_) {
-        retireProcess(std::exchange(process_, nullptr), this);
-        listing_ = false;
-    }
+    listing_.cancel();
     listed_ = {};
+    listReady_ = false;
     environment_->hide();
     environment_->clear();
     environment_->setToolTip({});
@@ -256,10 +253,10 @@ void PythonPackagesPanel::showEvent(QShowEvent* event) {
 }
 
 void PythonPackagesPanel::refresh() {
-    if (process_ && !listing_) return;
+    if (process_) return;
     const auto active = packageEnvironment(interpreter_());
     if (listed_.isValid() && listed_ != active) clearEnvironment();
-    if (process_) return;
+    if (listing_.running()) return;
     if (!active.isValid()) {
         installed_.clear();
         populate();
@@ -272,20 +269,29 @@ void PythonPackagesPanel::refresh() {
     }
     ++revision_;
     updatesChecked_ = false;
+    listReady_ = false;
     listed_ = active;
     const auto& python = active.python;
     environment_->setText(tr("Interpreter · %1").arg(QDir::toNativeSeparators(python)));
     environment_->setToolTip(Qt::convertFromPlainText(environment_->text()));
     environment_->show();
     status_->setText(tr("Listing packages…"));
-    runCommand(commandBuilder_(python, {QStringLiteral("list"), QStringLiteral("--format=json")}), true,
-               [this](int exitCode, const QByteArray& output) {
-                   if (!checkEnvironment()) return;
-                   installed_ = exitCode == 0 ? parsePackageList(output) : QList<PackageInfo>();
-                   status_->setText(exitCode == 0 ? tr("%1 packages").arg(installed_.size())
-                                                  : tr("Could not list packages (exit code %1).").arg(exitCode));
-                   populate();
-               });
+    const auto command = commandBuilder_(python, {QStringLiteral("list"), QStringLiteral("--format=json")});
+    log_->appendPlainText(QStringLiteral("> ") + command.join(u' '));
+    listing_.start(command, projectRoot_, listed_, [this](const PackageListResult& result) {
+        if (!checkEnvironment()) return;
+        appendLog(result.diagnostics);
+        installed_ = result.packages;
+        listReady_ = result.error.isEmpty();
+        if (listReady_) {
+            status_->setText(tr("%1 packages").arg(installed_.size()));
+        } else {
+            status_->setText(result.error);
+            log_->appendPlainText(result.error);
+        }
+        populate();
+    });
+    updateButtons();
 }
 
 void PythonPackagesPanel::populate() {
@@ -464,7 +470,7 @@ void PythonPackagesPanel::showLinks(const PyPiProject& project) {
 
 void PythonPackagesPanel::updateButtons() {
     const QString name = selectedName();
-    const bool idle = process_ == nullptr && listed_.isValid();
+    const bool idle = !process_ && listReady_;
     const QString installed = installedVersion(name);
     const QString chosen = chosenVersion();
     // 選的版本比已安裝的舊就是降級；沒有版本清單時直接 --upgrade
@@ -475,8 +481,8 @@ void PythonPackagesPanel::updateButtons() {
     upgrade_->setText(order < 0 ? tr("Downgrade") : tr("Upgrade"));
     delete_->setEnabled(idle && !installed.isEmpty());
     versions_->setEnabled(versions_->count() > 0);
-    refreshButton_->setEnabled(!process_);
-    updatesButton_->setEnabled(idle && updateChecks_.isEmpty());
+    refreshButton_->setEnabled(!process_ && !listing_.running());
+    updatesButton_->setEnabled(idle && !installed_.isEmpty() && updateChecks_.isEmpty());
 }
 
 void PythonPackagesPanel::installChosen() {
@@ -507,9 +513,9 @@ void PythonPackagesPanel::deleteSelected() {
 }
 
 void PythonPackagesPanel::runPackageCommand(const QStringList& arguments) {
-    if (process_ || arguments.isEmpty() || !checkEnvironment()) return;
+    if (process_ || !listReady_ || arguments.isEmpty() || !checkEnvironment()) return;
     const auto python = listed_.python;
-    runCommand(commandBuilder_(python, arguments), false, [this, arguments, python, revision = revision_](int exitCode, const QByteArray&) {
+    runCommand(commandBuilder_(python, arguments), [this, arguments, python, revision = revision_](int exitCode) {
         const bool current = revision == revision_ && checkEnvironment();
         if (current) log_->appendPlainText(exitCode == 0 ? tr("Done.") : tr("Failed with exit code %1.").arg(exitCode));
         const auto package = arguments.constLast();
@@ -524,36 +530,29 @@ void PythonPackagesPanel::runPackageCommand(const QStringList& arguments) {
     });
 }
 
-void PythonPackagesPanel::runCommand(const QStringList& command, bool captureOutput, std::function<void(int, const QByteArray&)> done) {
+void PythonPackagesPanel::runCommand(const QStringList& command, std::function<void(int)> done) {
     if (process_ != nullptr || command.isEmpty()) {
         return;
     }
     log_->appendPlainText(QStringLiteral("> ") + command.join(u' '));
     auto* process = new QProcess(this);
     process_ = process;
-    listing_ = captureOutput;
     const int revision = revision_;
     process->setWorkingDirectory(projectRoot_);
-    const auto output = std::make_shared<QByteArray>();
-    connect(process, &QProcess::readyReadStandardOutput, this, [this, process, output, captureOutput, revision] {
-        const QByteArray chunk = process->readAllStandardOutput();
-        if (captureOutput) {
-            output->append(chunk);
-        } else if (revision == revision_) {
-            appendLog(chunk);
-        }
+    connect(process, &QProcess::readyReadStandardOutput, this, [this, process, revision] {
+        const auto chunk = process->readAllStandardOutput();
+        if (revision == revision_) appendLog(chunk);
     });
     connect(process, &QProcess::readyReadStandardError, this, [this, process, revision] {
         const auto error = process->readAllStandardError();
         if (revision == revision_) appendLog(error);
     });
-    const auto finish = [this, process, output, done](int exitCode) {
-        output->append(process->readAllStandardOutput());
+    const auto finish = [this, process, done, revision](int exitCode) {
+        if (revision == revision_) appendLog(process->readAllStandardOutput());
         process->deleteLater();
         process_ = nullptr;
-        listing_ = false;
         updateButtons();
-        done(exitCode, *output);
+        done(exitCode);
     };
     connect(process, &QProcess::finished, this,
             [finish](int exitCode, QProcess::ExitStatus status) { finish(status == QProcess::NormalExit ? exitCode : -1); });
@@ -576,7 +575,7 @@ void PythonPackagesPanel::appendLog(const QByteArray& text) {
 }
 
 void PythonPackagesPanel::checkForUpdates() {
-    if (process_ || !updateChecks_.isEmpty() || !checkEnvironment()) return;
+    if (process_ || !listReady_ || installed_.isEmpty() || !updateChecks_.isEmpty() || !checkEnvironment()) return;
     for (const PackageInfo& package : std::as_const(installed_)) {
         if (isValidPackageName(package.name) && !client_->project(package.name) && !client_->isMissing(package.name)) {
             updateChecks_.insert(normalizedPackageName(package.name));

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "core/Packages.h"
+#include "ui/PackageListing.h"
 #include "ui/SettingsPage.h"
 
 #include <QStringList>
@@ -58,7 +58,7 @@ private:
     QToolButton* rescan_ = nullptr;
     int candidateRevision_ = 0;
     PackageEnvironment listed_;
-    bool listing_ = false;
+    PackageListing listing_;
     QList<QWidget*> selectors_;
     QList<QPushButton*> buttons_;
     QProcess* process_ = nullptr;

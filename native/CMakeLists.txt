@@ -479,6 +479,7 @@ add_library(jeditor_ui STATIC
     # Python Packages 工具視窗與位元組碼 / The Python Packages tool window and bytecode
     ui/MainWindowPackages.cpp
     ui/PyPiClient.cpp
+    ui/PackageListing.cpp
     ui/PythonPackagesPanel.cpp
     ui/RequirementsInspector.cpp
     ui/SyncRequirementsDialog.cpp

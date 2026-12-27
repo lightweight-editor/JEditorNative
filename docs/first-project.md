@@ -48,6 +48,8 @@ environment when you switch projects.
 
 **Check for Updates** counts available updates and unchecked packages separately. A `?` in **Latest** means the
 editor could not compare versions, for example when PyPI was unreachable or did not list that package.
+If a package listing times out after 30 seconds, exceeds 4 MiB or contains an invalid row, check the log
+and use **Refresh** to try again. These limits apply only to listing packages.
 
 Running, debugging, tests, the console, notebooks and code analysis all use this interpreter, and new terminal tabs
 activate its virtual environment.

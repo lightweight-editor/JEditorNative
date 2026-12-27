@@ -560,6 +560,13 @@ launch path and target, size, creation and modification times of the executable 
 these attributes or a change after the final check. A confirmed install or uninstall can finish after a
 project switch. Only pending listings are cancelled.
 
+`PackageListing` uses a separate pool of two workers for the settings page and the package panel. Each job
+checks the selected environment again after waiting in the queue. It runs pip or uv with closed standard
+input, a 30-second timeout, a 4 MiB output limit and the project as its working directory. It parses the
+response on the worker and rejects incomplete rows. Only a valid array can publish an empty list. The panel
+requires a successful list to enable changes. It only caches matching PyPI names and reports unverifiable
+versions separately from confirmed updates.
+
 **Pull requests, Data View and context menus.** The Pull Requests window (`PullRequestsPanel`) drives a signed-in CLI
 asynchronously: `gh` (`core/PullRequests`) or, for GitLab, `glab` (`core/MergeRequests`, mostly `glab api` so the JSON is
 GitLab's documented REST format). `PullRequestsForge.cpp` picks one from the remotes' host names and falls back to the other
