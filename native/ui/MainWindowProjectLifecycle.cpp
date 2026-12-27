@@ -299,9 +299,10 @@ void MainWindow::closeProject() {
     // 行程的目前目錄離開專案：Windows 不會鎖住資料夾，新終端機也不會開在舊專案裡
     // The process leaves the project folder, so Windows does not keep it locked and new terminals do not
     // open in the old project.
-    const QString home = QDir::homePath();
-    QDir::setCurrent(home);
-    terminal_->setContext(home, QProcessEnvironment::systemEnvironment());
+    if (!QDir::setCurrent(QDir::homePath()) && !QDir::setCurrent(QCoreApplication::applicationDirPath())) {
+        QDir::setCurrent(QDir::tempPath());
+    }
+    terminal_->setContext(QDir::currentPath(), QProcessEnvironment::systemEnvironment());
     projectDock_->setWindowTitle(tr("Project"));
     // 關掉的專案的執行設定不能留著：Shift+F10 會在沒有專案時執行它們
     // The closed project's run configurations must go, or Shift+F10 would run them with no project open.

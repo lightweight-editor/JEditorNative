@@ -736,8 +736,9 @@ stale results and highlighting at most 2,000 matches. Git Log loads details 150 
 the welcome page checks recent folders on a worker and greys out missing ones; Save as PNG paints a copied
 `DiagramDrawing` on a worker; the fold column scales with the editor font. Python setup questions wait for
 discovery asynchronously instead of a nested event loop, and opening or closing a project goes through
-`leaveProject`, which stops runs (after asking), closes terminals and resets Git, bookmarks, breakpoints and the
-current directory.
+`leaveProject`, which stops runs (after asking), closes terminals and resets Git, bookmarks and breakpoints.
+`closeProject` changes the working directory to the user's home. If access fails, it tries the executable's
+folder and then the temporary directory. New terminals use the process's resulting directory.
 
 **Notebook widgets.** The kernel bridge forwards `comm_open`, `comm_msg` and `comm_close` for the
 `jupyter.widget` target as `{"comm": …}` lines, also while the kernel is idle so callbacks after a cell
