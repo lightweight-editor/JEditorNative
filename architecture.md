@@ -630,8 +630,14 @@ tree and label. `CheckpointQueue` runs all of it on one low-priority worker: a w
 changes, at most once a minute and for no more than a twentieth of the time.
 
 **One window per project.** Every window with a project holds a `QLockFile` in `<config>/instances/<hash of the root>/`
-(`core/LaunchRequest`). A new process looks for the window whose project contains the requested path, writes the request there as a
-JSON file and exits once the window has removed it; without an answer in two seconds it opens a window itself. Unattended runs
+(`core/LaunchRequest`). Each registration writes a process ID and a fresh identifier to `receiver`. A sender chooses the
+innermost project that owns the path, validates the request (up to 64 KiB) and prefixes the JSON filename with that
+identifier. A matching window checks the path, renames the request to `.json.taken` and dispatches it. Only the sender
+collects that receipt. Withdrawing the original file on timeout and accepting it compete for the same name. Reopening
+the project discards unread requests while allowing outstanding receipts to be collected. Windows can report a change
+before the file is readable, so a failed read gets one retry after 50 ms for the same registration.
+Older senders use plain UUIDs. Only a missing `receiver` record selects the old deletion protocol when sending.
+A command-line launch opens its own window if the existing one fails to answer within two seconds. Unattended runs
 (`JEDITOR_PERF_SCRIPT`, `JEDITOR_EXIT_AFTER_MS`) never hand over. `exe/check_review.py` measures the time from launch to the
 first difference in CI.
 

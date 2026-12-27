@@ -81,13 +81,14 @@ signals:
 
 private:
     void release();
-    void readRequests();
+    void readRequests(bool retry = true);
 
     QString parentFolder_;
     /// 視窗關閉時可能比這個物件先消失 / May be gone before this object when the window closes.
     QPointer<QFileSystemWatcher> watcher_;
     QString folder_;
     QString root_;
+    QString prefix_;
     std::unique_ptr<QLockFile> lock_;
 };
 

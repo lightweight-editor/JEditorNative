@@ -31,7 +31,8 @@ nav_order: 2
 | `JEditorNative.exe --review` | 目前所在專案的[修改](review.md) |
 | `JEditorNative.exe --review D:\work\project` | 指定專案的修改 |
 
-專案已經開著時，會把那個視窗帶到前面，不會再開一個。Linux 和 macOS 用該系統的執行指令，參數相同。
+專案已經開著時，接手檔案或審查要求的視窗會移到前面。若上層專案和子專案都開著，優先交給子專案。
+原視窗若在接手前關閉，或超過兩秒沒有回應，這次指令可另開視窗。Linux 和 macOS 用該系統的執行指令，參數相同。
 
 ## Linux
 

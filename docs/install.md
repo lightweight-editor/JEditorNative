@@ -30,8 +30,9 @@ Packaged builds need no Python, Qt or compiler. Download the file for your syste
 | `JEditorNative.exe --review` | [The changes](review.md) in the project you are in |
 | `JEditorNative.exe --review D:\work\project` | The changes in that project |
 
-If the project is already open, its window comes to the front instead of a second one opening. The same works on Linux and macOS
-with the command of that system.
+If several windows have the folder open, the most specific project takes the request. The window comes to the front
+once it accepts the file or review. If it closes before accepting or takes more than two seconds to answer, the command
+can open another window. The same options work with the Linux and macOS commands.
 
 ## Linux
 

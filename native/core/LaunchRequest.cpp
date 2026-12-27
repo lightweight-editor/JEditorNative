@@ -4,7 +4,9 @@
 #include "core/ProcessList.h"
 #include "core/ProjectRoot.h"
 
+#include <QCoreApplication>
 #include <QCryptographicHash>
+#include <QDateTime>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -16,6 +18,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QThread>
+#include <QTimer>
 #include <QUuid>
 
 #include <algorithm>
@@ -35,6 +38,10 @@ constexpr int kFileTimeSlackSeconds = 2;
 constexpr qint64 kMaxFileBytes = 64 * 1024;
 constexpr char kLockName[] = "/window.lock";
 constexpr char kProjectName[] = "/project";
+constexpr char kReceiverName[] = "/receiver";
+constexpr char kReceiptSuffix[] = ".taken";
+constexpr int kRetryReadMs = 50;
+constexpr int kReceiptLifetimeMs = ProjectInstance::kHandOverMs + kFileTimeSlackSeconds * 1000;
 
 QString folderFor(const QString& parentFolder, const QString& projectRoot) {
     const QByteArray digest = QCryptographicHash::hash(pathKey(projectRoot).toUtf8(), QCryptographicHash::Sha256);
@@ -96,6 +103,46 @@ std::optional<Owner> findOwner(const QString& parentFolder, const QString& path)
         }
     }
     return best;
+}
+
+// 舊視窗只會移除要求。新版把每次登記的識別碼帶進檔名，確認是原本的視窗讀取。
+// Older windows only remove the request. A new window publishes a unique prefix for this registration.
+std::optional<QString> requestPrefix(const Owner& owner) {
+    const auto path = owner.folder + QLatin1StringView(kReceiverName);
+    const auto token = readSmallFile(path);
+    if (token.isEmpty() && !QFileInfo::exists(path)) {
+        return QString();
+    }
+    const auto pid = QByteArray::number(owner.process) + '\n';
+    if (!token.startsWith(pid)) {
+        return std::nullopt;
+    }
+    const auto id = QString::fromLatin1(token.sliced(pid.size()));
+    static const QRegularExpression identifier(QRegularExpression::anchoredPattern(QStringLiteral("[0-9a-f]{32}")));
+    if (!identifier.match(id).hasMatch()) {
+        return std::nullopt;
+    }
+    return id + u'-';
+}
+
+bool waitForRecipient(const QString& path, bool expectsReceipt, int timeoutMs) {
+    QElapsedTimer timer;
+    timer.start();
+    while (QFileInfo::exists(path)) {
+        if (timer.hasExpired(timeoutMs)) {
+            // 收回要求與接收端改名只有一方能成功 / Only the sender's withdrawal or the receiver's rename can win.
+            if (QFile::remove(path)) {
+                return false;
+            }
+            break;
+        }
+        QThread::msleep(kPollMs);
+    }
+    if (!expectsReceipt) {
+        return !QFileInfo::exists(path);
+    }
+    const auto receipt = path + QLatin1StringView(kReceiptSuffix);
+    return QFile::remove(receipt) || QFileInfo::exists(receipt);
 }
 
 }  // namespace
@@ -194,6 +241,8 @@ void ProjectInstance::release() {
         watcher_->removePath(folder_);
     }
     QFile::remove(folder_ + QLatin1StringView(kProjectName));
+    QFile::remove(folder_ + QLatin1StringView(kReceiverName));
+    prefix_.clear();
     lock_.reset();
     QDir().rmdir(folder_);
 }
@@ -216,23 +265,57 @@ void ProjectInstance::claim(const QString& projectRoot) {
     if (!lock->tryLock(0)) {
         return;
     }
-    // 上一個視窗沒處理完的要求已經過期 / Requests the previous window never read are out of date.
-    for (const QString& name : QDir(folder_).entryList({QStringLiteral("*.json")}, QDir::Files)) {
-        QFile::remove(folder_ + u'/' + name);
+    // 換視窗時淘汰舊要求，讓送出端有時間取走前一個視窗的回條。
+    // Drop unread requests but leave time for senders to collect the previous window's receipts.
+    const auto files = QDir(folder_).entryInfoList({"*.json", "*.json.taken"}, QDir::Files);
+    const auto expireBefore = QDateTime::currentDateTimeUtc().addMSecs(-kReceiptLifetimeMs);
+    for (const auto& file : files) {
+        if (file.suffix() == "json" || file.lastModified() < expireBefore) {
+            QFile::remove(file.absoluteFilePath());
+        }
     }
     lock_ = std::move(lock);
-    watcher_->addPath(folder_);
-    writeFile(folder_ + QLatin1StringView(kProjectName), projectRoot.toUtf8());
+    const auto id = QUuid::createUuid().toString(QUuid::Id128);
+    prefix_ = id + u'-';
+    const auto token = QByteArray::number(QCoreApplication::applicationPid()) + '\n' + id.toLatin1();
+    if (!watcher_ || !watcher_->addPath(folder_) || !writeFile(folder_ + QLatin1StringView(kReceiverName), token)
+        || !writeFile(folder_ + QLatin1StringView(kProjectName), projectRoot.toUtf8())) {
+        release();
+    }
 }
 
-void ProjectInstance::readRequests() {
+void ProjectInstance::readRequests(bool retry) {
+    const auto current = prefix_;
+    bool unreadable = false;
     for (const QString& name : QDir(folder_).entryList({QStringLiteral("*.json")}, QDir::Files)) {
-        const QString path = folder_ + u'/' + name;
-        const std::optional<LaunchRequest> request = readLaunchRequest(readSmallFile(path));
-        // 刪掉檔案就是告訴對方「我接手了」/ Removing the file tells the other side that it was taken.
-        if (QFile::remove(path) && request && isWithin(request->path, root_)) {
-            emit requested(*request);
+        const bool expectsReceipt = name.contains(u'-');
+        if (expectsReceipt && !name.startsWith(current)) {
+            continue;
         }
+        const QString path = folder_ + u'/' + name;
+        const auto data = readSmallFile(path);
+        const auto request = readLaunchRequest(data);
+        if (!request || !isWithin(request->path, root_)) {
+            unreadable |= data.isEmpty() && QFileInfo::exists(path);
+            continue;
+        }
+        if (expectsReceipt ? QFile::rename(path, path + QLatin1StringView(kReceiptSuffix)) : QFile::remove(path)) {
+            emit requested(*request);
+            if (current != prefix_) {
+                return;
+            }
+        } else {
+            unreadable |= QFileInfo::exists(path);
+        }
+    }
+    if (retry && unreadable) {
+        // Windows 可能在檔案可讀之前發出通知。僅為這次登記再試一次。
+        // Windows can notify before a file is readable. Retry once, only for this registration.
+        QTimer::singleShot(kRetryReadMs, this, [this, current] {
+            if (prefix_ == current) {
+                readRequests(false);
+            }
+        });
     }
 }
 
@@ -263,7 +346,8 @@ QStringList ProjectInstance::openProjects(const QString& parentFolder) {
 }
 
 bool ProjectInstance::handOver(const QString& parentFolder, const LaunchRequest& request, int timeoutMs) {
-    if (request.path.isEmpty()) {
+    const auto data = serializeLaunchRequest(request);
+    if (data.size() > kMaxFileBytes || !readLaunchRequest(data)) {
         return false;
     }
     const std::optional<Owner> owner = findOwner(parentFolder, request.path);
@@ -275,20 +359,12 @@ bool ProjectInstance::handOver(const QString& parentFolder, const LaunchRequest&
     // The user started this process, so only it can pass on the right to come to the front.
     AllowSetForegroundWindow(static_cast<DWORD>(owner->process));
 #endif
-    const QString path = owner->folder + u'/' + QUuid::createUuid().toString(QUuid::Id128) + QStringLiteral(".json");
-    if (!writeFile(path, serializeLaunchRequest(request))) {
+    const auto prefix = requestPrefix(*owner);
+    if (!prefix) {
         return false;
     }
-    QElapsedTimer timer;
-    timer.start();
-    while (QFileInfo::exists(path)) {
-        if (timer.hasExpired(timeoutMs)) {
-            // 收不回來表示對方剛好拿走了 / Not being able to take it back means the other side just took it.
-            return !QFile::remove(path);
-        }
-        QThread::msleep(kPollMs);
-    }
-    return true;
+    const auto path = owner->folder + u'/' + *prefix + QUuid::createUuid().toString(QUuid::Id128) + QStringLiteral(".json");
+    return writeFile(path, data) && waitForRecipient(path, !prefix->isEmpty(), timeoutMs);
 }
 
 }  // namespace je
