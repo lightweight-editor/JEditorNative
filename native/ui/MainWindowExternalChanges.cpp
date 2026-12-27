@@ -24,6 +24,8 @@
 #include <QGuiApplication>
 #include <QStatusBar>
 
+#include <utility>
+
 namespace je {
 
 namespace {
@@ -39,6 +41,14 @@ void MainWindow::createExternalChanges() {
     tests_->setIntegrationContext([this] { return projectRoot_; }, [this] { return git_->repository()->status().branch; },
                                   [this] { return unsavedNote(); });
     comments_ = new ReviewCommentStore(checkpoints_, this);
+    // 等寫入回呼及 MCP 回覆完成，再執行最後一次離開請求。
+    // Resume the latest leave request after the write callback and the MCP reply.
+    connect(comments_, &ReviewCommentStore::storageChanged, this, [this] {
+        if (afterCommentSave_ && !comments_->saving()) {
+            auto resume = std::exchange(afterCommentSave_, {});
+            resume();
+        }
+    }, Qt::QueuedConnection);
     connect(comments_, &ReviewCommentStore::problem, this, [this](const QString& text) { statusBar()->showMessage(text, kMessageMs); });
     connect(comments_, &ReviewCommentStore::handled, this, [this](const ReviewComment& comment) {
         statusBar()->showMessage(tr("The comment on %1, line %2 was dealt with: %3").arg(comment.path).arg(comment.line).arg(comment.note), kMessageMs);
@@ -69,6 +79,7 @@ void MainWindow::createExternalChanges() {
             }
             checkpoints_->setProject(projectRoot_);
             checkpoints_->scheduleAutomatic();
+            afterCommentSave_ = {};
             comments_->reset();
             if (review_ != nullptr) {
                 review_->reset();

@@ -10,6 +10,7 @@
 #include "core/Interpreter.h"
 #include "core/ProcessStats.h"
 #include "core/ProjectRoot.h"
+#include "core/ReviewComments.h"
 #include "core/Settings.h"
 #include "ui/AgentLimitsView.h"
 #include "ui/CodeEditor.h"
@@ -730,8 +731,7 @@ void MainWindow::start(const LaunchRequest& request) {
         restoreSession();
         return;
     }
-    openProject(info.isDir() ? request.path : findProjectRoot(info.absolutePath()));
-    showRequested(request);
+    openProject(info.isDir() ? request.path : findProjectRoot(info.absolutePath()), [this, request] { showRequested(request); });
 }
 
 void MainWindow::showRequested(const LaunchRequest& request) {
@@ -761,9 +761,8 @@ void MainWindow::answer(const LaunchRequest& request) {
     showRequested(request);
 }
 
-void MainWindow::openProject(const QString& root) {
-    if (!confirmClose(editors(), [this, root] { openProject(root); }) ||
-        !closeCollaborationDialogs() || !confirmStopProjectProcesses()) {
+void MainWindow::openProject(const QString& root, std::function<void()> opened) {
+    if (!confirmLeaveProject([this, root, opened] { openProject(root, opened); })) {
         return;
     }
     hideWelcome();
@@ -787,6 +786,9 @@ void MainWindow::openProject(const QString& root) {
     openAgentPanelAtStart();
     offerInterruptedAgents();
     announceDevContainer();
+    if (opened) {
+        opened();
+    }
 }
 
 void MainWindow::updateTerminalContext() {
@@ -1436,12 +1438,38 @@ void MainWindow::saveSession() {
     settings->setValue(settings_keys::kOpenFiles, open);
 }
 
-bool MainWindow::closeCollaborationDialogs() {
-    return (!handoff_ || handoff_->canCloseTransfer()) && IntegrationDraftDialog::closeUnder(this);
+bool MainWindow::confirmLeaveProject(const std::function<void()>& resume, bool closingWindow) {
+    afterCommentSave_ = {};
+    const auto writing = [this, &resume] {
+        if (!comments_->saving()) {
+            return false;
+        }
+        afterCommentSave_ = resume;
+        statusBar()->showMessage(tr("Saving review comments…"), kStatusMessageMs);
+        return true;
+    };
+    // 確認對話框開著時也可能收到回覆 / A reply may arrive while another confirmation is open.
+    if (writing() || !confirmClose(editors(), resume) || (handoff_ && !handoff_->canCloseTransfer()) ||
+        !IntegrationDraftDialog::closeUnder(this) || (!closingWindow && !confirmStopProjectProcesses()) || writing()) {
+        return false;
+    }
+    if (comments_->localCopy().isEmpty()) {
+        return true;
+    }
+    QMessageBox question(QMessageBox::Warning, tr("Unsaved Review Comments"),
+                         tr("Leaving will discard unsaved review comments and replies. Cancel to copy them or retry in Review."),
+                         QMessageBox::Discard | QMessageBox::Cancel, this);
+    question.setObjectName(QStringLiteral("unsavedReviewComments"));
+    question.setDefaultButton(QMessageBox::Cancel);
+    if (question.exec() == QMessageBox::Discard) {
+        return true;
+    }
+    showReview();
+    return false;
 }
 
 void MainWindow::closeEvent(QCloseEvent* event) {
-    if (!confirmClose(editors(), [this] { close(); }) || !closeCollaborationDialogs()) {
+    if (!confirmLeaveProject([this] { close(); }, true)) {
         event->ignore();
         return;
     }

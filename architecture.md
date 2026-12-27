@@ -346,6 +346,10 @@ The worker takes a nonblocking lock, compares the bytes with the last accepted r
 `QSaveFile` commits. Equal content is already saved. A failed write keeps a copy of the latest local JSON for explicit
 copy or retry while the project stays open. Finishing a review must preserve unsaved replies. MCP reads report the
 storage error and replies wait for their own write result. Switching projects drops callbacks from the old generation.
+`MainWindow::confirmLeaveProject` checks before and after any modal questions. An outstanding write postpones
+navigation until the final callback has run. The last requested destination wins. If a local recovery copy remains,
+Cancel returns to Review and only Discard lets the window leave. A requested file opens after the destination
+project has taken over, so cancelled navigation cannot open that file in the original project.
 
 On the checkpoint worker, `locateReviewComments` groups open comments by path before reading the working tree.
 It applies the handoff path rules and review limits (2,000 paths in first occurrence order, 1 MiB per file and

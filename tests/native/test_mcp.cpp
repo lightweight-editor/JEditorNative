@@ -16,6 +16,9 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <QLockFile>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QTimer>
 #include <QStatusBar>
 #include <QTemporaryDir>
 
@@ -279,6 +282,89 @@ private slots:
         je::MainWindow second;
         second.startWith(QDir::cleanPath(unrelated.path()));
         QVERIFY(actionNamed(second, "Read the Project")->isChecked());
+    }
+
+    void leavingProtectsFailedReviewWrites() {
+        QTemporaryDir first;
+        QTemporaryDir other;
+        const RestoreWorkingDirectory restore;
+        const QString target = other.filePath("other.py");
+        writeFile(target, "print(1)\n");
+        je::MainWindow window;
+        window.startWith(first.path());
+        window.show();
+        auto* store = window.findChild<je::ReviewCommentStore*>();
+        auto* queue = window.findChild<je::CheckpointQueue*>();
+        QVERIFY(store && queue);
+        store->whenLoaded(&window, [] {});
+        QTRY_VERIFY(!store->storagePath().isEmpty());
+        const auto path = store->storagePath();
+        writeFile(path, "[]");
+        int prompts = 0;
+        bool safeDefault = true;
+        auto choice = QMessageBox::Cancel;
+        QTimer check;
+        connect(&check, &QTimer::timeout, &window, [&] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                ++prompts;
+                safeDefault &= box->objectName() == "unsavedReviewComments" && box->defaultButton() == box->button(QMessageBox::Cancel);
+                if (auto* button = box->button(choice)) button->click();
+                else box->reject();
+            }
+        });
+        check.start(5);
+        QVERIFY(store->add({.path = "main.py", .line = 1, .text = "Please check"}) > 0);
+        QVERIFY(store->busy());
+        QVERIFY(!window.close());
+        QTRY_COMPARE(prompts, 1);
+        QVERIFY(window.isVisible() && !store->localCopy().isEmpty());
+        auto* copy = window.findChild<QPushButton*>("reviewCommentsCopyLocal");
+        QTRY_VERIFY(copy && copy->isVisible());
+        window.startWith(target);
+        QCOMPARE(prompts, 2);
+        QVERIFY(safeDefault);
+        QCOMPARE(queue->project(), first.path());
+        QVERIFY(!store->localCopy().isEmpty());
+        for (auto* editor : window.findChildren<je::CodeEditor*>()) {
+            QVERIFY(editor->filePath() != target);
+        }
+        choice = QMessageBox::Discard;
+        window.startWith(other.path());
+        QCOMPARE(prompts, 3);
+        QCOMPARE(queue->project(), other.path());
+        QVERIFY(store->localCopy().isEmpty());
+        QFile disk(path);
+        QVERIFY(disk.open(QIODevice::ReadOnly));
+        QCOMPARE(disk.readAll(), QByteArray("[]"));
+    }
+
+    void switchingAfterAReviewReplyWaitsForTheLatestWrite() {
+        QTemporaryDir first;
+        QTemporaryDir other;
+        const RestoreWorkingDirectory restore;
+        const QString target = other.filePath("other.py");
+        writeFile(target, "print(2)\n");
+        je::MainWindow window;
+        window.startWith(first.path());
+        auto* store = window.findChild<je::ReviewCommentStore*>();
+        auto* queue = window.findChild<je::CheckpointQueue*>();
+        QVERIFY(store && queue);
+        store->whenLoaded(&window, [] {});
+        QTRY_VERIFY(!store->storagePath().isEmpty());
+        const auto path = store->storagePath();
+        const int id = store->add({.path = "main.py", .line = 1, .text = "Check"});
+        QVERIFY(id > 0);
+        bool saved = false;
+        store->setHandled(id, true, "Checked", [&](bool ok) { saved = ok; });
+        window.startWith(target);
+        QVERIFY(saved || queue->project() == first.path());
+        QTRY_COMPARE(queue->project(), other.path());
+        QVERIFY(saved);
+        QFile disk(path);
+        QVERIFY(disk.open(QIODevice::ReadOnly));
+        QCOMPARE(je::readReviewComments(disk.readAll()).value(0).note, QString("Checked"));
+        const auto editors = window.findChildren<je::CodeEditor*>();
+        QVERIFY(std::any_of(editors.cbegin(), editors.cend(), [&](auto* editor) { return editor->filePath() == target; }));
     }
 
     void reviewReplyWaitsForTheSave() {

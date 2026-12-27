@@ -135,7 +135,7 @@ public:
     /// actions (MainWindowContextMenu.cpp).
     void extendEditorContextMenu(QMenu* menu, CodeEditor* editor);
 
-    void openProject(const QString& root);
+    void openProject(const QString& root, std::function<void()> opened = {});
     /// 依設定（或詢問）在這個視窗或新視窗開專案，像 PyCharm 開最近的專案。
     /// Open a project in this window or a new one, by the setting or by asking, as PyCharm does.
     void requestOpenProject(const QString& root);
@@ -416,6 +416,7 @@ private:
     QString advisedProject_;
     CheckpointQueue* checkpoints_ = nullptr;
     ReviewCommentStore* comments_ = nullptr;
+    std::function<void()> afterCommentSave_;
     ReviewPanel* review_ = nullptr;
     ProjectInstance* instance_ = nullptr;
     DeploymentQueue* deployment_ = nullptr;
@@ -769,7 +770,7 @@ private:
     /// 還有執行中的程式時先問要不要停掉；false 表示使用者取消 / Ask before stopping programs that still run;
     /// false when the user cancels.
     bool confirmStopProjectProcesses();
-    bool closeCollaborationDialogs();
+    bool confirmLeaveProject(const std::function<void()>& resume, bool closingWindow = false);
     /// 收掉目前專案的工作階段、程式、分頁、終端機與瀏覽紀錄（開別的專案與關閉專案共用）
     /// Wind down the current project's session, programs, tabs, terminals and navigation history (shared by
     /// opening another project and closing this one).

@@ -131,7 +131,7 @@ When an agent calls `get_review_comments`, the editor checks the saved files for
 
 Use **Copy Path** to find this project's `comments.json`. Keep a backup before making changes. If the file cannot be read, repair it or restore a valid backup, then choose **Retry**. Your unfinished comment stays in the editor.
 
-If a write fails, **Copy Local JSON** copies the whole local list, including replies and code excerpts. Save it somewhere private **before switching projects or closing the window**. Finishing a review leaves these replies in place. A connected agent gets an error until the editor can save again.
+If a write fails, **Copy Local JSON** copies the whole local list, including replies and code excerpts. Save it somewhere private **before switching projects or closing the window**. Finishing a review leaves these replies in place. When you switch projects or close the window, the editor waits for pending writes. If saving fails, choose **Cancel** to return to Review. **Discard** drops the local copy and keeps the file on disk. A connected agent gets an error until the editor can save again.
 
 - If the file was locked, release the lock and choose **Retry**. A file over 8 MiB needs to be reduced first.
 - If someone else changed the file, keep both copies. Retry accepts the original file or an exact copy of the local version. To keep the other person's changes, reopen the project and compare them with your backup. The editor does not merge competing edits automatically.

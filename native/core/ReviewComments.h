@@ -72,6 +72,7 @@ public:
     const QString& storagePath() const { return storagePath_; }
     const QByteArray& localCopy() const { return localCopy_; }
     bool busy() const { return loading_ || saving_; }
+    bool saving() const { return saving_; }
     void retry();
 
     /// 回傳剛分配的編號，尚待載入或無法加入時回傳 0 / The allocated id, or zero when deferred until load or rejected.

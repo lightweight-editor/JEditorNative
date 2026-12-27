@@ -283,8 +283,7 @@ void MainWindow::closeProject() {
         showWelcome();
         return;
     }
-    if (!confirmClose(editors(), [this] { closeProject(); }) ||
-        !closeCollaborationDialogs() || !confirmStopProjectProcesses()) {
+    if (!confirmLeaveProject([this] { closeProject(); })) {
         return;
     }
     leaveProject();
