@@ -461,9 +461,14 @@ holds numbers, model names, days and folders, never text.
 read-only, and without any lock unless the database is in WAL mode, where readers never hold up the writer: an agent must never fail to write
 because the editor looks. Without the library those agents have no cost.
 Claude Code writes a reply as several lines with the usage of the whole reply, so the last one counts; Codex repeats its running total, which
-counts once. A cost that the agent recorded comes first; otherwise `core/ModelPrices` has the list prices and their date, where an unknown
-model gets no price instead of a guess. `JEDITOR_AGENT_HOME` replaces the home folder, so tests and measurements never read the user's records. The editor
-never reads an agent's login.
+counts once. The agent's own cost takes priority. Each scan uses a snapshot of `core/ModelPrices` with built-in rates for models missing
+from the download. Models with no known price contribute only tokens. Each log stores a fingerprint of the rates used to estimate costs.
+A rate change triggers a fresh read of affected logs in scope. Deleted logs and earlier increments of running totals keep their old amounts.
+
+While the panel is visible, `core/PriceUpdates` uses system curl on a separate worker to fetch the public models.dev catalog every 24 hours
+when `agents/updateApiPrices` is enabled. A lock coordinates windows, and failed checks wait an hour before retrying. The editor atomically
+saves validated prices in `<config>/model-prices.json`. No local model or usage data goes into the request.
+`JEDITOR_AGENT_HOME` replaces the home folder and defaults automatic price checks to off for isolated tests and measurements.
 
 **Past conversations.** `core/AgentConversations` lists them from the same logs that the usage comes from (`ConversationReader`, on a worker, with a
 cache by file) and knows each agent's command to go on with one (`resumeCommand`, which refuses an id that is not a plain word). Titles are shown

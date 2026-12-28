@@ -192,3 +192,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261228-01 | 2026-12-28 | 一個指令在本機建置新版 | #done #nuitka #tests |
 | U-20261228-02 | 2026-12-28 | 審查 Python 修改時提示停用診斷的指令 | #done #review #python |
 | U-20261228-03 | 2026-12-28 | 一次重新整理代理用量與剩餘額度 | #done #agents |
+| U-20261228-04 | 2026-12-28 | 自動更新代理用量的 API 價格 | #done #agents |

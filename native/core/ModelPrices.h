@@ -1,8 +1,10 @@
 #pragma once
 
+#include <QByteArray>
 #include <QDate>
 #include <QString>
 
+#include <memory>
 #include <optional>
 
 namespace je {
@@ -21,6 +23,19 @@ struct RequestTokens {
 
     qint64 prompt() const { return input + cacheWrite + longCacheWrite + cacheRead; }
     qint64 total() const { return prompt() + output; }
+};
+
+class ModelPrices {
+public:
+    ModelPrices();
+    static std::optional<ModelPrices> fromModelsDev(const QByteArray& json);
+    QByteArray toJson() const;
+    QByteArray fingerprint(const QString& model) const;
+    std::optional<double> costOf(const QString& model, const RequestTokens& tokens) const;
+
+private:
+    struct Data;
+    std::shared_ptr<const Data> data_;
 };
 
 /// 這次請求依 API 定價是多少美元；不認得的模型沒有答案，不拿相近的來猜。

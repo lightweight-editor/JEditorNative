@@ -41,6 +41,7 @@ add_library(jeditor_core STATIC
     core/SqliteReader.cpp
     core/AgentUsage.cpp
     core/ModelPrices.cpp
+    core/PriceUpdates.cpp
     core/RunningAgents.cpp
     core/AgentHandoff.cpp
     core/AssignmentReview.cpp

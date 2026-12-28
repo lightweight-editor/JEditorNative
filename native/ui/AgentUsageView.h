@@ -2,6 +2,7 @@
 
 #include "core/AgentUsage.h"
 
+#include <QFutureWatcher>
 #include <QString>
 #include <QWidget>
 
@@ -56,6 +57,7 @@ private:
     void createList();
     void rangeChanged();
     QDate from() const;
+    void checkPrices();
     void take(const UsageReport& report);
     void showUsage();
 
@@ -65,6 +67,7 @@ private:
     std::shared_ptr<Books> books_;
     std::shared_ptr<std::atomic_bool> cancelled_;
     UsageReport report_;
+    QFutureWatcher<QDate> priceCheck_;
     QSet<QString> conversations_;
     QHash<QString, UsageTotal> totals_;
     bool again_ = false;
@@ -75,6 +78,7 @@ private:
     QLabel* total_;
     QLabel* progress_;
     QTreeWidget* list_;
+    QLabel* note_;
 };
 
 }  // namespace je

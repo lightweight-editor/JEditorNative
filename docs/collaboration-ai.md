@@ -10,7 +10,7 @@ nav_order: 14
 - [Line completion](#line-completion): finish the current line, online or offline
 - [MCP server](#mcp-server): let another AI program read your project
 
-Nothing here is on until you use it, and nothing is sent anywhere until you ask.
+The **Agents** panel downloads public API prices by default. You can turn this off in **Settings › General**.
 
 ## Code With Me
 
@@ -220,7 +220,12 @@ Click the refresh button to the right of the **Agents** tabs or beside the usage
 costs and remaining limits from local records. The numbers may stay the same until the agent writes a new record. If you enabled
 Antigravity queries, the editor still asks at most once every 10 minutes.
 
-- **The cost is an estimate** at the public API prices of the date shown there. With a subscription you do not pay this amount. When an agent
+While **Agents** is visible, the editor checks [models.dev](https://models.dev) for API prices once a day. It downloads the public catalog
+without sending your model names, usage or conversations. The date below the list shows the last successful update. Offline, the editor
+uses saved prices or the built-in table. To stop downloads, clear **Settings › General › Update API prices from models.dev once a day**.
+
+- **The cost is an estimate** at public API prices. When rates change, the editor recalculates estimates for available logs in the selected range.
+  Deleted logs and earlier amounts from agents that provide only running totals keep their previous estimates. With a subscription you do not pay this amount. When an agent
   recorded a cost of its own, that one is used. A model whose price the editor does not know counts its tokens only, and the cost then ends
   in `+`.
 - **Crush** records a cost but no usable token count, so its tokens show as `–`.
@@ -278,7 +283,7 @@ The status bar shows an icon, a bar and a percentage for each agent: what is lef
 | Antigravity CLI | Click **Show Antigravity's limits**. The editor then runs `agy usage` every 10 minutes, which asks Google with your sign-in and uses no tokens. It needs version 1.5.22 or later. Right-click the limits to turn it off |
 | Others | Not available: they tell their limits only to someone who uses your login |
 
-Apart from `agy usage`, nothing is sent anywhere. The editor does not use your login, and it only reads the agents' files. It keeps the numbers, model names, days, folders and the conversations' ids in
+The editor only reads the agents' files. It keeps the numbers, model names, days, folders and the conversations' ids in
 its settings folder, never your prompts or the answers. The name that an agent gave a conversation is shown but not kept.
 
 ### Hand work to an agent

@@ -177,6 +177,81 @@ private slots:
         QCOMPARE(sum(again).output, 1);
     }
 
+    void legacyLedgerReplaysOnlyForDifferentPrices() {
+        Home home;
+        const QString path = home.codex("rollout-1.jsonl");
+        write(path, codexContext("gpt-5.4") + codexCount(1000, 0, 0, 1000));
+        const auto source = je::findUsageSources(home.folders).first();
+        je::UsageLog log(je::kCodex);
+        QVERIFY(log.read(source, kGoOn, [](qint64) {}));
+        QJsonObject legacy = log.save();
+        legacy.remove("rates");
+        const QString key = source.agent + '|' + source.key;
+        const QString saved = home.dir.filePath("usage.json");
+        for (const QDate date : {je::pricesAsOf(), je::pricesAsOf().addDays(-1), QDate()}) {
+            write(saved, line({{"version", 2}, {"prices", date.toString(Qt::ISODate)}, {"logs", QJsonObject{{key, legacy}}}}));
+            auto ledger = je::UsageLedger::load(saved);
+            QCOMPARE(sum(ledger).output, 1000);
+            QCOMPARE(home.update(ledger), date != je::pricesAsOf());
+            QCOMPARE(sum(ledger).output, 1000);
+        }
+    }
+
+    void interruptedReadKeepsThePriorTotal() {
+        Home home;
+        const QString path = home.claude("s1.jsonl");
+        write(path, claudeReply("a", 10));
+        je::UsageLog log(je::kClaudeCode);
+        QVERIFY(log.read(je::findUsageSources(home.folders).first(), kGoOn, [](qint64) {}));
+        write(path, claudeReply("b", 15), QIODevice::Append);
+        std::atomic_bool cancelled = false;
+        const auto source = je::findUsageSources(home.folders).first();
+        QVERIFY(!log.read(source, cancelled, [&](qint64) { cancelled = true; }));
+        QCOMPARE(log.rows().first().total.output, 10);
+        QVERIFY(log.read(source, kGoOn, [](qint64) {}));
+        QCOMPARE(log.rows().first().total.output, 25);
+    }
+
+    void newRatesRepriceAvailableLogsOnly() {
+        Home home;
+        const QString path = home.codex("rollout-1.jsonl");
+        const QString old = home.codex("rollout-2.jsonl");
+        const QByteArray log = codexContext("gpt-5.4") + codexCount(1000, 0, 0, 1000);
+        write(path, log);
+        write(old, log);
+        je::UsageLedger ledger;
+        QVERIFY(home.update(ledger));
+        QVERIFY(near(sum(ledger).cost, 0.030));
+        const QString saved = home.dir.filePath("usage.json");
+        QVERIFY(ledger.save(saved));
+        QVERIFY(QFile::remove(old));
+
+        const auto prices = je::ModelPrices::fromModelsDev(R"j({
+            "openai":{"models":{"gpt-5.4":{"cost":{"input":2,"output":30,"cache_read":0.2}}}},
+            "google":{"models":{"gemini-2.5-pro":{"cost":{"input":2,"output":8,"cache_read":0.2}}}},
+            "anthropic":{"models":{"claude-opus-5-6":{"cost":{"input":4,"output":20,"cache_read":0.2,"cache_write":5}}}}
+        })j");
+        QVERIFY(prices);
+        ledger = je::UsageLedger::load(saved);
+        ledger.setPrices(*prices);
+        QVERIFY(!home.update(ledger, QDateTime::currentDateTimeUtc().addDays(1)));
+        const std::atomic_bool cancelled = true;
+        QVERIFY(!ledger.update(je::findUsageSources(home.folders), {}, {}, cancelled, [](const je::UsageReport&) {}));
+        QVERIFY(near(sum(ledger).cost, 0.030));
+        QVERIFY(home.update(ledger));
+        QCOMPARE(sum(ledger).output, 2000);
+        QVERIFY(near(sum(ledger).cost, 0.045));
+        QVERIFY(je::conversationTotals(ledger.report().rows).isEmpty());
+        QVERIFY(ledger.save(saved));
+        ledger = je::UsageLedger::load(saved);
+        ledger.setPrices(*prices);
+        QVERIFY(!home.update(ledger));
+        QVERIFY(near(sum(ledger).cost, 0.045));
+        write(old, log);
+        QVERIFY(home.update(ledger));
+        QVERIFY(near(sum(ledger).cost, 0.060));
+    }
+
     void hugeLinesAndArchivedSessions() {
         Home home;
         const QByteArray image = line({{"type", "user"}, {"image", QString(18 * 1024 * 1024, u'x')}});

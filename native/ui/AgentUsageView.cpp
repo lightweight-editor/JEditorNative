@@ -1,6 +1,7 @@
 #include "ui/AgentUsageView.h"
 
 #include "core/ModelPrices.h"
+#include "core/PriceUpdates.h"
 #include "core/WorkerPools.h"
 #include "ui/IconButton.h"
 #include "ui/UiMetrics.h"
@@ -8,7 +9,6 @@
 #include <QComboBox>
 #include <QDir>
 #include <QFileInfo>
-#include <QFutureWatcher>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -74,7 +74,7 @@ QString usageDetails(const UsageTotal& total) {
 AgentUsageView::AgentUsageView(QString configFolder, QWidget* parent)
     : QWidget(parent), configFolder_(std::move(configFolder)), folders_(UsageFolders::ofThisComputer()),
       timer_(new QTimer(this)), range_(new QComboBox(this)), scope_(new QComboBox(this)), group_(new QComboBox(this)), total_(new QLabel(this)),
-      progress_(new QLabel(this)), list_(new QTreeWidget(this)) {
+      progress_(new QLabel(this)), list_(new QTreeWidget(this)), note_(new QLabel(this)) {
     setObjectName(QStringLiteral("agentUsage"));
     total_->setObjectName(QStringLiteral("usageTotal"));
     total_->setWordWrap(true);
@@ -83,20 +83,27 @@ AgentUsageView::AgentUsageView(QString configFolder, QWidget* parent)
     total_->setFont(strong);
     progress_->hide();
     createList();
-    auto* note = new QLabel(tr("Estimated at the API prices of %1. A subscription is billed differently.").arg(QLocale().toString(pricesAsOf(), QLocale::ShortFormat)), this);
-    note->setWordWrap(true);
-    note->setEnabled(false);
+    note_->setObjectName(QStringLiteral("usagePrices"));
+    note_->setWordWrap(true);
+    note_->setEnabled(false);
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->addLayout(createFilters());
     layout->addWidget(total_);
     layout->addWidget(progress_);
     layout->addWidget(list_, 1);
-    layout->addWidget(note);
+    layout->addWidget(note_);
+    connect(&priceCheck_, &QFutureWatcherBase::finished, this, [this] {
+        const QDate updated = priceCheck_.result();
+        if (updated.isValid() && updated != report_.pricesUpdated) {
+            refresh();
+        }
+    });
     timer_->setInterval(kRefreshMs);
     connect(timer_, &QTimer::timeout, this, [this] {
         if (window()->isActiveWindow()) {
             refresh();
+            checkPrices();
         }
     });
     showUsage();
@@ -178,6 +185,15 @@ void AgentUsageView::showEvent(QShowEvent* event) {
     QWidget::showEvent(event);
     timer_->start();
     refresh();
+    checkPrices();
+}
+
+void AgentUsageView::checkPrices() {
+    if (priceCheck_.isRunning() || !priceUpdatesEnabled()) {
+        return;
+    }
+    static QThreadPool* pool = createWorkerPool(1, QThread::LowPriority);
+    priceCheck_.setFuture(QtConcurrent::run(pool, [folder = configFolder_] { return updatePrices(folder).updated; }));
 }
 
 void AgentUsageView::hideEvent(QHideEvent* event) {
@@ -236,10 +252,15 @@ void AgentUsageView::refresh() {
     watcher->setFuture(QtConcurrent::run(usagePool(), [books = books_, cancelled = cancelled_, folders = folders_, config = QDir(configFolder_),
                                                        since = first.isValid() ? first.startOfDay() : QDateTime(), conversations = conversations_](QPromise<UsageReport>& promise) {
         const QString file = config.filePath(QLatin1StringView(kLedgerFile));
-        const auto send = [&promise](UsageReport report) { promise.addResult(std::move(report)); };
+        const PriceSnapshot snapshot = cachedPrices(config.path());
+        const auto send = [&promise, updated = snapshot.updated](UsageReport report) {
+            report.pricesUpdated = updated;
+            promise.addResult(std::move(report));
+        };
         if (!std::exchange(books->loaded, true)) {
             books->ledger = UsageLedger::load(file);
         }
+        books->ledger.setPrices(snapshot.prices);
         if (books->ledger.update(findUsageSources(folders), since, conversations, *cancelled, send)) {
             books->ledger.save(file);
         }
@@ -259,6 +280,9 @@ void AgentUsageView::take(const UsageReport& report) {
 }
 
 void AgentUsageView::showUsage() {
+    note_->setText(report_.pricesUpdated.isValid()
+                       ? tr("API price estimates updated from models.dev on %1. A subscription is billed differently.").arg(QLocale().toString(report_.pricesUpdated, QLocale::ShortFormat))
+                       : tr("Estimated at the built-in API prices of %1. A subscription is billed differently.").arg(QLocale().toString(pricesAsOf(), QLocale::ShortFormat)));
     const auto group = static_cast<UsageGroup>(group_->currentData().toInt());
     const bool here = scope_->currentIndex() == 1 && !project_.isEmpty();
     UsageTotal all;

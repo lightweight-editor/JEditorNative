@@ -1,9 +1,16 @@
 #include "core/ModelPrices.h"
 
+#include <QCryptographicHash>
+#include <QHash>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QMap>
 #include <QRegularExpression>
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <iterator>
 #include <string_view>
 
@@ -91,34 +98,202 @@ constexpr std::array kPrices = {
 
 /// 去掉轉售商的前綴、日期與 [1m] 這類後綴；其他部分要完全相同，mini 才不會被當成大模型
 /// Without a reseller's prefix, a date or a suffix such as [1m]. The rest must match exactly, so that a mini is never taken for the full model.
-std::string plainName(const QString& model) {
+QString plainName(const QString& model) {
     static const QRegularExpression prefix(QStringLiteral(R"(^(.*/|([a-z]+\.)?anthropic\.))"));
     static const QRegularExpression suffix(QStringLiteral(R"(([-@]\d{8}|-\d{4}-\d{2}-\d{2})?(-v\d+(:\d+)?)?(\[[^\]]*\])?$)"));
     QString name = model.toLower().remove(prefix).remove(suffix);
     // 有的代理寫成 claude-sonnet-4.5 / Some agents write claude-sonnet-4.5.
-    return (name.startsWith(u"claude-") ? name.replace(u'.', u'-') : name).toStdString();
+    return name.startsWith(u"claude-") ? name.replace(u'.', u'-') : name;
+}
+
+struct Rates {
+    double input;
+    double cacheRead;
+    double cacheWrite;
+    double output;
+};
+
+// 門檻只在超過時生效，0 是一般價格 / A threshold applies only above it. Zero is the base rate.
+using Schedule = QMap<qint64, Rates>;
+
+void addLongPrompt(Schedule& schedule, const LongPrompt& more) {
+    if (more.above > 0) {
+        const Rates base = schedule.first();
+        schedule.insert(more.above, {base.input * more.input, base.cacheRead * more.input, base.cacheWrite * more.input, base.output * more.output});
+    }
+}
+
+std::optional<Rates> readRates(const QJsonObject& cost, const Price* fallback) {
+    constexpr double kMaxPrice = 100'000;
+    const auto rate = [&cost](const char* key, double missing = -1.0) {
+        const QJsonValue value = cost.value(QLatin1StringView(key));
+        return value.isUndefined() ? missing : value.toDouble(-1.0);
+    };
+    const double input = rate("input");
+    Rates rates{input, rate("cache_read", fallback ? fallback->cacheRead : input), rate("cache_write", input * kCacheWriteFactor), rate("output")};
+    for (const double value : {rates.input, rates.cacheRead, rates.cacheWrite, rates.output}) {
+        if (!std::isfinite(value) || value < 0 || value > kMaxPrice) {
+            return std::nullopt;
+        }
+    }
+    return rates;
+}
+
+Schedule readSchedule(const QJsonObject& cost, const Price* fallback) {
+    const auto base = readRates(cost, fallback);
+    if (!base || (cost.contains("tiers") && !cost.value("tiers").isArray())) {
+        return {};
+    }
+    Schedule schedule{{0, *base}};
+    for (const QJsonValue& value : cost.value("tiers").toArray()) {
+        const QJsonObject tier = value.toObject().value("tier").toObject();
+        const qint64 above = tier.value("size").toInteger();
+        const auto rates = readRates(value.toObject(), nullptr);
+        if (tier.value("type").toString() != u"context" || above <= 0 || schedule.contains(above) || !rates) {
+            return {};
+        }
+        schedule.insert(above, *rates);
+    }
+    if (schedule.size() == 1 && fallback) {
+        addLongPrompt(schedule, fallback->longPrompt);
+    }
+    return schedule;
+}
+
+QJsonObject costJson(const Schedule& schedule) {
+    const auto json = [](const Rates& rates) {
+        return QJsonObject{{"input", rates.input}, {"output", rates.output}, {"cache_read", rates.cacheRead}, {"cache_write", rates.cacheWrite}};
+    };
+    QJsonObject cost = json(schedule.first());
+    QJsonArray tiers;
+    for (auto it = std::next(schedule.cbegin()); it != schedule.cend(); ++it) {
+        QJsonObject next = json(it.value());
+        next.insert("tier", QJsonObject{{"type", "context"}, {"size", it.key()}});
+        tiers.append(next);
+    }
+    if (!tiers.isEmpty()) {
+        cost.insert("tiers", tiers);
+    }
+    return cost;
+}
+
+struct Provider {
+    QStringView id;
+    QStringView family;
+};
+
+constexpr Provider kProviders[] = {
+    {u"openai", u"gpt-"}, {u"anthropic", u"claude-"}, {u"google", u"gemini-"}, {u"xai", u"grok-"},
+    {u"moonshotai", u"kimi-"}, {u"alibaba", u"qwen"}, {u"zai", u"glm-"}, {u"deepseek", u"deepseek-"},
+    {u"minimax", u"minimax-"}, {u"mistral", u"mistral-"},
+};
+
+bool accepts(const Provider& provider, const QString& id, const QJsonObject& model) {
+    static const QRegularExpression validId(QStringLiteral(R"(^[a-z0-9][a-z0-9._-]{1,127}\z)"));
+    if (!id.startsWith(provider.family) || !validId.match(id).hasMatch() || model.value("id").toString(id).toLower() != id) {
+        return false;
+    }
+    const QJsonObject modes = model.value("modalities").toObject();
+    return !model.contains("modalities") || (modes.value("input").toArray().contains("text") && modes.value("output").toArray().contains("text"));
 }
 
 }  // namespace
+
+struct ModelPrices::Data {
+    struct Entry {
+        Schedule schedule;
+        QByteArray fingerprint;
+        const Price* bundled = nullptr;
+    };
+    QHash<QString, Entry> models;
+    QByteArray json;
+
+    QJsonObject add(const QString& name, const Schedule& schedule, const Price* bundled = nullptr) {
+        const QJsonObject cost = costJson(schedule);
+        const QByteArray digest = QCryptographicHash::hash(QJsonDocument(cost).toJson(QJsonDocument::Compact), QCryptographicHash::Sha256);
+        models.insert(name, {schedule, digest, bundled});
+        return cost;
+    }
+};
+
+ModelPrices::ModelPrices() {
+    static const std::shared_ptr<const Data> bundled = [] {
+        auto data = std::make_shared<Data>();
+        for (const Price& price : kPrices) {
+            Schedule schedule;
+            schedule.insert(0, {price.input, price.cacheRead, price.input * kCacheWriteFactor, price.output});
+            addLongPrompt(schedule, price.longPrompt);
+            data->add(QString::fromLatin1(price.model.data(), static_cast<qsizetype>(price.model.size())), schedule, &price);
+        }
+        return data;
+    }();
+    data_ = bundled;
+}
+
+std::optional<ModelPrices> ModelPrices::fromModelsDev(const QByteArray& json) {
+    const QJsonObject source = QJsonDocument::fromJson(json).object();
+    ModelPrices result;
+    auto data = std::make_shared<Data>(*result.data_);
+    QJsonObject catalog;
+    for (const Provider& provider : kProviders) {
+        const QJsonObject models = source.value(provider.id).toObject().value("models").toObject();
+        QJsonObject selected;
+        for (auto it = models.constBegin(); it != models.constEnd(); ++it) {
+            const QString id = it.key().toLower();
+            const QJsonObject model = it.value().toObject();
+            if (!accepts(provider, id, model)) {
+                continue;
+            }
+            const QString name = plainName(id);
+            if (name != id && selected.contains(name)) {
+                continue;
+            }
+            const Schedule schedule = readSchedule(model.value("cost").toObject(), result.data_->models.value(name).bundled);
+            if (!schedule.isEmpty()) {
+                selected.insert(name, QJsonObject{{"cost", data->add(name, schedule)}});
+            }
+        }
+        if (!selected.isEmpty()) {
+            catalog.insert(provider.id.toString(), QJsonObject{{"models", selected}});
+        }
+    }
+    if (!catalog.contains("openai") || !catalog.contains("anthropic") || !catalog.contains("google")) {
+        return std::nullopt;
+    }
+    data->json = QJsonDocument(catalog).toJson(QJsonDocument::Compact);
+    result.data_ = std::move(data);
+    return result;
+}
+
+QByteArray ModelPrices::toJson() const {
+    return data_->json;
+}
+
+QByteArray ModelPrices::fingerprint(const QString& model) const {
+    const auto it = data_->models.constFind(plainName(model));
+    return it == data_->models.cend() ? QByteArray("unknown") : it->fingerprint;
+}
+
+std::optional<double> ModelPrices::costOf(const QString& model, const RequestTokens& tokens) const {
+    const auto found = data_->models.constFind(plainName(model));
+    if (found == data_->models.cend()) {
+        return std::nullopt;
+    }
+    const Schedule& schedule = found->schedule;
+    auto it = schedule.lowerBound(tokens.prompt());
+    const Rates& rates = it == schedule.cbegin() ? it.value() : std::prev(it).value();
+    const double prompt = rates.input * (static_cast<double>(tokens.input) + kLongCacheWriteFactor * static_cast<double>(tokens.longCacheWrite))
+                          + rates.cacheWrite * static_cast<double>(tokens.cacheWrite) + rates.cacheRead * static_cast<double>(tokens.cacheRead);
+    const double cost = (prompt + rates.output * static_cast<double>(tokens.output)) / kTokensPerPrice;
+    return cost * (tokens.fast ? kFastFactor : 1) * (tokens.usOnly ? kUsOnlyFactor : 1) + kSearchPrice * static_cast<double>(tokens.searches);
+}
 
 QDate pricesAsOf() {
     return {2026, 12, 25};
 }
 
 std::optional<double> costOf(const QString& model, const RequestTokens& tokens) {
-    const std::string name = plainName(model);
-    const auto price = std::find_if(kPrices.cbegin(), kPrices.cend(), [&name](const Price& each) { return each.model == name; });
-    if (price == kPrices.cend()) {
-        return std::nullopt;
-    }
-    const LongPrompt& more = price->longPrompt;
-    const bool isLong = more.above > 0 && tokens.prompt() > more.above;
-    const double prompt = price->input * (static_cast<double>(tokens.input) + kCacheWriteFactor * static_cast<double>(tokens.cacheWrite)
-                                          + kLongCacheWriteFactor * static_cast<double>(tokens.longCacheWrite))
-                          + price->cacheRead * static_cast<double>(tokens.cacheRead);
-    double cost = (prompt * (isLong ? more.input : 1) + price->output * static_cast<double>(tokens.output) * (isLong ? more.output : 1)) / kTokensPerPrice;
-    cost *= (tokens.fast ? kFastFactor : 1) * (tokens.usOnly ? kUsOnlyFactor : 1);
-    return cost + kSearchPrice * static_cast<double>(tokens.searches);
+    return ModelPrices{}.costOf(model, tokens);
 }
 
 }  // namespace je

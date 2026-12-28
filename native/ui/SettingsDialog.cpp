@@ -5,6 +5,7 @@
 #include "core/JsonTranslator.h"
 #include "core/KeymapShortcuts.h"
 #include "core/PluginRegistry.h"
+#include "core/PriceUpdates.h"
 #include "core/Settings.h"
 #include "ui/EditingTools.h"
 #include "ui/Icons.h"
@@ -315,7 +316,8 @@ GeneralSettingsPage::GeneralSettingsPage(QWidget* parent)
       indentOnPaste_(new QCheckBox(tr("Indent pasted lines to the caret"), this)),
       autoSaveOnDeactivate_(new QCheckBox(tr("Save files when switching to a different application"), this)),
       autoSaveIdle_(new QSpinBox(this)),
-      checkUpdates_(new QCheckBox(tr("Check GitHub for a new version once a day"), this)) {
+      checkUpdates_(new QCheckBox(tr("Check GitHub for a new version once a day"), this)),
+      updatePrices_(new QCheckBox(tr("Update API prices from models.dev once a day"), this)) {
     const std::unique_ptr<QSettings> settings = openSettings();
     language_->addItem(tr("Same as the system"), QString());
     for (const InterfaceLanguage& language : builtInLanguages()) {
@@ -355,6 +357,9 @@ GeneralSettingsPage::GeneralSettingsPage(QWidget* parent)
     layout->addRow(tr("Save files when idle for:"), autoSaveIdle_);
     checkUpdates_->setChecked(settings->value(QLatin1StringView(UpdateChecker::kEnabledKey), true).toBool());
     layout->addRow(QString(), checkUpdates_);
+    updatePrices_->setObjectName(QStringLiteral("updateApiPrices"));
+    updatePrices_->setChecked(priceUpdatesEnabled());
+    layout->addRow(QString(), updatePrices_);
 }
 
 QString GeneralSettingsPage::title() const {
@@ -371,6 +376,7 @@ void GeneralSettingsPage::apply() {
     settings->setValue(QLatin1StringView(EditingTools::kAutoSaveOnDeactivateKey), autoSaveOnDeactivate_->isChecked());
     settings->setValue(QLatin1StringView(EditingTools::kAutoSaveIdleSecondsKey), autoSaveIdle_->value());
     settings->setValue(QLatin1StringView(UpdateChecker::kEnabledKey), checkUpdates_->isChecked());
+    settings->setValue(QLatin1StringView(kUpdatePricesKey), updatePrices_->isChecked());
     if (language != initialLanguage_) {
         initialLanguage_ = language;
         QMessageBox::information(this, title(), tr("The interface language changes the next time JEditor Native starts."));

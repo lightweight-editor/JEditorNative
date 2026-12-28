@@ -13,6 +13,7 @@
 #include "core/WorktreeComparison.h"
 #include <QCheckBox>
 #include "core/ProcessList.h"
+#include "core/PriceUpdates.h"
 #include "core/Settings.h"
 #include "core/ReviewComments.h"
 #include "core/TerminalKeys.h"
@@ -25,6 +26,7 @@
 #include "ui/MainWindow.h"
 #include "ui/NotificationCenter.h"
 #include "ui/ReviewPanel.h"
+#include "ui/SettingsDialog.h"
 #include "ui/TerminalPanel.h"
 #include "ui/TerminalWidget.h"
 #include "ui/TestsPanel.h"
@@ -2100,6 +2102,44 @@ private slots:
         }
         Window w;
         QVERIFY(w.panel != nullptr && w.panel->isVisible());
+    }
+
+    void priceUpdatesCanBeDisabled() {
+        je::GeneralSettingsPage settings;
+        auto* automatic = settings.findChild<QCheckBox*>("updateApiPrices");
+        QVERIFY(automatic);
+        automatic->setChecked(true);
+        settings.apply();
+        QVERIFY(je::priceUpdatesEnabled());
+        je::GeneralSettingsPage reopened;
+        auto* saved = reopened.findChild<QCheckBox*>("updateApiPrices");
+        QVERIFY(saved->isChecked());
+        saved->setChecked(false);
+        reopened.apply();
+        QVERIFY(!je::priceUpdatesEnabled());
+    }
+
+    void usagePicksUpCachedPricesOffline() {
+        je::openSettings()->setValue(QLatin1StringView(je::kUpdatePricesKey), false);
+        QTemporaryDir config;
+        QVERIFY(config.isValid());
+        write(qEnvironmentVariable("CLAUDE_CONFIG_DIR") + "/projects/p/s1.jsonl", claudeReply("a", "C:/x", "claude-opus-5-6", 1'000'000));
+        je::AgentUsageView usage(config.path());
+        usage.show();
+        auto* total = usage.findChild<QLabel*>("usageTotal");
+        auto* prices = usage.findChild<QLabel*>("usagePrices");
+        QTRY_VERIFY_WITH_TIMEOUT(total->text().contains("$20.00"), kTimeoutMs);
+        QVERIFY(prices->text().contains("built-in"));
+        const QDateTime now = QDateTime::currentDateTimeUtc();
+        const QByteArray cache = QStringLiteral(R"j({"updated":"%1","catalog":{
+            "anthropic":{"models":{"claude-opus-5-6":{"cost":{"input":6,"cache_read":0.3,"cache_write":7.5,"output":30}}}},
+            "openai":{"models":{"gpt-5.4":{"cost":{"input":2.5,"cache_read":0.25,"output":15}}}},
+            "google":{"models":{"gemini-2.5-flash":{"cost":{"input":0.3,"cache_read":0.03,"output":2.5}}}}
+        }})j").arg(now.toString(Qt::ISODateWithMs)).toUtf8();
+        write(config.filePath("model-prices.json"), cache);
+        usage.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(total->text().contains("$30.00"), kTimeoutMs);
+        QVERIFY(prices->text().contains("models.dev"));
     }
 
     void usageIsAddedUpAndPriced() {

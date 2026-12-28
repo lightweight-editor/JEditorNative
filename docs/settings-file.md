@@ -91,6 +91,7 @@ Keys and passwords are never stored in this file.
 | `vcs/commitMessageMargin` | Column of the margin in commit messages | `72` |
 | `todo/words`, `todo/caseSensitive` | The words that the **TODO** window collects | `TODO`, `FIXME` |
 | `updates/check` | Ask GitHub for a new version once a day | `true` |
+| `agents/updateApiPrices` | Download public API prices from models.dev daily while **Agents** is visible | `true` |
 | `mcp/port` | The port of the [MCP server](collaboration-ai.md#mcp-server) | `64342` |
 | `plugins/repository` | The Git repository of the plugin marketplace | The official one |
 

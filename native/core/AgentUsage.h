@@ -56,14 +56,14 @@ public:
 
     /// 從上次停下的地方接著讀；檔案變短表示重寫過，從頭讀 / Goes on where it stopped. A file that shrank was rewritten and is read again.
     /// @return 讀不到時是 false，舊的數字留著 / False when it cannot be read, in which case the old numbers stay.
-    bool read(const UsageSource& source, const std::atomic_bool& cancelled, const std::function<void(qint64)>& progress);
-    bool isUpToDate(const UsageSource& source) const { return size_ == source.size && modified_ == source.modified; }
+    bool read(const UsageSource& source, const std::atomic_bool& cancelled, const std::function<void(qint64)>& progress, const ModelPrices& prices = {});
+    bool isUpToDate(const UsageSource& source, const ModelPrices& prices) const { return size_ == source.size && modified_ == source.modified && usesPrices(prices); }
 
     void addLine(QByteArrayView line);
     QList<UsageRow> rows() const;
 
     QJsonObject save() const;
-    static UsageLog load(const QJsonObject& json);
+    static UsageLog load(const QJsonObject& json, const QDate& legacyPrices);
 
 private:
     /// 日期、模型、資料夾、對話。後兩個只有一個檔案裝了很多段對話時才填 / The day, model, folder and conversation. The last two are filled in
@@ -75,7 +75,10 @@ private:
         UsageTotal total;
     };
 
-    bool readWhole(const UsageSource& source);
+    bool usesPrices(const ModelPrices& prices) const;
+    UsageTotal totalOf(const QString& model, const RequestTokens& tokens, const std::optional<double>& recorded = {});
+    bool readWhole(const UsageSource& source, bool reprice);
+    bool readLines(const UsageSource& source, const std::atomic_bool& cancelled, const std::function<void(qint64)>& progress);
     /// 同一個 id 再出現時取代先前的 / A use with the same id replaces the earlier one.
     void put(const QString& id, const RowKey& key, const UsageTotal& total);
     void add(const LoggedUse& use);
@@ -86,6 +89,8 @@ private:
     void addCodexCount(const QJsonObject& payload, const QDateTime& time);
 
     QString agent_;
+    ModelPrices prices_;
+    QJsonObject rates_;
     LogContext context_;
     QString conversation_;
     qint64 size_ = -1;
@@ -106,6 +111,7 @@ struct UsageReport {
     /// 讀完了多少 / How much has been read.
     int percent = 100;
     bool finished = false;
+    QDate pricesUpdated;
 };
 
 /// 所有紀錄檔的總帳，存在設定資料夾，下次只讀新的部分。紀錄檔被代理清掉之後，數字仍然留著。
@@ -115,6 +121,7 @@ class UsageLedger {
 public:
     static UsageLedger load(const QString& path);
     bool save(const QString& path) const;
+    void setPrices(const ModelPrices& prices) { prices_ = prices; }
 
     /// 讀 since 之後動過的紀錄檔，以及 conversations 這些對話的全部紀錄，新的先讀；report 隨時回報目前的結果。會讀磁碟，只能在工作執行緒呼叫。
     /// Reads the logs touched after since and every log of these conversations, the newest first, and reports what it has so far. Reads the
@@ -125,6 +132,7 @@ public:
     UsageReport report() const;
 
 private:
+    ModelPrices prices_;
     QHash<QString, UsageLog> logs_;
 };
 

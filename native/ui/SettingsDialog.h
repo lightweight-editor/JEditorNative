@@ -75,6 +75,7 @@ private:
     QCheckBox* autoSaveOnDeactivate_;
     QSpinBox* autoSaveIdle_;
     QCheckBox* checkUpdates_;
+    QCheckBox* updatePrices_;
     QString initialLanguage_;
 };
 

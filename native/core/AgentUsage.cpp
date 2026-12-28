@@ -42,10 +42,8 @@ qint64 count(const QJsonObject& usage, const char* name) {
     return std::max<qint64>(usage.value(QLatin1StringView(name)).toInteger(), 0);
 }
 
-/// 代理自己記下的花費優先，沒有才照定價估 / What the agent recorded itself comes first, and the list price is used without it.
-UsageTotal totalOf(const QString& model, const RequestTokens& tokens, const std::optional<double>& recorded = {}) {
-    const std::optional<double> cost = recorded ? recorded : costOf(model, tokens);
-    return {tokens.input, tokens.cacheWrite + tokens.longCacheWrite, tokens.cacheRead, tokens.output, cost.value_or(0), cost ? 0 : tokens.total()};
+QString rateOf(const ModelPrices& prices, const QString& model) {
+    return QString::fromLatin1(prices.fingerprint(model).toBase64());
 }
 
 RequestTokens claudeTokens(const QJsonObject& usage) {
@@ -138,16 +136,52 @@ UsageTotal& UsageTotal::operator-=(const UsageTotal& other) {
     return *this += UsageTotal{-other.input, -other.cacheWrite, -other.cacheRead, -other.output, -other.cost, -other.unpriced};
 }
 
-bool UsageLog::read(const UsageSource& source, const std::atomic_bool& cancelled, const std::function<void(qint64)>& progress) {
-    if (source.size < offset_) {
-        *this = UsageLog(agent_);
+bool UsageLog::usesPrices(const ModelPrices& prices) const {
+    for (auto it = rates_.constBegin(); it != rates_.constEnd(); ++it) {
+        if (it.value().toString() != rateOf(prices, it.key())) {
+            return false;
+        }
     }
-    conversation_ = source.conversation.isEmpty() ? conversation_ : source.conversation;
-    context_.folder = context_.folder.isEmpty() ? source.folder : context_.folder;
-    if (source.isReadWhole()) {
+    return true;
+}
+
+UsageTotal UsageLog::totalOf(const QString& model, const RequestTokens& tokens, const std::optional<double>& recorded) {
+    if (!recorded && !rates_.contains(model)) {
+        rates_.insert(model, rateOf(prices_, model));
+    }
+    const auto cost = recorded ? recorded : prices_.costOf(model, tokens);
+    return {tokens.input, tokens.cacheWrite + tokens.longCacheWrite, tokens.cacheRead, tokens.output, cost.value_or(0), cost ? 0 : tokens.total()};
+}
+
+bool UsageLog::read(const UsageSource& source, const std::atomic_bool& cancelled, const std::function<void(qint64)>& progress, const ModelPrices& prices) {
+    if (cancelled) {
+        return false;
+    }
+    const bool reprice = !usesPrices(prices);
+    const bool whole = source.isReadWhole();
+    UsageLog next = !whole && (reprice || source.size < offset_) ? UsageLog(agent_) : *this;
+    next.prices_ = prices;
+    if (!source.conversation.isEmpty()) {
+        next.conversation_ = source.conversation;
+    }
+    if (next.context_.folder.isEmpty()) {
+        next.context_.folder = source.folder;
+    }
+    if (whole) {
         progress(source.size);
-        return readWhole(source);
     }
+    const bool success = whole ? next.readWhole(source, reprice) : next.readLines(source, cancelled, progress);
+    if (!success || cancelled) {
+        return false;
+    }
+    next.size_ = source.size;
+    next.modified_ = source.modified;
+    next.prices_ = {};
+    *this = std::move(next);
+    return true;
+}
+
+bool UsageLog::readLines(const UsageSource& source, const std::atomic_bool& cancelled, const std::function<void(qint64)>& progress) {
     // 代理可能正在寫，也可能剛好刪掉它 / The agent may be writing to it, or may have just deleted it.
     QFile file(source.path);
     if (!file.open(QIODevice::ReadOnly | QIODevice::Unbuffered) || !file.seek(offset_)) {
@@ -155,31 +189,40 @@ bool UsageLog::read(const UsageSource& source, const std::atomic_bool& cancelled
     }
     progress(offset_);
     offset_ = forEachLine(file, offset_, cancelled, progress, [this](QByteArrayView line) { addLine(line); });
-    if (!cancelled) {
-        size_ = source.size;
-        modified_ = source.modified;
-    }
-    return true;
+    return file.error() == QFileDevice::NoError && file.pos() >= source.size;
 }
 
-bool UsageLog::readWhole(const UsageSource& source) {
+bool UsageLog::readWhole(const UsageSource& source, bool reprice) {
     // 昨天以前的不會再變，刪掉的對話也就留著數字 / What is older than yesterday no longer changes, so deleted conversations keep their numbers.
-    const qint64 fromDay = readDay_ == 0 ? 0 : readDay_ - 1;
+    const qint64 fromDay = reprice || readDay_ == 0 ? 0 : readDay_ - 1;
     const QDate today = QDate::currentDate();
     QList<LoggedUse> uses;
     if (!usedInWhole(source, fromDay == 0 ? QDateTime() : QDate::fromJulianDay(fromDay).startOfDay(), uses)) {
         return false;
     }
     // 累計的總數要和已經算過的比，所以不能先清掉 / Running totals are compared with what was counted already, which must stay for that.
-    if (std::none_of(uses.cbegin(), uses.cend(), [](const LoggedUse& use) { return use.isRunningTotal; })) {
+    QMap<RowKey, UsageTotal> previous;
+    const bool cumulative = std::any_of(uses.cbegin(), uses.cend(), [](const LoggedUse& use) { return use.isRunningTotal; });
+    if (reprice && !cumulative) {
+        previous.swap(rows_);
+        rates_ = {};
+        recent_.clear();
+    } else if (!cumulative) {
         rows_.removeIf([fromDay](const std::pair<const RowKey&, UsageTotal&>& row) { return std::get<0>(row.first) >= fromDay; });
+    } else if (reprice) {
+        // 累計值無法還原每次請求的級距或實付金額，只對新增的部分套用新價格。
+        // Running totals omit individual tiers and recorded costs, so only new increments get new prices.
+        rates_ = {};
     }
     for (const LoggedUse& use : std::as_const(uses)) {
         add(use);
     }
+    for (auto it = previous.cbegin(); it != previous.cend(); ++it) {
+        if (!rows_.contains(it.key())) {
+            rows_.insert(it.key(), it.value());
+        }
+    }
     readDay_ = today.toJulianDay();
-    size_ = source.size;
-    modified_ = source.modified;
     return true;
 }
 
@@ -328,10 +371,10 @@ QJsonObject UsageLog::save() const {
         recent.append(QJsonArray{each.id, std::get<0>(each.row), std::get<1>(each.row), toJson(each.total)});
     }
     return {{"agent", agent_}, {"folder", context_.folder}, {"model", context_.model}, {"begins", context_.begins.isValid() ? context_.begins.toMSecsSinceEpoch() : 0}, {"conversation", conversation_},
-            {"size", size_}, {"modified", modified_}, {"offset", offset_}, {"day", readDay_}, {"total", lastTotal_}, {"recent", recent}, {"rows", rows}};
+            {"size", size_}, {"modified", modified_}, {"offset", offset_}, {"day", readDay_}, {"total", lastTotal_}, {"recent", recent}, {"rows", rows}, {"rates", rates_}};
 }
 
-UsageLog UsageLog::load(const QJsonObject& json) {
+UsageLog UsageLog::load(const QJsonObject& json, const QDate& legacyPrices) {
     UsageLog log(json.value("agent").toString());
     log.context_.folder = json.value("folder").toString();
     log.context_.model = json.value("model").toString();
@@ -348,9 +391,14 @@ UsageLog UsageLog::load(const QJsonObject& json) {
         const QJsonArray each = value.toArray();
         log.recent_.append({each.at(0).toString(), {each.at(1).toInteger(), each.at(2).toString(), {}, {}}, totalFrom(each.at(3).toArray())});
     }
+    log.rates_ = json.value("rates").toObject();
     for (const QJsonValue& value : json.value("rows").toArray()) {
         const QJsonArray row = value.toArray();
         log.rows_.insert({row.at(0).toInteger(), row.at(1).toString(), row.at(3).toString(), row.at(4).toString()}, totalFrom(row.at(2).toArray()));
+        if (!json.contains("rates")) {
+            const QString model = row.at(1).toString();
+            log.rates_.insert(model, legacyPrices == pricesAsOf() ? rateOf(log.prices_, model) : QString());
+        }
     }
     return log;
 }
@@ -362,13 +410,13 @@ UsageLedger UsageLedger::load(const QString& path) {
         return ledger;
     }
     const QJsonObject json = QJsonDocument::fromJson(file.readAll()).object();
-    // 花費在讀的時候就算好了，換了價目表要重讀 / The cost is worked out while reading, so new prices need the logs again.
-    if (json.value("version").toInt() != kLedgerVersion || json.value("prices").toString() != pricesAsOf().toString(Qt::ISODate)) {
+    if (json.value("version").toInt() != kLedgerVersion) {
         return ledger;
     }
     const QJsonObject logs = json.value("logs").toObject();
+    const QDate legacyPrices = QDate::fromString(json.value("prices").toString(), Qt::ISODate);
     for (auto it = logs.begin(); it != logs.end(); ++it) {
-        ledger.logs_.insert(it.key(), UsageLog::load(it.value().toObject()));
+        ledger.logs_.insert(it.key(), UsageLog::load(it.value().toObject(), legacyPrices));
     }
     return ledger;
 }
@@ -378,7 +426,7 @@ bool UsageLedger::save(const QString& path) const {
     for (auto it = logs_.cbegin(); it != logs_.cend(); ++it) {
         logs.insert(it.key(), it.value().save());
     }
-    const QByteArray content = QJsonDocument(QJsonObject{{"version", kLedgerVersion}, {"prices", pricesAsOf().toString(Qt::ISODate)}, {"logs", logs}}).toJson(QJsonDocument::Compact);
+    const QByteArray content = QJsonDocument(QJsonObject{{"version", kLedgerVersion}, {"logs", logs}}).toJson(QJsonDocument::Compact);
     QSaveFile file(path);
     return file.open(QIODevice::WriteOnly) && file.write(content) == content.size() && file.commit();
 }
@@ -391,7 +439,7 @@ bool UsageLedger::update(QList<UsageSource> sources, const QDateTime& since, con
         const auto known = logs_.constFind(logKey(source));
         const bool isCodex = source.agent == QLatin1StringView(kCodex);
         const bool isOld = source.modified < (isCodex ? codexFrom : from) && (source.conversation.isEmpty() || !conversations.contains(source.conversation));
-        return isOld || (known != logs_.cend() && known->isUpToDate(source));
+        return isOld || (known != logs_.cend() && known->isUpToDate(source, prices_));
     });
     std::sort(sources.begin(), sources.end(), [](const UsageSource& a, const UsageSource& b) { return a.modified > b.modified; });
     qint64 all = 0;
@@ -407,9 +455,9 @@ bool UsageLedger::update(QList<UsageSource> sources, const QDateTime& since, con
         if (!logs_.contains(key)) {
             logs_.insert(key, UsageLog(source.agent));
         }
-        hasRead = logs_[key].read(source, cancelled, [&done](qint64 bytes) { done += bytes; }) || hasRead;
+        hasRead = logs_[key].read(source, cancelled, [&done](qint64 bytes) { done += bytes; }, prices_) || hasRead;
         if (cancelled) {
-            return true;
+            return hasRead;
         }
         if (sinceReport.hasExpired(kReportMs)) {
             sinceReport.restart();
@@ -451,7 +499,9 @@ QList<UsageLine> summarizeUsage(const QList<UsageRow>& rows, const UsageFilter& 
 QHash<QString, UsageTotal> conversationTotals(const QList<UsageRow>& rows) {
     QHash<QString, UsageTotal> totals;
     for (const UsageRow& row : rows) {
-        totals[row.conversation] += row.total;
+        if (!row.conversation.isEmpty()) {
+            totals[row.conversation] += row.total;
+        }
     }
     return totals;
 }
