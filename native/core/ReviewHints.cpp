@@ -97,10 +97,11 @@ bool isTestFile(const QString& path) {
     return tests.match(path).hasMatch();
 }
 
-bool skipsTests(const QString& line) {
+bool skipsTests(QStringView line, qsizetype start) {
     static const QRegularExpression skip(QStringLiteral(R"(\bmark\.(skip|skipif|xfail)\b|\bpytest\.(skip|xfail)\s*\(|\bunittest\.(skip\w*|expectedFailure)\b|^\s*@(skip|skipIf|skipUnless|expectedFailure)\b|\.skipTest\s*\()"));
     // 大部分的行一眼就能排除，不必用規則比對 / Most lines are ruled out at a glance, without the expression.
-    return (line.contains(u"skip") || line.contains(u"xfail") || line.contains(u"expectedFailure")) && skip.match(line).hasMatch();
+    const QStringView code = line.sliced(start);
+    return (code.contains(u"skip") || code.contains(u"xfail") || code.contains(u"expectedFailure")) && skip.matchView(line, start).hasMatch();
 }
 
 struct FoundTest {
@@ -144,15 +145,94 @@ bool isInside(const QList<DiffHunk>& changes, int line) {
     return std::any_of(changes.cbegin(), changes.cend(), [line](const DiffHunk& change) { return line >= change.currentStart && line < change.currentStart + change.currentCount; });
 }
 
-/// 右邊這幾行裡新寫的、會略過測試的那幾行 / The lines that this change wrote and that skip a test.
-void addSkippedTests(QList<ReviewHint>& hints, const QStringList& before, const QStringList& after, const DiffHunk& change) {
-    for (int i = change.currentStart; i < change.currentStart + change.currentCount; ++i) {
-        const QString line = after.value(i).trimmed();
-        // 只是縮排或位置變了的不算 / One that was only moved or indented does not count.
-        const QStringList old = skipsTests(line) ? before.mid(change.baseStart, change.baseCount) : QStringList();
-        if (skipsTests(line) && std::none_of(old.cbegin(), old.cend(), [&line](const QString& each) { return each.trimmed() == line; })) {
-            hints.append({ReviewHint::Kind::SkippedTest, i, tr("Skips a test: %1").arg(line.left(kMaxCodeChars))});
+// 多行字串可能從修改範圍外開始。兩側各掃一次，只在改動的行找提示。
+// A multiline string can start outside a hunk. Scan each side once, checking for hints only on changed lines.
+class PythonScanner {
+public:
+    explicit PythonScanner(QStringView text) : rest_(text) {}
+
+    void visit(int start, int count, const auto& report) {
+        static const QRegularExpression directive = pattern(
+            R"(#\s*(?:(?:(?:ruff|flake8)\s*:\s*)?noqa\b(?:\s*:\s*[a-z]+\d*(?:\s*,\s*[a-z]+\d*)*)?|(?:type|pyright)\s*:\s*ignore\b(?:\s*\[[^\]#]*\])?))");
+        for (; line_ < start + count && !rest_.isEmpty(); ++line_) {
+            const qsizetype end = rest_.indexOf(u'\n');
+            const QStringView line = end < 0 ? rest_ : rest_.first(end);
+            rest_ = end < 0 ? QStringView{} : rest_.sliced(end + 1);
+            bool skipped = false;
+            const qsizetype comment = scan(line, line_ >= start ? &skipped : nullptr);
+            if (skipped) {
+                report(line_, ReviewHint::Kind::SkippedTest, line.first(comment).trimmed());
+            }
+            if (line_ >= start && comment < line.size()) {
+                for (auto it = directive.globalMatchView(line.sliced(comment)); it.hasNext();) {
+                    report(line_, ReviewHint::Kind::SuppressedDiagnostic, it.next().capturedView());
+                }
+            }
         }
+    }
+
+private:
+    qsizetype scan(QStringView line, bool* skipped) {
+        constexpr qsizetype kTriple = 3;
+        qsizetype code = 0;
+        for (qsizetype i = 0; i < line.size();) {
+            const QChar ch = line.at(i);
+            if (!quote_.isEmpty()) {
+                if (ch == u'\\') {
+                    i += 2;
+                    if (i > line.size()) {
+                        return line.size();
+                    }
+                } else if (ch == quote_.front() && line.sliced(i).startsWith(quote_)) {
+                    i += quote_.size();
+                    quote_ = {};
+                    code = i;
+                } else {
+                    ++i;
+                }
+            } else if (ch == u'#' || ch == u'\'' || ch == u'"') {
+                if (skipped && !*skipped) {
+                    *skipped = skipsTests(line.first(i), code);
+                }
+                if (ch == u'#') {
+                    return i;
+                }
+                const bool triple = line.sliced(i).startsWith(u"'''") || line.sliced(i).startsWith(u"\"\"\"");
+                quote_ = line.sliced(i, triple ? kTriple : 1);
+                i += quote_.size();
+            } else {
+                ++i;
+            }
+        }
+        if (skipped && !*skipped && quote_.isEmpty()) {
+            *skipped = skipsTests(line, code);
+        }
+        if (quote_.size() == 1) {
+            quote_ = {};
+        }
+        return line.size();
+    }
+
+    QStringView rest_;
+    QStringView quote_;
+    int line_ = 0;
+};
+
+void addPythonHints(QList<ReviewHint>& hints, QStringView before, QStringView after, const QList<DiffHunk>& changes) {
+    PythonScanner old(before);
+    PythonScanner current(after);
+    for (const DiffHunk& change : changes) {
+        QHash<QStringView, int> unmatchedOldHints;
+        old.visit(change.baseStart, change.baseCount, [&](int, ReviewHint::Kind, QStringView text) { ++unmatchedOldHints[text]; });
+        current.visit(change.currentStart, change.currentCount, [&](int line, ReviewHint::Kind kind, QStringView text) {
+            auto found = unmatchedOldHints.find(text);
+            if (found != unmatchedOldHints.end() && found.value() > 0) {
+                --found.value();
+                return;
+            }
+            const QString format = kind == ReviewHint::Kind::SkippedTest ? tr("Skips a test: %1") : tr("Suppresses diagnostics: %1");
+            hints.append({kind, line, format.arg(text.left(kMaxCodeChars))});
+        });
     }
 }
 
@@ -173,12 +253,8 @@ QList<ReviewHint> textHints(const QString& path, const QString& before, const QS
             hints.append({ReviewHint::Kind::Dependencies, *line, tr("Changes which packages are installed.")});
         }
     }
-    if (path.endsWith(QStringLiteral(".py"), Qt::CaseInsensitive) && !changes.isEmpty()) {
-        const QStringList oldLines = before.split(u'\n');
-        const QStringList lines = after.split(u'\n');
-        for (const DiffHunk& change : changes) {
-            addSkippedTests(hints, oldLines, lines, change);
-        }
+    if (path.endsWith(u".py", Qt::CaseInsensitive) || path.endsWith(u".pyi", Qt::CaseInsensitive)) {
+        addPythonHints(hints, before, after, changes);
     }
     return hints;
 }

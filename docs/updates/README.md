@@ -190,3 +190,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261227-49 | 2026-12-27 | 從編輯器啟動一路驗證兩個 MCP 用戶端 | #done #agents #tests |
 | U-20261227-50 | 2026-12-27 | 第九輪代理協作驗證與效能紀錄 | #done #agents #review |
 | U-20261228-01 | 2026-12-28 | 一個指令在本機建置新版 | #done #nuitka #tests |
+| U-20261228-02 | 2026-12-28 | 審查 Python 修改時提示停用診斷的指令 | #done #review #python |

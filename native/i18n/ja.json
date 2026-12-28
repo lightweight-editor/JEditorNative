@@ -3767,6 +3767,7 @@
   "Sum of working sets. Shared pages can be counted more than once.": "ワーキングセットの合計です。共有ページを重複して数える場合があります。",
   "Super methods": "スーパーメソッド",
   "Supertypes": "スーパータイプ",
+  "Suppresses diagnostics: %1": "診断を抑制します: %1",
   "Surround With is available in Python files": "「囲む」は Python ファイルで使用できます",
   "Surround with Live Template…": "ライブテンプレートで囲む…",
   "Surround With…": "囲む…",
