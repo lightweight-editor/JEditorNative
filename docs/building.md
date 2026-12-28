@@ -139,6 +139,13 @@ once; it fails if one does not exit cleanly. On Windows and Linux it also checks
 it needs. The result is `dist\launcher.dist` on Windows, `dist/launcher.dist` on Linux and
 `dist/JEditor Native.app` on macOS.
 
+Windows x64 builds require `MakeAppx.exe` from the Windows SDK. Both build scripts build `explorer_msix` once
+and put the [Explorer test package](install.md#test-the-top-level-menu-on-windows-11) and its setup tools in `Explorer\`.
+`build_nuitka.py --skip-native` reuses the installed C++ module and `build\native\explorer\Release\JEditorExplorer.msix`.
+To rebuild just the extension, run `cmake --build build --config Release --target explorer_msix`.
+After installation, run `.\build\native\explorer\Release\JEditorExplorerCheck.exe (Resolve-Path README.md).Path`
+in a non-elevated PowerShell session to check the registered command.
+
 `exe\check_memory.py` then starts the packaged editor, runs `exe\memory_check.perf` in it and fails when a step uses more
 memory than the budget, 512 MiB on every system. If a change is meant to use more, raise the budget in the same commit and say why.
 

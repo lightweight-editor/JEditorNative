@@ -51,11 +51,14 @@ def test_missing_or_wrong_qt_is_reported(tmp_path: Path, monkeypatch: pytest.Mon
 def test_steps_run_in_the_order_of_the_release_workflow() -> None:
     steps = release.release_steps(str(Path("tools") / "cmake.exe"), processors=12)
     assert [name for name, _ in steps] == [
-        "Lint", "Translations", "Configure", "Compile", "C++ tests", "Install the module", "Python tests",
+        "Lint", "Translations", "Configure", "Compile", "Build Explorer extension",
+        "C++ tests", "Install the module", "Python tests",
         "Package with Nuitka", "Memory budget", "Review start-up time"]
     commands = dict(steps)
     assert commands["C++ tests"][:5] == [str(Path("tools") / "ctest.exe"), "--preset", "release", "--parallel", "4"]
     # 模組已經編譯並安裝，打包時不再建一次 / The module is already built and installed; packaging must not build it again.
+    assert commands["Build Explorer extension"] == [
+        str(Path("tools") / "cmake.exe"), "--build", "build", "--config", "Release", "--target", "explorer_msix"]
     assert commands["Package with Nuitka"][-1] == "--skip-native"
 
 
@@ -78,11 +81,15 @@ def test_archive_has_the_release_name_and_the_executable_at_its_top(tmp_path: Pa
     (package / "servers").mkdir(parents=True)
     (package / "JEditorNative.exe").write_bytes(b"editor")
     (package / "servers" / "ty.exe").write_bytes(b"server")
+    (package / "Explorer").mkdir()
+    for name in ("JEditorExplorer.msix", "Install.cmd", "Uninstall.cmd"):
+        (package / "Explorer" / name).write_bytes(b"extension")
     archive, digest = release.make_archive("0.1.0.92", package, tmp_path)
     assert archive == tmp_path / "JEditorNative-v0.1.0.92-windows-x64.zip"
     assert digest == hashlib.sha256(archive.read_bytes()).hexdigest().upper()
     with ZipFile(archive) as content:
-        assert {"JEditorNative.exe", "servers/ty.exe"} <= set(content.namelist())
+        assert {"JEditorNative.exe", "servers/ty.exe", "Explorer/JEditorExplorer.msix",
+                "Explorer/Install.cmd", "Explorer/Uninstall.cmd"} <= set(content.namelist())
 
 
 def test_archive_without_the_executable_is_refused(tmp_path: Path) -> None:

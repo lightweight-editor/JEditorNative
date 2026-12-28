@@ -30,12 +30,13 @@ import sys
 import tempfile
 from pathlib import Path
 from urllib.request import urlopen
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PACKAGE_DIR = REPO_ROOT / "src" / "jeditor_native"
 OUTPUT_DIR = REPO_ROOT / "dist"
 DIST_DIR = OUTPUT_DIR / "launcher.dist"
+EXPLORER_MSIX = REPO_ROOT / "build" / "native" / "explorer" / "Release" / "JEditorExplorer.msix"
 EXECUTABLE_NAME = "JEditorNative"
 IS_WINDOWS = sys.platform == "win32"
 IS_MACOS = sys.platform == "darwin"
@@ -796,6 +797,7 @@ def native_steps(windows: bool = IS_WINDOWS, macos: bool = IS_MACOS) -> list[lis
     """
     if windows:
         return [["--preset", "windows"], ["--build", "--preset", "release"],
+                ["--build", "build", "--config", "Release", "--target", "explorer_msix"],
                 ["--install", "build", "--config", "Release"]]
     if macos:
         return [["--preset", "macos"], ["--build", "--preset", "macos"], ["--install", "build-macos"]]
@@ -830,6 +832,35 @@ def copy_helper_folders() -> None:
             shutil.copytree(source, DIST_DIR / folder, symlinks=True)
 
 
+def explorer_msix() -> Path:
+    """驗證 Windows 11 右鍵選單套件 / Check the Windows 11 context menu package."""
+    msix = EXPLORER_MSIX
+    if not msix.is_file():
+        raise FileNotFoundError(f"Missing {msix}. Run build_nuitka.py without --skip-native to build it.")
+    required = {"AppxManifest.xml", "AppxBlockMap.xml", "[Content_Types].xml",
+                "Logo.png", "JEditorExplorer.dll", "JEditorExplorerCheck.exe"}
+    try:
+        with ZipFile(msix) as package:
+            missing = required.difference(package.namelist())
+            if missing:
+                raise ValueError(f"{msix} is missing {', '.join(sorted(missing))}")
+            damaged = package.testzip()
+            if damaged:
+                raise ValueError(f"{msix} contains a damaged file: {damaged}")
+    except BadZipFile as error:
+        raise ValueError(f"Invalid Explorer package: {msix}") from error
+    return msix
+
+
+def copy_explorer_files(msix: Path) -> None:
+    """隨附右鍵選單套件與安裝工具 / Bundle the Explorer package and its setup tools."""
+    target = DIST_DIR / "Explorer"
+    target.mkdir(exist_ok=True)
+    shutil.copy2(msix, target)
+    for name in ("Install.cmd", "Uninstall.cmd"):
+        shutil.copy2(REPO_ROOT / "exe" / "explorer" / name, target)
+
+
 def build(cmake: str | None, skip_native: bool) -> None:
     """
     依序建置 C++ 模組與執行檔
@@ -843,6 +874,7 @@ def build(cmake: str | None, skip_native: bool) -> None:
         cmake = find_cmake(cmake)
         for step in native_steps():
             subprocess.run([cmake, *step], cwd=REPO_ROOT, check=True)
+    explorer = explorer_msix() if IS_WINDOWS else None
     environment = dict(os.environ)
     environment["PYTHONPATH"] = os.pathsep.join(filter(None, [str(REPO_ROOT / "src"), environment.get("PYTHONPATH")]))
     if IS_MACOS:
@@ -863,6 +895,8 @@ def build(cmake: str | None, skip_native: bool) -> None:
     for name in package_files():
         shutil.copy2(PACKAGE_DIR / name, DIST_DIR)
     copy_helper_folders()
+    if explorer is not None:
+        copy_explorer_files(explorer)
     if IS_WINDOWS:
         copy_msvc_runtime(msvc_runtime_dir())
         check_dependencies()
@@ -884,7 +918,8 @@ def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[1])
     parser.add_argument("--cmake", help="path of cmake")
-    parser.add_argument("--skip-native", action="store_true", help="reuse the C++ module already installed in src/")
+    parser.add_argument("--skip-native", action="store_true",
+                        help="reuse the C++ module installed in src/ and, on Windows, the Explorer MSIX in build/")
     arguments = parser.parse_args()
     build(arguments.cmake, arguments.skip_native)
     return 0

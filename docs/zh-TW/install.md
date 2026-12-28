@@ -31,20 +31,13 @@ nav_order: 2
 
 ### 在 Windows 11 第一層選單測試
 
-可攜版 ZIP 不含第一層選單的擴充套件。若要在本機測試，先勾選上述選項，再依[建置說明](building.md)設定 Windows x64 建置環境，執行下列指令。
+Windows x64 可攜版的 `Explorer` 資料夾隨附[未簽署的測試套件](https://learn.microsoft.com/en-us/windows/msix/package/unsigned-package)。安裝需要系統管理員權限，可能影響其他帳號。請先確認套件來源可信，並只在測試機上安裝。使用傳統右鍵選單可略過這一步。
 
-```powershell
-cmake --build build --config Release --target explorer_msix
-```
+1. 解壓縮完整 ZIP，從預計使用的資料夾啟動編輯器，勾選上述選項並套用。
+2. 對 `Explorer\Install.cmd` 按右鍵，選 **以系統管理員身分執行**，確認使用同一帳號，再按 `Y`。
+3. 對單一檔案按右鍵，選 **使用 JEditor Native 開啟**。若選單尚未更新，可在下次登入 Windows 後再試。
 
-這是[未簽署的測試套件](https://learn.microsoft.com/en-us/windows/msix/package/unsigned-package)，安裝可能影響其他使用者。只在本機測試時，用系統管理員 PowerShell 執行下列指令。
-
-```powershell
-Add-AppxPackage -AllowUnsigned -Path .\build\native\explorer\Release\JEditorExplorer.msix
-```
-
-回到一般權限的 PowerShell，執行 `.\build\native\explorer\Release\JEditorExplorerCheck.exe (Resolve-Path README.md).Path` 可檢查選單名稱，這不會開啟檔案。若選單尚未出現，可在下次登入 Windows 後再試。
-執行 `Get-AppxPackage JEditorNative.Explorer.Test | Remove-AppxPackage` 可移除目前帳號的測試套件，保留傳統右鍵選單。
+要移除目前帳號的第一層選單，按兩下 `Explorer\Uninstall.cmd`，再按 `Y`。要一併移除傳統右鍵選單，請在編輯器中取消勾選並套用。
 
 ## 從終端機開啟
 

@@ -61,6 +61,9 @@ jobs:
       - name: Build
         run: cmake --build build --config Release --parallel
 
+      - name: Build Explorer extension
+        run: cmake --build build --config Release --target explorer_msix
+
       - name: C++ tests
         run: ctest --test-dir build -C Release --output-on-failure --parallel 2 --timeout 600
 

@@ -135,6 +135,10 @@ PYTHONPATH=src .venv/bin/python -m jeditor_native
 這個腳本建置 C++ 模組，用 Nuitka 打包啟動層，再把編輯器和每個輔助程式各啟動一次；有一個沒有正常結束就算失敗。
 在 Windows 和 Linux 上還會檢查需要的函式庫都在封裝裡。結果在 Windows 上是 `dist\launcher.dist`，Linux 上是 `dist/launcher.dist`，macOS 上是 `dist/JEditor Native.app`。
 
+Windows x64 建置需要 Windows SDK 的 `MakeAppx.exe`。兩個建置腳本都會建置一次 `explorer_msix`，並把[右鍵選單測試套件](install.md#在-windows-11-第一層選單測試)和安裝、移除工具放進 `Explorer\`。
+`build_nuitka.py --skip-native` 會沿用已安裝的 C++ 模組與 `build\native\explorer\Release\JEditorExplorer.msix`。只需要重建擴充套件時，執行 `cmake --build build --config Release --target explorer_msix`。
+建置後可用一般權限執行 `.\build\native\explorer\Release\JEditorExplorerCheck.exe (Resolve-Path README.md).Path` 檢查本機已安裝的命令。
+
 接著 `exe\check_memory.py` 會啟動封裝好的編輯器、執行 `exe\memory_check.perf`，任何一步的記憶體超過門檻（各系統都是 512 MiB）就失敗。
 刻意要用更多記憶體時，在同一個 commit 裡調高門檻並說明原因。
 

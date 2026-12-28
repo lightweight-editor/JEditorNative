@@ -71,7 +71,10 @@ On Windows, **Settings › General** uses `ui/ExplorerMenu` to register the runn
 The checkbox reads the registered command. Only the copy that owns it can remove it.
 The optional Windows 11 test MSIX in `native/explorer` registers an `IExplorerCommand` for files.
 Windows hosts the COM DLL in a surrogate process. It checks the same per-user registration and passes
-one file path directly to the editor. A standard portable build does not install the package.
+one file path directly to the editor. Windows builds use the `explorer_msix` target before packaging.
+`build_nuitka.py` validates the MSIX and stages it alongside the install and removal scripts in
+`launcher.dist/Explorer`. Both the local release ZIP and Windows CI take that folder as-is.
+Only an explicit installation registers the extension.
 
 **Typing.** `QTextDocument::contentsChange` → `DocumentMirror` (created before the highlighter) →
 `DocumentChange` with UTF-16 positions → `SyntaxTree` (incremental reparse, changed ranges →

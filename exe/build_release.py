@@ -75,7 +75,7 @@ def release_steps(cmake: str, run_tests: bool = True, processors: int | None = N
     python = str(VENV_SCRIPTS / "python.exe")
     exe = REPO_ROOT / "exe"
     jobs = max(1, (processors or os.cpu_count() or 1) // PROCESSORS_PER_TEST)
-    configure, compile_native, install = ([cmake, *step] for step in native_steps(windows=True))
+    configure, compile_native, explorer, install = ([cmake, *step] for step in native_steps(windows=True))
     cpp_tests: list[Step] = [("C++ tests", [
         str(Path(cmake).with_name("ctest.exe")), "--preset", "release", "--parallel", str(jobs),
         "--timeout", str(TEST_TIMEOUT_SECONDS)])]
@@ -86,6 +86,7 @@ def release_steps(cmake: str, run_tests: bool = True, processors: int | None = N
         ("Translations", [python, str(exe / "i18n_strings.py"), "--check"]),
         ("Configure", configure),
         ("Compile", compile_native),
+        ("Build Explorer extension", explorer),
         *(cpp_tests if run_tests else []),
         ("Install the module", install),
         *(python_tests if run_tests else []),
@@ -146,7 +147,8 @@ def main() -> int:
     :return: 結束代碼 / the exit code
     """
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    parser = argparse.ArgumentParser(description="Build, test, package and zip a new version on this machine.")
+    parser = argparse.ArgumentParser(
+        description="Build, test and zip the Windows editor with its optional Windows 11 Explorer extension.")
     parser.add_argument("--build-number", type=build_number,
                         help="the last part of the version, such as 92 for 0.1.0.92; the editor then looks for updates")
     parser.add_argument("--qt", help="Qt's folder; by default JEDITOR_QT_DIR, then the one the last build used")

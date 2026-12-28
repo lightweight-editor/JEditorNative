@@ -22,6 +22,42 @@ spec.loader.exec_module(build)
 
 
 @pytest.fixture
+def explorer_package(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    msix = tmp_path / "JEditorExplorer.msix"
+    with ZipFile(msix, "w") as package:
+        for name in ("AppxManifest.xml", "AppxBlockMap.xml", "[Content_Types].xml",
+                     "Logo.png", "JEditorExplorer.dll", "JEditorExplorerCheck.exe"):
+            package.writestr(name, b"content")
+    monkeypatch.setattr(build, "EXPLORER_MSIX", msix)
+    return msix
+
+
+def test_windows_bundles_explorer(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, explorer_package: Path) -> None:
+    dist = tmp_path / "launcher.dist"
+    dist.mkdir()
+    monkeypatch.setattr(build, "DIST_DIR", dist)
+    helpers = build.REPO_ROOT / "exe/explorer"
+    build.copy_explorer_files(build.explorer_msix())
+    for source in (explorer_package, helpers / "Install.cmd", helpers / "Uninstall.cmd"):
+        assert (dist / "Explorer" / source.name).read_bytes() == source.read_bytes()
+
+
+def test_missing_or_broken_explorer_package_stops_packaging(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    msix = tmp_path / "JEditorExplorer.msix"
+    monkeypatch.setattr(build, "EXPLORER_MSIX", msix)
+    with pytest.raises(FileNotFoundError, match="JEditorExplorer.msix"):
+        build.explorer_msix()
+    msix.write_bytes(b"broken")
+    with pytest.raises(ValueError, match="Invalid Explorer package"):
+        build.explorer_msix()
+    with ZipFile(msix, "w") as package:
+        package.writestr("AppxManifest.xml", b"manifest")
+    with pytest.raises(ValueError, match="JEditorExplorer.dll"):
+        build.explorer_msix()
+
+
+@pytest.fixture
 def cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(build, "REPO_ROOT", tmp_path)
     monkeypatch.setattr(build, "DIST_DIR", tmp_path / "dist")
@@ -85,6 +121,7 @@ def test_windows_only_options_stay_off_linux() -> None:
     assert linux[-1].endswith("launcher.py")
 
 
+@pytest.mark.usefixtures("explorer_package")
 def test_skip_native_starts_nuitka_without_cmake(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "argv", ["build_nuitka.py", "--skip-native"])
     monkeypatch.delenv("CMAKE", raising=False)
@@ -100,6 +137,8 @@ def test_skip_native_starts_nuitka_without_cmake(tmp_path: Path, monkeypatch: py
 
 def test_native_steps_and_helpers_follow_the_platform() -> None:
     assert build.native_steps(windows=True)[0] == ["--preset", "windows"]
+    assert build.native_steps(windows=True).count(
+        ["--build", "build", "--config", "Release", "--target", "explorer_msix"]) == 1
     assert build.native_steps(windows=False, macos=False) == [["--preset", "linux"], ["--build", "--preset", "linux"],
                                                               ["--install", "build-linux"]]
     assert build.package_files(windows=True) == ["JEditorDocs.exe", "JEditorMcp.exe", "JEditorShare.exe",

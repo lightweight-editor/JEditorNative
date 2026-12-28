@@ -30,18 +30,16 @@ If you move the editor, start it from the new location and enable the option aga
 
 ### Test the top-level menu on Windows 11
 
-The portable ZIP omits the optional Windows 11 extension. To test it locally, enable the setting above,
-follow the [Windows x64 build instructions](building.md) and run `cmake --build build --config Release --target explorer_msix`.
-Installing the [unsigned test package](https://learn.microsoft.com/en-us/windows/msix/package/unsigned-package)
-can affect other accounts. Run this command in an administrator PowerShell session on your test machine.
+The Windows x64 ZIP includes an [unsigned test package](https://learn.microsoft.com/en-us/windows/msix/package/unsigned-package)
+in the `Explorer` folder. Installation requires administrator rights and can affect other accounts.
+Use it only on a test PC with a build you trust. The classic command works without this extension.
 
-```powershell
-Add-AppxPackage -AllowUnsigned -Path .\build\native\explorer\Release\JEditorExplorer.msix
-```
+1. Extract the entire ZIP, start the editor from its intended location and enable the setting above.
+2. Right-click `Explorer\Install.cmd`, choose **Run as administrator** under the same account and press `Y`.
+3. Right-click a single file and choose **Open with JEditor Native**. If Explorer hasn't picked up the command, check again after your next sign-in.
 
-In a non-elevated PowerShell session, run `.\build\native\explorer\Release\JEditorExplorerCheck.exe (Resolve-Path README.md).Path`
-to print the command title without opening the file. If Explorer hasn't picked up the command, check again after your next sign-in.
-To remove the test package for your account and keep the classic command, run `Get-AppxPackage JEditorNative.Explorer.Test | Remove-AppxPackage`.
+To remove the extension for your account, double-click `Explorer\Uninstall.cmd` and press `Y`.
+To remove the classic command as well, clear the option in the editor and click **Apply**.
 
 ## Open something from a terminal
 
