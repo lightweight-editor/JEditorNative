@@ -3767,6 +3767,7 @@
   "Sum of working sets. Shared pages can be counted more than once.": "工作集总和。共享内存页可能重复计入。",
   "Super methods": "父类方法",
   "Supertypes": "超类型",
+  "Suppresses diagnostics: %1": "禁用诊断：%1",
   "Surround With is available in Python files": "包围仅适用于 Python 文件",
   "Surround with Live Template…": "使用实时模板环绕…",
   "Surround With…": "包围…",
