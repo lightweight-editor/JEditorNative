@@ -108,3 +108,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261226-13 | 2026-12-26 | 從議題開工 | git agents tasks |
 | U-20261226-14 | 2026-12-26 | 把網頁元素交給代理 | browser agents |
 | U-20261226-15 | 2026-12-26 | 找出 WSL 裡的代理 | agents wsl |
+| U-20261228-01 | 2026-12-28 | 審查 Python 修改時提示停用診斷的指令 | #done #review #python |

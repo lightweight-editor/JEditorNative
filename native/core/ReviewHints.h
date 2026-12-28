@@ -20,6 +20,7 @@ struct ReviewHint {
         Automation,  ///< CI、提交前的檢查等會自動執行的設定 / CI, pre-commit checks and other settings that run by themselves.
         Problem,
         NotRun,  ///< 上次量覆蓋率時沒有執行到 / Not reached when coverage was last measured.
+        SuppressedDiagnostic,
     };
 
     Kind kind = Kind::Problem;

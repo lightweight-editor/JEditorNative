@@ -90,13 +90,16 @@ go from one to the next, or click a reason to go to its line.
 | --- | --- |
 | A test was removed or renamed | no longer has a Python test with that name in any changed file. A test that moved to another file is not reported |
 | Skips a test | adds `skip`, `skipif`, `xfail` or a similar mark |
+| Suppresses diagnostics | adds or changes a `# noqa`, `# ruff: noqa`, `# flake8: noqa`, `# type: ignore` or `# pyright: ignore` comment in a `.py` or `.pyi` file |
 | Changes which packages are installed | touches the dependencies in `pyproject.toml`, `setup.cfg` or `package.json`, a requirements file or a lock file |
 | Changes what CI runs, or what runs on every commit | touches GitHub Actions, GitLab CI, a similar service, pre-commit or Husky |
 | Problem in new code | has an error or a warning from the language server or the linter on a line that it wrote |
 | Did not run when coverage was last measured | wrote lines that did not run in the last **Run with Coverage** |
 
-- The list marks files for the first four. Problems and lines that did not run are looked up when you select a file, so they appear a
+- The list marks files for the first five. Problems and lines that did not run are looked up when you select a file, so they appear a
   moment later. This starts the language server if it is not running.
+- If a warning disappears, press `H` to check whether the change silenced it. For example, replacing `# noqa: F401` with `# noqa` broadens the exclusion.
+  Within one change, each matching directive in the old text cancels one in the new text. Editing just the surrounding code keeps the hint quiet.
 - If the file changed after coverage was measured, the window says so instead of marking the wrong lines. Measure again to see them.
 - There is no score, and a file without hints can still be wrong.
 

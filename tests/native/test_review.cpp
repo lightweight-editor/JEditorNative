@@ -572,6 +572,26 @@ private slots:
         QVERIFY(hints->hasFocus() || diff->rightEditor()->hasFocus() || !fixture.panel.isActiveWindow());
     }
 
+    void jumpsToSuppressedDiagnostics() {
+        TestRepo repo;
+        repo.init();
+        repo.write("example.py", "import os\nvalue = 1\n");
+        repo.git({"add", "."});
+        repo.git({"commit", "-m", "example"});
+        repo.write("example.py", "import os  # noqa: F401\nvalue = 1\nother = value.name  # type: ignore\n");
+        PanelFixture fixture(store_.path(), repo.dir.path());
+        const auto* hints = fixture.panel.findChild<QListWidget*>("reviewHints");
+        QTRY_COMPARE(hints->count(), 2);
+        QCOMPARE(hints->item(0)->text(), QStringLiteral("Line 1: Suppresses diagnostics: # noqa: F401"));
+        QCOMPARE(hints->item(1)->text(), QStringLiteral("Line 3: Suppresses diagnostics: # type: ignore"));
+        auto* diff = static_cast<je::DiffView*>(fixture.panel.findChild<QWidget*>("reviewDiff"));
+        QVERIFY(diff);
+        fixture.press(Qt::Key_H);
+        QCOMPARE(diff->rightLineAtCursor(), 0);
+        fixture.press(Qt::Key_H);
+        QCOMPARE(diff->rightLineAtCursor(), 2);
+    }
+
     void aFileThatWasNotCheckedSaysSo() {
         TestRepo repo;
         repo.init();

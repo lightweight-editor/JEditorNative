@@ -99,6 +99,10 @@ private slots:
         QTest::newRow("module mark") << "pytestmark = pytest.mark.skip" << true;
         QTest::newRow("ordinary code") << "skipped = line.skip(3)" << false;
         QTest::newRow("a word") << "text = 'skip this'" << false;
+        QTest::newRow("comment") << "# pytest.skip('later')" << false;
+        QTest::newRow("string") << "example = '@pytest.mark.skip'" << false;
+        QTest::newRow("after a string") << "name = '#'; pytest.skip(name)" << true;
+        QTest::newRow("matrix operator") << "result = 'value' @skip" << false;
     }
 
     void testsThatAreNewlySkipped() {
@@ -115,6 +119,57 @@ private slots:
             QVERIFY(textHints(QStringLiteral("tests/test_a.py"), after, before + QStringLiteral("if x:\n    ") + line.trimmed() + u'\n').size() <= 1);
             QCOMPARE(textHints(QStringLiteral("tests/test_a.py"), after, QString(after).replace(line, QStringLiteral("  ") + line.trimmed())).size(), 0);
         }
+    }
+
+    void pythonDirectives_data() {
+        QTest::addColumn<QString>("directive");
+        QTest::newRow("lint") << "# noqa: F401, F841";
+        QTest::newRow("all") << "# NOQA";
+        QTest::newRow("type") << "# type: ignore[attr-defined]";
+        QTest::newRow("pyright") << "# pyright: ignore[reportAssignmentType]";
+        QTest::newRow("ruff") << "# ruff: noqa: E501";
+        QTest::newRow("flake8") << "# flake8: noqa";
+    }
+
+    void pythonDirectives() {
+        QFETCH(QString, directive);
+        const QString before = QStringLiteral("import x\n");
+        const QString after = directive + QStringLiteral("  # explanation\nimport x\n");
+        const auto hints = textHints("module.py", before, after);
+        QCOMPARE(hints.size(), 1);
+        QCOMPARE(hints.first().kind, Kind::SuppressedDiagnostic);
+        QCOMPARE(hints.first().line, 0);
+        QCOMPARE(hints.first().text, QStringLiteral("Suppresses diagnostics: ") + directive);
+        QVERIFY(textHints("module.py", after, before).isEmpty());
+        QVERIFY(textHints("example.md", before, after).isEmpty());
+    }
+
+    void onlyNewSuppressionsInEachChange() {
+        const QString before = QStringLiteral("x = 1  # noqa: F841\ny = 2  # type: ignore[attr-defined]\n");
+        const QString after = QStringLiteral("x = 3  # noqa: F841  # reason\ny = 4  # type: ignore\nz = 5  # noqa: F841\n");
+        const auto hints = textHints("module.pyi", before, after);
+        QCOMPARE(hints.size(), 2);
+        QCOMPARE(hints[0].line, 1);
+        QCOMPARE(hints[1].line, 2);
+        QCOMPARE(hints[1].text, QStringLiteral("Suppresses diagnostics: # noqa: F841"));
+    }
+
+    void pythonExamplesAreNotInstructions() {
+        const QString before = QStringLiteral("doc = '''\nold\n'''\n");
+        const QString after = QStringLiteral("doc = '''\npytest.skip('x')  # noqa\n'''\n"
+                                             "example = \"escaped \\\" # type: ignore\"\n"
+                                             "# noqa_example\n# type: ignored\n"
+                                             "result = '#'  # pyright: ignore\n");
+        const auto hints = textHints("module.py", before, after);
+        QCOMPARE(hints.size(), 1);
+        QCOMPARE(hints.first().line, 6);
+        QCOMPARE(hints.first().text, QStringLiteral("Suppresses diagnostics: # pyright: ignore"));
+    }
+
+    void combinedDirectives() {
+        const auto hints = textHints("module.py", "x = 1  # noqa\n", "x = 1  # type: ignore  # noqa\n");
+        QCOMPARE(hints.size(), 1);
+        QCOMPARE(hints.first().text, QStringLiteral("Suppresses diagnostics: # type: ignore"));
     }
 
     void testsThatAreGone() {
