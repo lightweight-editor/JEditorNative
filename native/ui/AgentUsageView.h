@@ -38,6 +38,7 @@ public:
     UsageTotal conversation(const QString& id) const { return totals_.value(id); }
 
 signals:
+    void manualRefreshRequested();
     void updated();
 
 protected:

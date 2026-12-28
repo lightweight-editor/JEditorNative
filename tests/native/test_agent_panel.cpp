@@ -38,6 +38,7 @@
 #include <QComboBox>
 #include <QDir>
 #include <QFileDialog>
+#include <QFileSystemWatcher>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeyEvent>
@@ -2135,6 +2136,46 @@ private slots:
         QVERIFY(QFile::remove(log));
         usage->show();
         QTRY_COMPARE_WITH_TIMEOUT(total->text(), QString("500 tokens, about unknown"), kTimeoutMs);
+    }
+
+    void refreshAgentUsageAndLimits() {
+        const QString log = qEnvironmentVariable("CLAUDE_CONFIG_DIR") + "/projects/p/s1.jsonl";
+        const QString limits = QDir(je::configDirectory()).filePath(je::kClaudeLimitsFile);
+        const auto record = [&](const QString& id, int tokens, int used) {
+            write(log, read(log) + claudeReply(id, "C:/x", "claude-next", tokens));
+            const QByteArray status = QStringLiteral(R"({"rate_limits":{"five_hour":{"used_percentage":%1,"resets_at":%2}}})")
+                                          .arg(used).arg(QDateTime::currentSecsSinceEpoch() + 3600).toUtf8();
+            QVERIFY(je::recordClaudeLimits(limits, status));
+        };
+        record("a", 5, 1);
+        QWidget window;
+        QFileSystemWatcher files;
+        je::AgentMonitor monitor(QDir(je::configDirectory()).filePath("agents"), &files);
+        je::AgentWatch watch(&monitor, [] { return QHash<qint64, QString>{}; }, &window);
+        je::AgentLimitWatch quotas(je::configDirectory());
+        je::AgentLimitStrip strip(&quotas, &window);
+        je::AgentPanel panel(&monitor, &watch, &quotas, je::configDirectory(), &window);
+        window.show();
+        auto* total = panel.findChild<QLabel*>("usageTotal");
+        auto* group = panel.findChild<QComboBox*>("usageGroup");
+        group->setCurrentText("By agent");
+        QTRY_VERIFY_WITH_TIMEOUT(total->text().startsWith("5 tokens"), kTimeoutMs);
+        QTRY_VERIFY_WITH_TIMEOUT(strip.toolTip().contains("99% left"), kTimeoutMs);
+
+        panel.findChild<QTabWidget*>("agentPages")->setCurrentIndex(1);
+        auto* refresh = panel.findChild<QToolButton*>("agentUsageRefresh");
+        QVERIFY(refresh && refresh->isVisible());
+        record("b", 45, 25);
+        refresh->click();
+        QTRY_VERIFY_WITH_TIMEOUT(total->text().startsWith("50 tokens"), kTimeoutMs);
+        QTRY_VERIFY_WITH_TIMEOUT(strip.toolTip().contains("75% left"), kTimeoutMs);
+        QCOMPARE(panel.findChild<QLabel*>("limitPercent")->text(), QString("75%"));
+        QCOMPARE(group->currentText(), QString("By agent"));
+
+        record("c", 450, 90);
+        panel.findChild<QToolButton*>("usageRefresh")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(total->text().startsWith("500 tokens"), kTimeoutMs);
+        QTRY_VERIFY_WITH_TIMEOUT(strip.toolTip().contains("10% left"), kTimeoutMs);
     }
 
     void limitsAreShownUntilTheyReset() {

@@ -116,7 +116,8 @@ QLayout* AgentUsageView::createFilters() {
     group_->addItem(tr("By project"), static_cast<int>(UsageGroup::Project));
     group_->addItem(tr("By day"), static_cast<int>(UsageGroup::Day));
     auto* again = new QToolButton(this);
-    again->setText(tr("Refresh"));
+    again->setObjectName(QStringLiteral("usageRefresh"));
+    again->setText(tr("Refresh agent usage and limits"));
     showIconOnly(again, IconId::Refresh);
     auto* bar = new QHBoxLayout;
     bar->setSpacing(toolBarSpacing());
@@ -128,7 +129,14 @@ QLayout* AgentUsageView::createFilters() {
         bar->addWidget(box, wanted);
     }
     bar->addWidget(again);
-    connect(again, &QToolButton::clicked, this, &AgentUsageView::refresh);
+    connect(again, &QToolButton::clicked, this, &AgentUsageView::manualRefreshRequested);
+    connect(this, &AgentUsageView::manualRefreshRequested, this, [this] {
+        if (progress_->isHidden()) {
+            progress_->setText(tr("Reading the agents' logs… %1%").arg(0));
+            progress_->show();
+        }
+        refresh();
+    });
     connect(range_, &QComboBox::currentIndexChanged, this, &AgentUsageView::rangeChanged);
     connect(scope_, &QComboBox::currentIndexChanged, this, &AgentUsageView::showUsage);
     connect(group_, &QComboBox::currentIndexChanged, this, &AgentUsageView::showUsage);

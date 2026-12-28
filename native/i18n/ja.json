@@ -2991,6 +2991,7 @@
   "Reformat the file.": "ファイルを再フォーマットします。",
   "Reformat with %1": "%1 で再フォーマット",
   "Refresh": "更新",
+  "Refresh agent usage and limits": "エージェントの使用量と残りの利用枠を更新",
   "Refresh Files": "ファイルを更新",
   "Refresh packages": "パッケージを再読み込み",
   "Refresh Status": "ステータスの更新",

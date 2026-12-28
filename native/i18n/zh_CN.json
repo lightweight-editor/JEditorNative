@@ -2991,6 +2991,7 @@
   "Reformat the file.": "重新格式化文件。",
   "Reformat with %1": "使用 %1 重新格式化",
   "Refresh": "刷新",
+  "Refresh agent usage and limits": "刷新代理用量与剩余额度",
   "Refresh Files": "刷新文件",
   "Refresh packages": "刷新软件包",
   "Refresh Status": "刷新状态",

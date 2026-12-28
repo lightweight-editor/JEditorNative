@@ -2991,6 +2991,7 @@
   "Reformat the file.": "重新格式化檔案。",
   "Reformat with %1": "以 %1 重新格式化",
   "Refresh": "重新整理",
+  "Refresh agent usage and limits": "重新整理代理用量與剩餘額度",
   "Refresh Files": "重新整理檔案",
   "Refresh packages": "重新整理套件",
   "Refresh Status": "重新整理狀態",

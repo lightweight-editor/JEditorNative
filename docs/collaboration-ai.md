@@ -216,6 +216,10 @@ The lower half shows the tokens and the estimated cost of every agent with **Yes
 project or day. Hold the pointer over a line to see input, output and cache. The numbers come from the records that the agents keep on this
 computer, so they include what you did outside the editor. The first look at a long time can take a minute, and the numbers grow while it reads.
 
+Click the refresh button to the right of the **Agents** tabs or beside the usage filters. Both buttons update token counts, estimated
+costs and remaining limits from local records. The numbers may stay the same until the agent writes a new record. If you enabled
+Antigravity queries, the editor still asks at most once every 10 minutes.
+
 - **The cost is an estimate** at the public API prices of the date shown there. With a subscription you do not pay this amount. When an agent
   recorded a cost of its own, that one is used. A model whose price the editor does not know counts its tokens only, and the cost then ends
   in `+`.
