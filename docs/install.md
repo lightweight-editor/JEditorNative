@@ -34,12 +34,15 @@ The Windows x64 ZIP includes an [unsigned test package](https://learn.microsoft.
 in the `Explorer` folder. Installation requires administrator rights and can affect other accounts.
 Use it only on a test PC with a build you trust. The classic command works without this extension.
 
-1. Extract the entire ZIP, start the editor from its intended location and enable the setting above.
-2. Right-click `Explorer\Install.cmd`, choose **Run as administrator** under the same account and press `Y`.
-3. Right-click a single file and choose **Open with JEditor Native**. If Explorer hasn't picked up the command, check again after your next sign-in.
+Extract the entire ZIP and start the editor from its intended location. When you enable the option and click
+**Apply** or **OK**, the editor registers the classic command first. If your account lacks the Windows 11 extension,
+the editor starts installation automatically. Approve the Windows prompt under the same account.
 
-To remove the extension for your account, double-click `Explorer\Uninstall.cmd` and press `Y`.
-To remove the classic command as well, clear the option in the editor and click **Apply**.
+If you cancel or installation fails, the command remains available under **Show more options**.
+To retry, clear the option and apply, then enable it and apply again. You can also run `Explorer\Install.cmd` as administrator.
+
+Clearing the option and clicking **Apply** hides both commands. The package stays installed for next time.
+To remove it for your account, double-click `Explorer\Uninstall.cmd` and press `Y`.
 
 ## Open something from a terminal
 

@@ -9,7 +9,11 @@
 #include "core/Settings.h"
 #include "ui/EditingTools.h"
 #ifdef Q_OS_WIN
+#include "ui/ExplorerExtension.h"
 #include "ui/ExplorerMenu.h"
+#include <QApplication>
+#include <QOperatingSystemVersion>
+#include <QPointer>
 #endif
 #include "ui/Icons.h"
 #include "ui/UpdateChecker.h"
@@ -369,13 +373,50 @@ GeneralSettingsPage::GeneralSettingsPage(QWidget* parent)
     if (menu.isAvailable()) {
         explorerMenu_ = new QCheckBox(tr("Show “Open with JEditor Native” in File Explorer"), this);
         explorerMenu_->setObjectName(QStringLiteral("explorerMenu"));
-        explorerMenu_->setToolTip(tr("On Windows 11, look under “Show more options”."));
         initialExplorerMenu_ = menu.isEnabled();
         explorerMenu_->setChecked(initialExplorerMenu_);
         layout->addRow(QString(), explorerMenu_);
+        if (QOperatingSystemVersion::current() >= QOperatingSystemVersion::Windows11) {
+            auto* note = new QLabel(tr("If needed, Windows 11 will ask for administrator approval to install the unsigned menu extension. This may affect other accounts."), this);
+            note->setWordWrap(true);
+            note->hide();
+            connect(explorerMenu_, &QCheckBox::toggled, note, &QLabel::setVisible);
+            layout->addRow(QString(), note);
+        }
     }
 #endif
 }
+
+#ifdef Q_OS_WIN
+static void installExplorerExtension() {
+    using Result = ExplorerExtension::Result;
+    static QPointer<QFutureWatcher<Result>> pending;
+    if (pending || QOperatingSystemVersion::current() < QOperatingSystemVersion::Windows11) {
+        return;
+    }
+    const QString executable = QCoreApplication::applicationFilePath();
+    auto* watcher = new QFutureWatcher<Result>(qApp);
+    pending = watcher;
+    QObject::connect(watcher, &QFutureWatcherBase::finished, watcher, [watcher, executable] {
+        pending = nullptr;
+        watcher->deleteLater();
+        const auto result = watcher->result();
+        if (result == Result::Installed || result == Result::AlreadyInstalled || !ExplorerMenu(executable).isEnabled()) {
+            return;
+        }
+        const auto message = result == Result::Cancelled
+            ? QObject::tr("Installation cancelled. You can still use the command under “Show more options”.")
+            : QObject::tr("The Windows 11 extension could not be installed. Use “Show more options” or retry with Explorer\\Install.cmd.");
+        auto* notice = new QMessageBox(QMessageBox::Information, QObject::tr("Open with JEditor Native"),
+                                       message, QMessageBox::Ok, QApplication::activeWindow());
+        notice->setAttribute(Qt::WA_DeleteOnClose);
+        notice->open();
+    });
+    watcher->setFuture(QtConcurrent::run([executable] {
+        return ExplorerExtension::ensureInstalled(executable);
+    }));
+}
+#endif
 
 QString GeneralSettingsPage::title() const {
     return tr("General");
@@ -400,6 +441,8 @@ void GeneralSettingsPage::apply() {
         explorerMenu_->setChecked(initialExplorerMenu_);
         if (!success) {
             QMessageBox::warning(this, title(), tr("Could not update the File Explorer menu."));
+        } else if (initialExplorerMenu_) {
+            installExplorerExtension();
         }
     }
 #endif

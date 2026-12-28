@@ -614,8 +614,8 @@ target_link_libraries(jeditor_ui PUBLIC jeditor_syntax Qt6::Widgets)
 if(WIN32)
     # SetCurrentProcessExplicitAppUserModelID：工作列圖示 / The taskbar identity.
     # dwmapi：標題列顏色與選單圓角 / dwmapi: title bar colours and rounded menus.
-    target_sources(jeditor_ui PRIVATE ui/ExplorerMenu.cpp)
-    target_link_libraries(jeditor_ui PRIVATE shell32 dwmapi advapi32)
+    target_sources(jeditor_ui PRIVATE ui/ExplorerMenu.cpp ui/ExplorerExtension.cpp)
+    target_link_libraries(jeditor_ui PRIVATE shell32 dwmapi advapi32 ole32)
     if(MSVC AND CMAKE_VS_PLATFORM_NAME STREQUAL "x64")
         add_subdirectory(explorer)
     endif()

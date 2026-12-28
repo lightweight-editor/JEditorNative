@@ -74,7 +74,11 @@ Windows hosts the COM DLL in a surrogate process. It checks the same per-user re
 one file path directly to the editor. Windows builds use the `explorer_msix` target before packaging.
 `build_nuitka.py` validates the MSIX and stages it alongside the install and removal scripts in
 `launcher.dist/Explorer`. Both the local release ZIP and Windows CI take that folder as-is.
-Only an explicit installation registers the extension.
+When the user enables the command and applies settings on Windows 11, `ui/ExplorerExtension` checks the
+current account's package family on a worker. If absent it requests elevation for the bundled MSIX, then
+verifies registration. The application owns the operation so closing the settings dialog does not cancel it.
+Declining elevation leaves the classic command available. Clearing the option removes the per-user verb,
+which hides the packaged command too. The MSIX remains installed for reuse.
 
 **Typing.** `QTextDocument::contentsChange` → `DocumentMirror` (created before the highlighter) →
 `DocumentChange` with UTF-16 positions → `SyntaxTree` (incremental reparse, changed ranges →

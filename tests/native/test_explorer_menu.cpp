@@ -1,8 +1,11 @@
 #include "core/LaunchRequest.h"
+#include "ui/ExplorerExtension.h"
 #include "ui/ExplorerMenu.h"
 #include "ui/SettingsDialog.h"
 
 #include <QCheckBox>
+#include <QFutureWatcher>
+#include <QOperatingSystemVersion>
 #include <QProcess>
 #include <QScopeGuard>
 #include <QSettings>
@@ -14,7 +17,51 @@
 class TestExplorerMenu : public QObject {
     Q_OBJECT
 
+    using Extension = je::ExplorerExtension;
+    using Registration = Extension::Registration;
+    using Result = Extension::Result;
+
 private slots:
+    void installOnceOnWindows11() {
+        QTemporaryDir folder;
+        const QString app = folder.filePath("編輯器 & O'Brien/JEditorNative.exe");
+        const QString package = folder.filePath("編輯器 & O'Brien/Explorer/JEditorExplorer.msix");
+        QVERIFY(QDir().mkpath(QFileInfo(package).path()));
+        QFile file(package);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+
+        QStringList installs;
+        auto state = Registration::Missing;
+        const auto registration = [&] { return state; };
+        const auto install = [&](const QString& path) {
+            installs.append(path);
+            state = Registration::Present;
+            return Result::Installed;
+        };
+        QCOMPARE(Extension::ensureInstalled(app, false, registration, install), Result::Unavailable);
+        QVERIFY(installs.isEmpty());
+        QCOMPARE(Extension::ensureInstalled(app, true, registration, install), Result::Installed);
+        QCOMPARE(Extension::ensureInstalled(app, true, registration, install), Result::AlreadyInstalled);
+        QCOMPARE(installs, QStringList{package});
+    }
+
+    void failedOrCancelledInstallation() {
+        QTemporaryDir folder;
+        const QString app = folder.filePath("JEditorNative.exe");
+        const auto missing = [] { return Registration::Missing; };
+        const auto denied = [](const QString&) { return Result::Cancelled; };
+        QCOMPARE(Extension::ensureInstalled(app, true, missing, denied), Result::Unavailable);
+        QVERIFY(QDir(folder.path()).mkdir("Explorer"));
+        QFile file(folder.filePath("Explorer/JEditorExplorer.msix"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        QCOMPARE(Extension::ensureInstalled(app, true, missing, denied), Result::Cancelled);
+        QCOMPARE(Extension::ensureInstalled(app, true, [] { return Registration::Error; }, denied), Result::Failed);
+        QCOMPARE(Extension::ensureInstalled(app, true, missing, [](const QString&) { return Result::Installed; }),
+                 Result::Failed);
+    }
+
     void onlyRegisterTheEditor() {
         QVERIFY(!je::ExplorerMenu("python.exe").isAvailable());
         QVERIFY(!je::ExplorerMenu("C:/Python/python.exe").isAvailable());
@@ -56,10 +103,18 @@ private slots:
         je::GeneralSettingsPage page;
         auto* box = page.findChild<QCheckBox*>("explorerMenu");
         QVERIFY(box && !box->isChecked());
+        const auto jobs = [] { return qApp->findChildren<QFutureWatcherBase*>(Qt::FindDirectChildrenOnly); };
+        const auto before = jobs();
         box->click();
         QVERIFY(!menu.isEnabled());
+        QCOMPARE(jobs(), before);
         page.apply();
         QVERIFY(menu.isEnabled());
+        const auto after = jobs();
+        const bool windows11 = QOperatingSystemVersion::current() >= QOperatingSystemVersion::Windows11;
+        QCOMPARE(after.size(), before.size() + (windows11 ? 1 : 0));
+        page.apply();
+        QCOMPARE(jobs(), after);
         je::GeneralSettingsPage reopened;
         QVERIFY(reopened.findChild<QCheckBox*>("explorerMenu")->isChecked());
         QSettings verb("HKEY_CURRENT_USER\\Software\\Classes\\*\\shell\\JEditorNative", QSettings::NativeFormat);
@@ -78,6 +133,7 @@ private slots:
         box->click();
         page.apply();
         QVERIFY(!menu.isEnabled());
+        QTRY_COMPARE(jobs(), before);
         QCOMPARE(RegGetValueW(key, L"Software\\Classes\\*\\shell\\JEditorNative", nullptr, RRF_RT_REG_SZ, nullptr, nullptr, nullptr), ERROR_FILE_NOT_FOUND);
     }
 
