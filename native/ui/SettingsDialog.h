@@ -76,6 +76,10 @@ private:
     QSpinBox* autoSaveIdle_;
     QCheckBox* checkUpdates_;
     QCheckBox* updatePrices_;
+#ifdef Q_OS_WIN
+    QCheckBox* explorerMenu_ = nullptr;
+    bool initialExplorerMenu_ = false;
+#endif
     QString initialLanguage_;
 };
 

@@ -20,6 +20,14 @@ Packaged builds need no Python, Qt or compiler. Download the file for your syste
 1. Unzip the file into a folder of your choice, for example `C:\Tools\JEditorNative`.
 2. Run `JEditorNative.exe`. Pin it to the taskbar if you like.
 
+### Open files from File Explorer
+
+1. In **Settings › General**, select **Show “Open with JEditor Native” in File Explorer** and click **Apply**.
+2. Right-click a file and choose **Open with JEditor Native**. On Windows 11, you may need to choose **Show more options** first.
+
+The command applies to your Windows account. Double-clicking a file still opens it in the same default app.
+If you move the editor, start it from the new location and enable the option again. Before deleting the editor, clear the option and click **Apply**.
+
 ## Open something from a terminal
 
 | Command | What it opens |

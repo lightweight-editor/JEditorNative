@@ -8,6 +8,9 @@
 #include "core/PriceUpdates.h"
 #include "core/Settings.h"
 #include "ui/EditingTools.h"
+#ifdef Q_OS_WIN
+#include "ui/ExplorerMenu.h"
+#endif
 #include "ui/Icons.h"
 #include "ui/UpdateChecker.h"
 
@@ -16,6 +19,7 @@
 #include <QAction>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QCoreApplication>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFormLayout>
@@ -360,6 +364,17 @@ GeneralSettingsPage::GeneralSettingsPage(QWidget* parent)
     updatePrices_->setObjectName(QStringLiteral("updateApiPrices"));
     updatePrices_->setChecked(priceUpdatesEnabled());
     layout->addRow(QString(), updatePrices_);
+#ifdef Q_OS_WIN
+    const ExplorerMenu menu(QCoreApplication::applicationFilePath());
+    if (menu.isAvailable()) {
+        explorerMenu_ = new QCheckBox(tr("Show “Open with JEditor Native” in File Explorer"), this);
+        explorerMenu_->setObjectName(QStringLiteral("explorerMenu"));
+        explorerMenu_->setToolTip(tr("On Windows 11, look under “Show more options”."));
+        initialExplorerMenu_ = menu.isEnabled();
+        explorerMenu_->setChecked(initialExplorerMenu_);
+        layout->addRow(QString(), explorerMenu_);
+    }
+#endif
 }
 
 QString GeneralSettingsPage::title() const {
@@ -377,6 +392,17 @@ void GeneralSettingsPage::apply() {
     settings->setValue(QLatin1StringView(EditingTools::kAutoSaveIdleSecondsKey), autoSaveIdle_->value());
     settings->setValue(QLatin1StringView(UpdateChecker::kEnabledKey), checkUpdates_->isChecked());
     settings->setValue(QLatin1StringView(kUpdatePricesKey), updatePrices_->isChecked());
+#ifdef Q_OS_WIN
+    if (explorerMenu_ && explorerMenu_->isChecked() != initialExplorerMenu_) {
+        const ExplorerMenu menu(QCoreApplication::applicationFilePath());
+        const bool success = menu.setEnabled(explorerMenu_->isChecked(), tr("Open with JEditor Native"));
+        initialExplorerMenu_ = menu.isEnabled();
+        explorerMenu_->setChecked(initialExplorerMenu_);
+        if (!success) {
+            QMessageBox::warning(this, title(), tr("Could not update the File Explorer menu."));
+        }
+    }
+#endif
     if (language != initialLanguage_) {
         initialLanguage_ = language;
         QMessageBox::information(this, title(), tr("The interface language changes the next time JEditor Native starts."));

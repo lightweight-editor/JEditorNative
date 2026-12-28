@@ -66,6 +66,10 @@ the language servers, rebuilds the file index on a worker thread, roots the proj
 configurations (importing PyCharm's from `.idea` the first time) and breakpoints/bookmarks, and
 reopens the project's files with their caret, scroll and folds.
 
+On Windows, **Settings › General** uses `ui/ExplorerMenu` to register the running `JEditorNative.exe` under
+`HKCU\Software\Classes\*\shell\JEditorNative`. File Explorer passes one quoted file path to the same startup flow.
+The checkbox reads the registered command. Only the copy that owns it can remove it.
+
 **Typing.** `QTextDocument::contentsChange` → `DocumentMirror` (created before the highlighter) →
 `DocumentChange` with UTF-16 positions → `SyntaxTree` (incremental reparse, changed ranges →
 rehighlight) and `EditorLsp` (`didChange`). Breakpoints and bookmarks shift with the edit; folds,
