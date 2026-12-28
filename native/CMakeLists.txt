@@ -616,6 +616,9 @@ if(WIN32)
     # dwmapi：標題列顏色與選單圓角 / dwmapi: title bar colours and rounded menus.
     target_sources(jeditor_ui PRIVATE ui/ExplorerMenu.cpp)
     target_link_libraries(jeditor_ui PRIVATE shell32 dwmapi advapi32)
+    if(MSVC AND CMAKE_VS_PLATFORM_NAME STREQUAL "x64")
+        add_subdirectory(explorer)
+    endif()
 else()
     # 找模組所在資料夾用 dladdr；glibc 2.34 以前在 libdl / moduleDirectory uses dladdr, in libdl before glibc 2.34.
     target_link_libraries(jeditor_ui PRIVATE ${CMAKE_DL_LIBS})

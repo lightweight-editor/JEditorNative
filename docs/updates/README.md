@@ -194,3 +194,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261228-03 | 2026-12-28 | 一次重新整理代理用量與剩餘額度 | #done #agents |
 | U-20261228-04 | 2026-12-28 | 自動更新代理用量的 API 價格 | #done #agents |
 | U-20261228-05 | 2026-12-28 | 在 Windows 檔案總管按右鍵開啟檔案 | #done #windows |
+| U-20261228-06 | 2026-12-28 | Windows 11 第一層右鍵選單測試套件 | #done #windows |

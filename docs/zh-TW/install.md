@@ -29,6 +29,23 @@ nav_order: 2
 這只會替目前的 Windows 帳號新增右鍵選項。按兩下檔案仍會使用原本的預設程式。
 移動可攜版後，從新位置啟動編輯器並重新勾選。刪除程式前，取消勾選並套用即可移除選項。
 
+### 在 Windows 11 第一層選單測試
+
+可攜版 ZIP 不含第一層選單的擴充套件。若要在本機測試，先勾選上述選項，再依[建置說明](building.md)設定 Windows x64 建置環境，執行下列指令。
+
+```powershell
+cmake --build build --config Release --target explorer_msix
+```
+
+這是[未簽署的測試套件](https://learn.microsoft.com/en-us/windows/msix/package/unsigned-package)，安裝可能影響其他使用者。只在本機測試時，用系統管理員 PowerShell 執行下列指令。
+
+```powershell
+Add-AppxPackage -AllowUnsigned -Path .\build\native\explorer\Release\JEditorExplorer.msix
+```
+
+回到一般權限的 PowerShell，執行 `.\build\native\explorer\Release\JEditorExplorerCheck.exe (Resolve-Path README.md).Path` 可檢查選單名稱，這不會開啟檔案。若選單尚未出現，可在下次登入 Windows 後再試。
+執行 `Get-AppxPackage JEditorNative.Explorer.Test | Remove-AppxPackage` 可移除目前帳號的測試套件，保留傳統右鍵選單。
+
 ## 從終端機開啟
 
 | 指令 | 開啟什麼 |

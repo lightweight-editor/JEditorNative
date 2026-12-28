@@ -28,6 +28,21 @@ Packaged builds need no Python, Qt or compiler. Download the file for your syste
 The command applies to your Windows account. Double-clicking a file still opens it in the same default app.
 If you move the editor, start it from the new location and enable the option again. Before deleting the editor, clear the option and click **Apply**.
 
+### Test the top-level menu on Windows 11
+
+The portable ZIP omits the optional Windows 11 extension. To test it locally, enable the setting above,
+follow the [Windows x64 build instructions](building.md) and run `cmake --build build --config Release --target explorer_msix`.
+Installing the [unsigned test package](https://learn.microsoft.com/en-us/windows/msix/package/unsigned-package)
+can affect other accounts. Run this command in an administrator PowerShell session on your test machine.
+
+```powershell
+Add-AppxPackage -AllowUnsigned -Path .\build\native\explorer\Release\JEditorExplorer.msix
+```
+
+In a non-elevated PowerShell session, run `.\build\native\explorer\Release\JEditorExplorerCheck.exe (Resolve-Path README.md).Path`
+to print the command title without opening the file. If Explorer hasn't picked up the command, check again after your next sign-in.
+To remove the test package for your account and keep the classic command, run `Get-AppxPackage JEditorNative.Explorer.Test | Remove-AppxPackage`.
+
 ## Open something from a terminal
 
 | Command | What it opens |
