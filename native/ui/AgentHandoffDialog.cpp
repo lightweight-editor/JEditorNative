@@ -3,6 +3,7 @@
 #include "core/PtyProcess.h"
 #include "core/ReviewComments.h"
 #include "ui/AgentMonitor.h"
+#include "ui/ElidingLabel.h"
 #include "ui/TerminalPanel.h"
 #include "ui/TerminalWidget.h"
 #include "ui/TestsPanel.h"
@@ -82,7 +83,11 @@ AgentHandoffDialog::AgentHandoffDialog(AgentMonitor* monitor, TerminalPanel* ter
     auto* form = new QVBoxLayout(form_);
     form->setContentsMargins(0, 0, 0, 0);
     layout->addWidget(form_, 1);
-    form->addWidget(label(QDir::toNativeSeparators(project_)));
+    auto* projectPath = new ElidingLabel;
+    projectPath->setTextFormat(Qt::PlainText);
+    projectPath->setText(QDir::toNativeSeparators(project_));
+    projectPath->setToolTip(Qt::convertFromPlainText(projectPath->text()));
+    form->addWidget(projectPath);
     chooseTeamActions(form);
     createHistory(form);
     auto* row = new QHBoxLayout;
