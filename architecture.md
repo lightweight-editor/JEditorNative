@@ -692,6 +692,8 @@ only the paths and the texts are worked out with the review, off the UI thread. 
 `PythonScanner` tracks quoted strings across hunk boundaries on each side. It distinguishes skips, conditional imports and
 literal pytest collection exclusions in test files. It looks for diagnostic suppressions only in comments.
 Each old match cancels one identical match within the same hunk.
+The test inventory uses the same scanner over string views. Only definitions outside strings count toward a move to another file.
+When a string surrounds an unchanged definition, the removal hint uses the line offset after the preceding hunk.
 `ReviewPanel` visits the visible hints in either direction. Across files it searches the precomputed file hints.
 The file read carries its own `HintTarget` (none, first or last). A later selection invalidates the read and its target together.
 Problems (`CodeQueries`) and lines that did not run

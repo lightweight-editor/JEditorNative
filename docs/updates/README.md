@@ -203,3 +203,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261231-04 | 2026-12-31 | 審查提示可用 Shift+H 反向跨檔 | #done #review #navigation #i18n #perf |
 | U-20261231-05 | 2026-12-31 | 跟著影片審查免運條件、還原測試並重現錯誤 | #done #review #python #docs |
 | U-20261231-06 | 2026-12-31 | 三語導覽與兩支 Facebook 短片附可編輯字幕 | #done #docs #python |
+| U-20261231-07 | 2026-12-31 | 審查分辨測試定義與說明字串裡的範例 | #done #review #tests #perf |

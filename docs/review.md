@@ -102,6 +102,8 @@ The shortcuts wrap around and skip files without a marker.
 - Only problems and lines that did not run wait until you select a file. This starts the language server if needed. Other hints appear in the file list immediately.
 - If the test count drops without a skip in the report, press `H` to look for `__test__ = False`. In the same environment, run
   `pytest --collect-only -q` to check which cases pytest found and `pytest -rs` to see why it skipped any.
+- Putting triple quotes around a test can also take it out of the run. The removal hint takes you to the definition inside the string.
+  Editing a code sample in a docstring leaves the test list alone.
 - If a warning disappears, press `H` to check whether the change silenced it. For example, replacing `# noqa: F401` with `# noqa` broadens the exclusion.
   Within one change, each matching directive in the old text cancels one in the new text. Editing just the surrounding code keeps the hint quiet.
 - If the file changed after coverage was measured, the window says so instead of marking the wrong lines. Measure again to see them.

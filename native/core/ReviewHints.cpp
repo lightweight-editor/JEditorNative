@@ -125,54 +125,70 @@ struct FoundTest {
     int line = 0;
 };
 
-QList<FoundTest> testsIn(const QStringList& lines) {
-    static const QRegularExpression definition(QStringLiteral(R"(^(\s*)(?:async\s+)?(def|class)\s+(\w+))"));
-    QList<FoundTest> tests;
-    QString owner;
-    qsizetype ownerIndent = -1;
-    for (int i = 0; i < lines.size(); ++i) {
-        const auto found = definition.match(lines.at(i));
-        if (!found.hasMatch()) {
-            continue;
+int lostTestLine(const QList<DiffHunk>& changes, int line, bool testFile) {
+    int unchangedLineOffset = 0;
+    for (const DiffHunk& change : changes) {
+        if (line < change.baseStart) {
+            break;
         }
-        const qsizetype indent = found.capturedLength(1);
-        if (indent <= ownerIndent) {
-            owner.clear();
-            ownerIndent = -1;
+        const int baseEnd = change.baseStart + change.baseCount;
+        if (line < baseEnd) {
+            return change.currentStart + std::min(line - change.baseStart, std::max(change.currentCount - 1, 0));
         }
-        const QString name = found.captured(3);
-        if (found.capturedView(2) == u"class") {
-            owner = name;
-            ownerIndent = indent;
-        } else if (name.startsWith(QStringLiteral("test"))) {
-            tests.append({owner.isEmpty() ? name : owner + QStringLiteral("::") + name, name, i});
-        }
+        unchangedLineOffset = change.currentStart + change.currentCount - baseEnd;
     }
-    return tests;
-}
-
-/// 並排時和左邊這一行同一列的右邊那一行，超過就是最後一行 / The right line in the same row as this left line, or the last one of the change.
-int besideOldLine(const DiffHunk& change, int line) {
-    return change.currentStart + std::clamp(line - change.baseStart, 0, std::max(change.currentCount - 1, 0));
+    return testFile && !changes.isEmpty() ? line + unchangedLineOffset : -1;
 }
 
 bool isInside(const QList<DiffHunk>& changes, int line) {
     return std::any_of(changes.cbegin(), changes.cend(), [line](const DiffHunk& change) { return line >= change.currentStart && line < change.currentStart + change.currentCount; });
 }
 
-// 多行字串可能從修改範圍外開始。兩側各掃一次，只在改動的行找提示。
-// A multiline string can start outside a hunk. Scan each side once, checking for hints only on changed lines.
 class PythonScanner {
 public:
     PythonScanner(QStringView text, bool testFile) : rest_(text), testFile_(testFile) {}
+
+    QList<FoundTest> tests() {
+        static const QRegularExpression definition(QStringLiteral(R"(^(\s*)(?:async\s+)?(def|class)\s+(\w+))"));
+        QList<FoundTest> result;
+        QString owner;
+        qsizetype ownerIndent = -1;
+        for (; !rest_.isEmpty(); ++line_) {
+            const QStringView line = takeLine();
+            const bool quoted = !quote_.isEmpty();
+            scan(line, {}, nullptr);
+            if (quoted) {
+                continue;
+            }
+            const QStringView code = line.trimmed();
+            if (!code.startsWith(u"def") && !code.startsWith(u"class") && !code.startsWith(u"async")) {
+                continue;
+            }
+            const auto found = definition.matchView(line);
+            if (!found.hasMatch()) {
+                continue;
+            }
+            const qsizetype indent = found.capturedLength(1);
+            if (indent <= ownerIndent) {
+                owner.clear();
+                ownerIndent = -1;
+            }
+            if (found.capturedView(2) == u"class") {
+                owner = found.captured(3);
+                ownerIndent = indent;
+            } else if (found.capturedView(3).startsWith(u"test")) {
+                const QString name = found.captured(3);
+                result.append({owner.isEmpty() ? name : owner + QStringLiteral("::") + name, name, line_});
+            }
+        }
+        return result;
+    }
 
     void visit(int start, int count, const auto& report) {
         static const QRegularExpression directive = pattern(
             R"(#\s*(?:(?:(?:ruff|flake8)\s*:\s*)?noqa\b(?:\s*:\s*[a-z]+\d*(?:\s*,\s*[a-z]+\d*)*)?|(?:type|pyright)\s*:\s*ignore\b(?:\s*\[[^\]#]*\])?))");
         for (; line_ < start + count && !rest_.isEmpty(); ++line_) {
-            const qsizetype end = rest_.indexOf(u'\n');
-            const QStringView line = end < 0 ? rest_ : rest_.first(end);
-            rest_ = end < 0 ? QStringView{} : rest_.sliced(end + 1);
+            const QStringView line = takeLine();
             const bool changed = line_ >= start;
             const TestHintCandidates candidates{
                 changed && testFile_ ? line.indexOf(u"__test__") : -1,
@@ -191,6 +207,13 @@ public:
     }
 
 private:
+    QStringView takeLine() {
+        const qsizetype end = rest_.indexOf(u'\n');
+        const QStringView line = end < 0 ? rest_ : rest_.first(end);
+        rest_ = end < 0 ? QStringView{} : rest_.sliced(end + 1);
+        return line;
+    }
+
     qsizetype scan(QStringView line, TestHintCandidates candidates, std::optional<ReviewHint::Kind>* kind) {
         constexpr qsizetype kTriple = 3;
         qsizetype code = 0;
@@ -295,24 +318,24 @@ QList<ReviewHint> textHints(const QString& path, const QString& before, const QS
 
 TestChanges testChanges(const QString& oldPath, const QString& path, const QString& before, const QString& after, const QList<DiffHunk>& changes) {
     TestChanges result;
-    const QList<FoundTest> old = isTestFile(oldPath) ? testsIn(before.split(u'\n')) : QList<FoundTest>();
-    const QList<FoundTest> current = isTestFile(path) ? testsIn(after.split(u'\n')) : QList<FoundTest>();
+    const bool testFile = isTestFile(path);
+    const QList<FoundTest> testsBefore = isTestFile(oldPath) ? PythonScanner(before, true).tests() : QList<FoundTest>();
+    const QList<FoundTest> testsAfter = testFile ? PythonScanner(after, true).tests() : QList<FoundTest>();
     QHash<QString, int> left;
     QSet<QString> kept;
-    for (const FoundTest& test : old) {
+    for (const FoundTest& test : testsBefore) {
         ++left[test.function];
     }
-    for (const FoundTest& test : current) {
+    for (const FoundTest& test : testsAfter) {
         kept.insert(test.name);
         if (--left[test.function] < 0) {
             result.gained.append(test.function);
         }
     }
-    for (const FoundTest& test : old) {
+    for (const FoundTest& test : testsBefore) {
         if (left.value(test.function) > 0 && !kept.contains(test.name)) {
             --left[test.function];
-            const auto change = std::find_if(changes.cbegin(), changes.cend(), [&test](const DiffHunk& each) { return test.line >= each.baseStart && test.line < each.baseStart + each.baseCount; });
-            result.lost.append({test.name, change != changes.cend() ? besideOldLine(*change, test.line) : -1});
+            result.lost.append({test.name, lostTestLine(changes, test.line, testFile)});
         }
     }
     return result;
