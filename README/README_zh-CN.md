@@ -1,9 +1,7 @@
 # JEditor Native
 
-AI 写 Python 时，人用来审查、调试和接手的轻量工作台，适用于 Windows、Linux 和 macOS。
-
-启动后约一秒就能看到第一个修改，连同语言服务器约用 75 MB 私有内存，可以一直开在 AI 程序旁边，也可以只在要看的时候打开。想自己动手时，它就是一套 Python
-IDE，默认快捷键、工具窗口和重构功能都和 PyCharm 相同。
+在同一个 Python 编辑器里审查代理的修改、调试失败的测试，再接手修复。JEditor Native 会记住你看过的修改，即使代理已经提交也能继续审查。
+支持 Windows、Linux 和 macOS，默认沿用 PyCharm 快捷键。
 
 **[使用指南（英文）](https://lightweight-editor.github.io/JEditorNative/)** ·
 [下载](https://github.com/lightweight-editor/JEditorNative/releases/latest) ·
@@ -11,11 +9,11 @@ IDE，默认快捷键、工具窗口和重构功能都和 PyCharm 相同。
 
 [![代理列表、有提示与意见的审查、在调试器里看失败的测试，最后提交](../docs/assets/images/intro-zh-cn.webp)](https://lightweight-editor.github.io/JEditorNative/assets/video/intro-zh-cn.mp4)
 
-*[观看完整视频](https://lightweight-editor.github.io/JEditorNative/assets/video/intro-zh-cn.mp4)，57 秒，没有声音。*
+[打开 GIF 动图](../docs/assets/images/intro-zh-cn.gif) · [观看完整视频（57 秒，无声）](https://lightweight-editor.github.io/JEditorNative/assets/video/intro-zh-cn.mp4) · [操作示例](#操作示例)
 
 ## 下载
 
-从 **[最新的发行版本](https://github.com/lightweight-editor/JEditorNative/releases/latest)** 下载适合你系统的文件。不需要 Python、Qt 或编译器。
+从 **[最新的发行版本](https://github.com/lightweight-editor/JEditorNative/releases/latest)** 下载适合你系统的文件。编辑器可以独立启动。要运行 Python 程序，请先在项目中选择解释器。
 
 | 系统 | 文件 | 启动方式 |
 | --- | --- | --- |
@@ -25,6 +23,53 @@ IDE，默认快捷键、工具窗口和重构功能都和 PyCharm 相同。
 | macOS 15 及以上，Apple 芯片 | `…-macos-arm64.zip` | 把 App 移到“应用程序”。它没有经过公证，需要在“隐私与安全性”中允许一次。 |
 
 Linux 安装包需要 glibc 2.38 或更高版本，例如 Ubuntu 24.04 或 Debian 13。详细步骤、可选的程序和各系统的差别见[安装](../docs/install.md)（英文）。
+
+## 操作示例
+
+### 审查 Git 项目中的修改
+
+打开有修改的项目，按 `Ctrl+Alt+Shift+K`。如果已将 `JEditorNative` 加入 PATH，也可以在项目目录中运行
+`JEditorNative --review`。首次审查会将当前文件与最近一次提交进行比较。
+
+1. 按 `H` 逐条查看提示，例如这次修改跳过了哪个测试。
+2. 在需要评论的那一行按 `C`，输入“优惠券过期时会怎么处理？”，再按 `Ctrl+Enter` 保存。
+3. 确认没问题后按 `M` 标为已读。编辑器会自动跳到下一处还没看过的修改。
+
+[查看审查流程，将意见发给代理（英文）](../docs/review-ai-changes.md)
+
+### 运行折扣计算，观察两次调用的区别
+
+选择“新建项目…”，在“设置 › Python 解释器”中选择解释器，将以下代码保存为 `main.py`。
+
+```python
+def discount(amount, code):
+    if code == "WELCOME10":
+        return amount * 0.10
+    return 0.0
+
+
+print(discount(80, "WELCOME10"))
+print(discount(80, "EXPIRED"))
+```
+
+按 `Ctrl+Shift+F10`，“运行”窗口会依次显示 `8.0` 和 `0.0`。点击 `if code` 这一行左侧的空白处设置断点，再按
+`Ctrl+Shift+F9`。第一次暂停时，`code` 是 `"WELCOME10"`。按 `F9` 继续，第二次就会看到 `"EXPIRED"`。
+首次调试时，编辑器可能会询问是否安装 `debugpy`。[第一个项目教程（英文）](../docs/first-project.md)
+
+### 复现单独运行能通过、一起运行却失败的测试
+
+先安装 Git、Python 和 pytest。在 JEditor Native 源代码目录中运行以下命令，练习用的 `refund-practice` 文件夹必须尚未存在。
+
+```sh
+python exe/agent_rehearsal.py ../refund-practice
+cd ../refund-practice/integration
+python -m pytest -q test_order.py -k test_refund
+python -m pytest -q test_order.py
+```
+
+单独运行退款测试会通过。运行整个文件时，第一个测试把另一位顾客的币种设为 JPY，退款测试就收到 JPY，预期的却是 TWD。
+跟着[三棵工作树的练习（英文）](../docs/collaboration-ai.md#practice-with-three-worktrees)，从另外两棵工作树引入修复和回归测试。
+整个练习都能在本地完成，无需启动代理。
 
 ## 能做什么
 
@@ -87,7 +132,7 @@ Linux 安装包需要 glibc 2.38 或更高版本，例如 Ubuntu 24.04 或 Debia
 使用指南有[英文版](https://lightweight-editor.github.io/JEditorNative/)和[繁体中文版](https://lightweight-editor.github.io/JEditorNative/zh-TW/)，
 源文件在 [`docs/`](../docs/index.md)。界面本身可以切换成简体中文。
 
-| | |
+| 目标 | 说明文档 |
 | --- | --- |
 | 入门 | [安装](../docs/install.md) · [第一个项目](../docs/first-project.md) · [窗口界面](../docs/interface.md) · [快捷键](../docs/shortcuts.md) |
 | 写代码 | [编辑](../docs/editing.md) · [导航与搜索](../docs/navigation.md) · [代码智能](../docs/code-intelligence.md) |

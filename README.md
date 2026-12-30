@@ -1,10 +1,7 @@
 # JEditor Native
 
-A lightweight workbench for the Python code that AI writes: review it, debug it and take over. For Windows, Linux and macOS.
-
-It shows the first change about a second after you start it and needs about 75 MB of private memory with its language
-server, so it can stay open beside your AI program or be opened only for a look. When you want to work by hand, it is a Python IDE
-with PyCharm's default shortcuts, tool windows and refactorings.
+Review an agent's changes, debug a failing test and finish the fix in one Python editor for Windows, Linux and macOS.
+JEditor Native remembers the changes you have seen, even across commits. It uses PyCharm's default shortcuts.
 
 **[User guide](https://lightweight-editor.github.io/JEditorNative/)** ·
 [Download](https://github.com/lightweight-editor/JEditorNative/releases/latest) ·
@@ -12,12 +9,12 @@ with PyCharm's default shortcuts, tool windows and refactorings.
 
 [![The list of agents, a review with hints and a comment, a failed test in the debugger, and the commit](docs/assets/images/intro-en.webp)](https://lightweight-editor.github.io/JEditorNative/assets/video/intro-en.mp4)
 
-*[Watch the whole video](https://lightweight-editor.github.io/JEditorNative/assets/video/intro-en.mp4): 57 seconds, no sound.*
+[Open the animated GIF](docs/assets/images/intro-en.gif) · [Watch the full video (57 seconds, silent)](https://lightweight-editor.github.io/JEditorNative/assets/video/intro-en.mp4) · [Try the examples](#examples)
 
 ## Download
 
 Get the file for your system from the **[latest release](https://github.com/lightweight-editor/JEditorNative/releases/latest)**.
-You need no Python, Qt or compiler.
+The editor runs on its own. To run Python code, select a Python interpreter in your project.
 
 | System | File | Start |
 | --- | --- | --- |
@@ -28,6 +25,53 @@ You need no Python, Qt or compiler.
 
 The Linux packages need glibc 2.38 or newer, such as Ubuntu 24.04 or Debian 13. [Install](docs/install.md) has the details,
 the optional programs and the differences between systems.
+
+## Examples
+
+### Review a change in a Git project
+
+Open a project with changes and press `Ctrl+Alt+Shift+K`. If `JEditorNative` is on your PATH, you can also
+run `JEditorNative --review` in the project folder. The first review compares your files with the latest commit.
+
+1. Press `H` to move between hints, such as a test that someone skipped.
+2. To leave a comment on a line, press `C`, type “What happens if the coupon has expired?” and press `Ctrl+Enter`.
+3. Press `M` to mark the current change as seen. The next unseen change opens automatically.
+
+[Review changes and send comments to an agent](docs/review-ai-changes.md)
+
+### Run and debug a discount calculation
+
+Choose **New Project…**, select a Python interpreter in **Settings › Python Interpreter** and save this as `main.py`.
+
+```python
+def discount(amount, code):
+    if code == "WELCOME10":
+        return amount * 0.10
+    return 0.0
+
+
+print(discount(80, "WELCOME10"))
+print(discount(80, "EXPIRED"))
+```
+
+Press `Ctrl+Shift+F10`. The **Run** window shows `8.0` and then `0.0`. Click the gutter beside `if code`
+and press `Ctrl+Shift+F9`. At the first stop, `code` is `"WELCOME10"`. Press `F9` to see it change to `"EXPIRED"`.
+The editor may offer to install `debugpy` on the first run. [First project walkthrough](docs/first-project.md)
+
+### Reproduce a test that fails only in a suite
+
+With Git, Python and pytest installed, run this from the JEditor Native source folder. Use a new destination.
+
+```sh
+python exe/agent_rehearsal.py ../refund-practice
+cd ../refund-practice/integration
+python -m pytest -q test_order.py -k test_refund
+python -m pytest -q test_order.py
+```
+
+The refund test passes alone. In the full file, the first test sets another customer's currency to JPY.
+The refund then returns JPY instead of TWD. The [three-worktree exercise](docs/collaboration-ai.md#practice-with-three-worktrees)
+shows how to apply the fix and a regression test from the two other worktrees. The exercise runs locally without an agent.
 
 ## What it does
 
@@ -94,7 +138,7 @@ you are done: language servers, debuggers, notebook kernels, and these helpers.
 
 The [user guide](https://lightweight-editor.github.io/JEditorNative/) is also in [`docs/`](docs/index.md).
 
-| | |
+| Goal | Guides |
 | --- | --- |
 | Begin | [Install](docs/install.md) · [Your first project](docs/first-project.md) · [The window](docs/interface.md) · [Shortcuts](docs/shortcuts.md) |
 | Write code | [Editing](docs/editing.md) · [Navigation and search](docs/navigation.md) · [Code intelligence](docs/code-intelligence.md) |
