@@ -108,6 +108,20 @@
 | 06:12 | 修正後，照原順序重跑 | `pytest` / `integration` | 先確認換幣不再影響退款，再跑完整組態。核對下游修改與驗收條件。 |
 | 06:18 | 換你的專案試試 | `MIT` | 開啟專案，按 Ctrl + Alt + Shift + K，看看上次審查後改了什麼。片尾的 QR Code 可開啟最新版下載頁。 |
 
+## 動手試試免運案例
+
+這是影片開頭和兩支 Facebook 短片中的專案。先備妥 Git、Python 和 pytest，在原始碼根目錄指定一個還不存在的資料夾。
+
+~~~sh
+python exe/agent_rehearsal.py ../shipping-practice --shipping
+~~~
+
+建立成功後進入 `../shipping-practice`，執行 `python -m pytest -q -rs`。先看哪一項被略過，再用 JEditor Native 開啟該資料夾。
+
+1. 按 `Ctrl+Alt+Shift+K` 開啟審查，按 `H` 找到 `test_free_shipping` 上方的 `@pytest.mark.skip`。
+2. 按 `R` 還原這一處，再跑一次 pytest。50 元的訂單應該免運，測試卻收到 5 元運費。按 `U` 可復原剛才的還原。
+3. 保持測試啟用，把 `shipping.py` 裡的 `>` 改回 `>=` 並存檔。重跑應看到 `3 passed`。最後刪掉測試檔中用不到的 `import pytest`，兩個檔案就都回到原版。
+
 ## 動手試試退款案例
 
 用原始碼裡的練習腳本建立本機倉庫和三棵工作樹。先備妥 Git、Python 和 pytest，再指定一個還不存在的資料夾。

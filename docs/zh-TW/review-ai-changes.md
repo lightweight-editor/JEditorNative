@@ -11,6 +11,22 @@ nav_order: 3.5
 
 ![審查視窗，提示有一個測試被略過](../assets/images/review-zh-tw.png)
 
+## 試試影片裡的免運案例
+
+準備好 Git、Python 和 pytest 後，從 JEditor Native 原始碼根目錄執行下列指令。請指定一個還不存在的資料夾。
+
+```powershell
+python exe/agent_rehearsal.py ../shipping-practice --shipping
+```
+
+建立成功後，進入 `../shipping-practice` 執行 `python -m pytest -q -rs`。兩項通過，還有一項被略過。這份練習只有一個本機倉庫，不需要連線到代理。
+
+1. 在練習資料夾執行 `JEditorNative --review`，按 `H` 找到 `test_free_shipping` 的略過標記。按 `R` 還原這一處。
+2. 再跑一次 pytest。49 元和 60 元的訂單仍然通過，剛好 50 元的訂單卻多收 5 元。到 `shipping.py` 的條件判斷設中斷點，偵錯這項失敗的測試。
+3. 把 `total > FREE_AT` 改回 `total >= FREE_AT`，移除測試檔裡用不到的 `import pytest`，存檔並重跑。確認看到 `3 passed`。
+
+要練習多人接手，接著試試[退款案例](collaboration-ai.md#用三棵工作樹練習接手)。
+
 ## 代理開始之前
 
 不需要任何準備，第一次審查會和上次提交比較。有兩件事會更順手：

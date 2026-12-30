@@ -32,4 +32,13 @@
 
 五支影片都使用 MP4、H.264、30 fps 和 AAC 立體聲。音軌只有配樂，靜音也能看懂完整操作。
 
+## 跟著影片動手做
+
+在原始碼根目錄執行[練習腳本](../exe/agent_rehearsal.py)。請準備 Git、Python 和 pytest，兩個練習各指定一個還不存在的資料夾。腳本只建立本機倉庫，執行測試和開啟編輯器的時機由你決定。
+
+| 從哪裡開始 | 建立練習 | 跟著操作 |
+| --- | --- | --- |
+| 00:00 · 滿 50 元免運 | `python exe/agent_rehearsal.py ../shipping-practice --shipping` | [找回被略過的測試](Tour/JEditor-Native-zh-TW.md#動手試試免運案例) |
+| 05:36 · 退款幣別 | `python exe/agent_rehearsal.py ../refund-practice` | [比較三棵工作樹](Tour/JEditor-Native-zh-TW.md#動手試試退款案例) |
+
 [下載 JEditor Native](https://github.com/lightweight-editor/JEditorNative/releases/latest) · [繁體中文使用指南](https://lightweight-editor.github.io/JEditorNative/zh-TW/)

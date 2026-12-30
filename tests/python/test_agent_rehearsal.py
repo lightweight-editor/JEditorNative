@@ -1,4 +1,4 @@
-"""在新工作樹驗證退款重現步驟 / Exercise the refund scenario in fresh worktrees."""
+"""在新倉庫重現運費與退款問題 / Reproduce the shipping and refund bugs in fresh repositories."""
 
 from __future__ import annotations
 
@@ -49,6 +49,54 @@ def run_tests(folder, *nodes, expected=0):
     )
     assert result.returncode == expected, result.stdout + result.stderr
     return result.stdout
+
+
+def test_shipping_review_reveals_the_boundary_failure(tmp_path):
+    root = tmp_path / "滿額免運 demo"
+    trap = tmp_path / "other"
+    trap.mkdir()
+    result = prepare(
+        root, "--shipping", GIT_DIR=str(trap / ".git"), GIT_WORK_TREE=str(trap),
+        GIT_INDEX_FILE=str(trap / "index"), PYTHONIOENCODING="cp1252",
+    )
+    assert result.returncode == 0, result.stderr
+    assert not list(trap.iterdir())
+    assert str(root) in result.stdout.decode("utf-8")
+    assert not git(root, "remote")
+    assert git(root, "rev-list", "--count", "HEAD") == "1"
+    assert not git(root, "diff", "--cached", "--name-only")
+    assert git(root, "diff", "--name-only").splitlines() == ["shipping.py", "test_shipping.py"]
+    assert b"2 passed, 1 skipped" in run_tests(root)
+    assert b"1 skipped" in run_tests(root, "test_shipping.py::test_free_shipping")
+    tests = root / "test_shipping.py"
+    tests.write_bytes(tests.read_bytes().replace(b"@pytest.mark.skip\n", b""))
+    failed = run_tests(root, expected=1)
+    assert b"test_free_shipping" in failed and b"assert 5 == 0" in failed
+    assert b"1 failed, 2 passed" in failed
+    source = root / "shipping.py"
+    source.write_bytes(source.read_bytes().replace(b"total > FREE_AT", b"total >= FREE_AT"))
+    assert b"3 passed" in run_tests(root)
+    tests.write_bytes(tests.read_bytes().replace(b"import pytest\n", b""))
+    assert not git(root, "status", "--porcelain")
+
+
+def test_shipping_never_replaces_existing_files(tmp_path):
+    root = tmp_path / "practice"
+    root.mkdir()
+    assert b"already exists" in prepare(root, "--shipping").stderr
+    keep = root / "shipping.py"
+    keep.write_bytes(b"original")
+    result = prepare(root, "--shipping")
+    assert result.returncode != 0 and b"already exists" in result.stderr
+    assert list(root.iterdir()) == [keep]
+    assert keep.read_bytes() == b"original"
+
+
+@pytest.mark.parametrize("other", ["--for-agents", "--check", "--json"])
+def test_shipping_cannot_be_mixed_with_refund_options(tmp_path, other):
+    root = tmp_path / "practice"
+    assert prepare(root, "--shipping", other).returncode != 0
+    assert not root.exists()
 
 
 def test_reproduce_compare_and_take_over_two_changes(tmp_path):

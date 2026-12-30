@@ -108,6 +108,20 @@ The video uses on-screen explanations and instrumental music. The shortcuts belo
 | 06:12 | Repeat the original order | `pytest` / `integration` | Replay the sequence and run the full suite. Check downstream edits and acceptance criteria. |
 | 06:18 | Try it on your project | `MIT` | Open a project. Press Ctrl + Alt + Shift + K to review changes since your last pass. The last frame links to the latest release. |
 
+## Try the shipping example
+
+Reproduce the opening scene and both Facebook clips. You need Git, Python and pytest. From the source root, choose a destination that does not exist yet.
+
+~~~sh
+python exe/agent_rehearsal.py ../shipping-practice --shipping
+~~~
+
+After the script succeeds, go to `../shipping-practice` and run `python -m pytest -q -rs`. Check which test was skipped, then open that folder in JEditor Native.
+
+1. Press `Ctrl+Alt+Shift+K` to open Review, then `H` to find `@pytest.mark.skip` above `test_free_shipping`.
+2. Press `R` to revert that change and run pytest again. Shipping on a $50 order should be free, but the test finds a $5 charge. In Review, `U` undoes the revert.
+3. Keep the test enabled. Change `>` back to `>=` in `shipping.py`, save and run again. Expect `3 passed`. Remove the unused `import pytest` to leave both files as they were in the original commit.
+
 ## Practise the refund example
 
 Use the rehearsal script from the source tree. It creates a local repository with three worktrees. You need Git, Python and pytest. Choose a new destination folder.

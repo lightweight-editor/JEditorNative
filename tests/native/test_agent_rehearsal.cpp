@@ -4,9 +4,13 @@
 #include "core/RunConfig.h"
 #include "core/SequencePackage.h"
 #include "ui/CodeEditor.h"
+#include "ui/MainWindow.h"
+#include "ui/ReviewPanel.h"
 #include "ui/SequenceRuns.h"
 #include "ui/SequenceTransfer.h"
 #include "ui/TestsPanel.h"
+
+#include "RestoreWorkingDirectory.h"
 
 #include <QComboBox>
 #include <QLabel>
@@ -175,6 +179,53 @@ void verifyFix(je::TestsPanel& panel, const je::SequenceSample& before) {
 class TestAgentRehearsal : public QObject {
     Q_OBJECT
 private slots:
+    void shippingReviewFindsAndRestoresOnlyTheSkip() {
+        const auto python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (!QFileInfo::exists(python) || QStandardPaths::findExecutable("git").isEmpty()) QSKIP("requires python and git");
+        QTemporaryDir sandbox;
+        QVERIFY(sandbox.isValid());
+        const auto root = sandbox.filePath("shipping demo");
+        QProcess prepare;
+        prepare.start(python, {QStringLiteral(JEDITOR_REHEARSAL_SCRIPT), root, "--shipping"});
+        QVERIFY(prepare.waitForFinished(kTimeoutMs));
+        QVERIFY2(!prepare.exitCode(), prepare.readAllStandardError().constData());
+        const auto check = root + "/test_shipping.py";
+        const auto charge = root + "/shipping.py";
+        const auto skipped = je::readCopy(check);
+        const auto broken = je::readCopy(charge);
+        QVERIFY(skipped.contains("@pytest.mark.skip"));
+        QVERIFY(broken.contains("total > FREE_AT"));
+        const RestoreWorkingDirectory restore;
+        je::MainWindow window;
+        window.show();
+        window.startWith(root);
+        window.showReview();
+        auto* panel = window.findChild<je::ReviewPanel*>();
+        QVERIFY(panel);
+        QTRY_VERIFY_WITH_TIMEOUT(panel->hasShownDifference(), kTimeoutMs);
+        QCOMPARE(panel->review().files.size(), 2);
+        QSignalSpy shown(panel, &je::ReviewPanel::differenceShown);
+        QTest::keyClick(panel, Qt::Key_H);
+        QTRY_VERIFY_WITH_TIMEOUT(!shown.isEmpty(), kTimeoutMs);
+        QCOMPARE(panel->currentFile(), 1);
+        const auto file = panel->review().files.at(panel->currentFile());
+        QCOMPARE(file.change.path, QString("test_shipping.py"));
+        QCOMPARE(file.hints.size(), 1);
+        QCOMPARE(file.hints.first().kind, je::ReviewHint::Kind::SkippedTest);
+        QSignalSpy messages(panel, &je::ReviewPanel::message);
+        QTest::keyClick(panel, Qt::Key_R);
+        QTRY_COMPARE_WITH_TIMEOUT(messages.size(), 1, kTimeoutMs);
+        const auto enabled = QByteArray(skipped).replace("@pytest.mark.skip\n", "");
+        QCOMPARE(je::readCopy(check), enabled);
+        QCOMPARE(je::readCopy(charge), broken);
+        QTRY_VERIFY_WITH_TIMEOUT(!panel->isLoading() && panel->review().files.value(1).hints.isEmpty(), kTimeoutMs);
+        QTest::keyClick(panel, Qt::Key_U);
+        QTRY_COMPARE_WITH_TIMEOUT(messages.size(), 2, kTimeoutMs);
+        QCOMPARE(je::readCopy(check), skipped);
+        QCOMPARE(je::readCopy(charge), broken);
+        QTRY_COMPARE_WITH_TIMEOUT(panel->review().files.value(1).hints.size(), 1, kTimeoutMs);
+    }
+
     void assignmentFilesOnlyMatchTheirOwnSequence() {
         const auto python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
         if (!QFileInfo::exists(python) || QStandardPaths::findExecutable("git").isEmpty()) QSKIP("requires python and git");

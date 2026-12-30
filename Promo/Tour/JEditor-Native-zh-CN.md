@@ -108,6 +108,20 @@
 | 06:12 | 修正后，照原顺序重新运行 | `pytest` / `integration` | 先确认换币不再影响退款，再跑完整配置。核对下游修改与验收条件。 |
 | 06:18 | 换你的项目试试 | `MIT` | 打开项目，按 Ctrl + Alt + Shift + K，看看上次审查后改了什么。片尾的二维码可以打开最新版下载页面。 |
 
+## 动手试试免运费用例
+
+这是视频开头和两条 Facebook 短片中的项目。先准备好 Git、Python 和 pytest，在源代码根目录指定一个不存在的文件夹。
+
+~~~sh
+python exe/agent_rehearsal.py ../shipping-practice --shipping
+~~~
+
+创建成功后进入 `../shipping-practice`，运行 `python -m pytest -q -rs`。先看哪个测试被跳过，再用 JEditor Native 打开该文件夹。
+
+1. 按 `Ctrl+Alt+Shift+K` 打开审查，按 `H` 找到 `test_free_shipping` 上方的 `@pytest.mark.skip`。
+2. 按 `R` 还原这一处，再跑一次 pytest。50 元的订单应该免运费，实际却收了 5 元。按 `U` 可以撤销刚才的还原。
+3. 保持测试启用，把 `shipping.py` 中的 `>` 改回 `>=` 并保存。重新运行应看到 `3 passed`。最后删除测试文件中用不到的 `import pytest`，两个文件就都回到了原版。
+
 ## 动手试试退款用例
 
 用源代码中的练习脚本创建本地仓库和三棵工作树。先准备好 Git、Python 和 pytest，再指定一个不存在的文件夹。

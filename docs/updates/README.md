@@ -201,3 +201,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261231-02 | 2026-12-31 | 審查時找出可能少跑的 Python 測試 | #done #review #python #i18n #perf |
 | U-20261231-03 | 2026-12-31 | 修正組合鍵誤開隨處搜尋或 Run Anything | #done #navigation #ui #perf |
 | U-20261231-04 | 2026-12-31 | 審查提示可用 Shift+H 反向跨檔 | #done #review #navigation #i18n #perf |
+| U-20261231-05 | 2026-12-31 | 跟著影片審查免運條件、還原測試並重現錯誤 | #done #review #python #docs |

@@ -11,6 +11,23 @@ terminal.
 
 ![The Review window with a hint about a skipped test](assets/images/review-en.png)
 
+## Try the shipping example from the tour
+
+With Git, Python and pytest installed, run this from the JEditor Native source root. Choose a folder that does not yet exist.
+
+```powershell
+python exe/agent_rehearsal.py ../shipping-practice --shipping
+```
+
+Once the script succeeds, go to `../shipping-practice` and run `python -m pytest -q -rs`. Two tests pass and one is skipped.
+This exercise uses one local repository. You can work through it without an agent.
+
+1. Run `JEditorNative --review` in the exercise folder. Press `H` to find the skip above `test_free_shipping`. Press `R` to revert that change.
+2. Run pytest again. The $49 and $60 orders still pass. The $50 order gets a $5 fee. Set a breakpoint on the condition in `shipping.py` and debug the failed test.
+3. Change `total > FREE_AT` back to `total >= FREE_AT`. Remove the unused `import pytest` in the test file, save and run again. Check for `3 passed`.
+
+For a handoff across worktrees, try the [refund example](collaboration-ai.md#practice-with-three-worktrees).
+
 ## Before the agent starts
 
 Nothing is required: your first review compares with the last commit. Two things help:
