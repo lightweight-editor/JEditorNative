@@ -13,7 +13,6 @@
 #include <QComboBox>
 #include <QDateTime>
 #include <QDir>
-#include <QFileInfo>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -205,8 +204,7 @@ QWidget* AgentPanel::createAgents() {
 }
 
 QString AgentPanel::pendingText(const AgentSession& agent) const {
-    const QString folder = QFileInfo(agent.folder).fileName();
-    QStringList details{folder.isEmpty() ? agent.folder : folder, timeAgo(agent.since)};
+    QStringList details{agentFolderLabel(agent.folder), timeAgo(agent.since)};
     QString summary = agent.message;
     if (summary.isEmpty()) {
         for (const ListedAgent& row : watch_->agents()) {
@@ -361,8 +359,7 @@ void AgentPanel::showAgents() {
 void AgentPanel::showRow(int row, const ListedAgent& agent) {
     const AgentSession& session = agent.session;
     const UsageTotal used = usage_->conversation(agent.conversation);
-    const QString folder = QFileInfo(session.folder).fileName();
-    QStringList parts{tr("%1, %2").arg(folder.isEmpty() ? tr("unknown") : folder, timeAgo(session.since))};
+    QStringList parts{tr("%1, %2").arg(agentFolderLabel(session.folder), timeAgo(session.since))};
     QStringList tip{QDir::toNativeSeparators(session.folder)};
     if (!agent.distribution.isEmpty()) {
         parts.append(tr("WSL: %1").arg(agent.distribution));
@@ -401,8 +398,7 @@ void AgentPanel::showRow(int row, const ListedAgent& agent) {
 
 void AgentPanel::showResting(int row, const PastConversation& conversation) {
     const UsageTotal used = usage_->conversation(conversation.conversation);
-    const QString folder = QFileInfo(conversation.folder).fileName();
-    QStringList parts{tr("%1, %2").arg(folder.isEmpty() ? tr("unknown") : folder, timeAgo(QDateTime::fromMSecsSinceEpoch(conversation.modified)))};
+    QStringList parts{tr("%1, %2").arg(agentFolderLabel(conversation.folder), timeAgo(QDateTime::fromMSecsSinceEpoch(conversation.modified)))};
     if (!used.isEmpty()) {
         parts.append(costText(used));
     }

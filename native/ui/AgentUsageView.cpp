@@ -40,6 +40,9 @@ QThreadPool* usagePool() {
 }
 
 QString lineName(const UsageLine& line, UsageGroup group) {
+    if (group == UsageGroup::Project) {
+        return agentFolderLabel(line.name);
+    }
     if (line.name.isEmpty()) {
         // 沒有寫模型的，至少知道是哪個代理 / Without a model, at least the agent is known.
         return line.agent.isEmpty() ? AgentUsageView::tr("unknown") : line.agent;
@@ -47,11 +50,22 @@ QString lineName(const UsageLine& line, UsageGroup group) {
     if (group == UsageGroup::Day) {
         return QLocale().toString(QDate::fromString(line.name, Qt::ISODate), QLocale::ShortFormat);
     }
-    const QString last = QFileInfo(line.name).fileName();
-    return group == UsageGroup::Project && !last.isEmpty() ? last : line.name;
+    return line.name;
 }
 
 }  // namespace
+
+QString agentFolderLabel(const QString& folder) {
+    if (folder.isEmpty()) {
+        return AgentUsageView::tr("Folder unavailable");
+    }
+    const QString path = QDir::fromNativeSeparators(folder);
+    if (path.endsWith(u":/")) {
+        return QDir::toNativeSeparators(path);
+    }
+    const QString name = QFileInfo(QDir::cleanPath(path)).fileName();
+    return name.isEmpty() ? path : name;
+}
 
 QString costText(const UsageTotal& total) {
     if (total.cost <= 0) {

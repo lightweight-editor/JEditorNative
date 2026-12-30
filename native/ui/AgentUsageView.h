@@ -21,6 +21,7 @@ namespace je {
 /// 「$1.23」；價格不全時後面加上 +，完全不知道時說不知道 / "$1.23", with a + when some prices are missing, or a word when none is known.
 QString costText(const UsageTotal& total);
 QString usageDetails(const UsageTotal& total);
+QString agentFolderLabel(const QString& folder);
 
 /// 代理用掉的 token 與估計花費，全部來自代理自己留在這台電腦的紀錄。只在看得到時才讀，關掉就把資料放掉。
 /// The tokens that agents used and the estimated cost, all from the logs the agents keep on this computer. It reads only while it can be

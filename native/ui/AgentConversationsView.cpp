@@ -9,7 +9,6 @@
 
 #include <QComboBox>
 #include <QDir>
-#include <QFileInfo>
 #include <QFutureWatcher>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -166,8 +165,7 @@ void AgentConversationsView::showRows() {
         if (row == list_->count()) {
             list_->addItem(new QListWidgetItem);
         }
-        const QString folder = QFileInfo(each.folder).fileName();
-        QStringList parts{each.agent, folder.isEmpty() ? tr("unknown") : folder, timeAgo(QDateTime::fromMSecsSinceEpoch(each.modified, QTimeZone::UTC))};
+        QStringList parts{each.agent, agentFolderLabel(each.folder), timeAgo(QDateTime::fromMSecsSinceEpoch(each.modified, QTimeZone::UTC))};
         if (const UsageTotal used = usage_->conversation(each.conversation); !used.isEmpty()) {
             parts.append(costText(used));
         }
