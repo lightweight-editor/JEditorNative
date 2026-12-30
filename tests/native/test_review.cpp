@@ -659,6 +659,49 @@ private slots:
         QCOMPARE(hints->currentRow(), 0);
     }
 
+    void hintSelectionBelongsToOneFile_data() {
+        QTest::addColumn<QByteArray>("second");
+        QTest::newRow("same hints") << QByteArray("b = 1  # noqa\nextra = b\nlast = extra * 3  # noqa\n");
+        QTest::newRow("same first hint") << QByteArray("b = 1  # noqa\nextra = b\nlast = extra * 3  # type: ignore\n");
+    }
+
+    void hintSelectionBelongsToOneFile() {
+        QFETCH(QByteArray, second);
+        TestRepo repo;
+        repo.init();
+        repo.write("a.py", "a = 1\nextra = a\nlast = extra * 3\n");
+        repo.write("b.py", "b = 1\nextra = b\nlast = extra * 3\n");
+        repo.git({"add", "."});
+        repo.git({"commit", "-m", "two modules"});
+        repo.write("a.py", "a = 1  # noqa\nextra = a\nlast = extra * 3  # noqa\n");
+        repo.write("b.py", second);
+        PanelFixture fixture(store_.path(), repo.dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.panel.hasShownDifference(), 20000);
+        const auto* hints = fixture.panel.findChild<QListWidget*>("reviewHints");
+        QVERIFY(hints);
+        fixture.press(Qt::Key_H);
+        QCOMPARE(hints->currentRow(), 0);
+        QSignalSpy shown(&fixture.panel, &je::ReviewPanel::differenceShown);
+        fixture.press(Qt::Key_J);
+        QTRY_COMPARE(shown.count(), 1);
+        QCOMPARE(fixture.panel.currentFile(), 1);
+        QCOMPARE(hints->currentRow(), -1);
+        fixture.press(Qt::Key_H);
+        QCOMPARE(hints->currentRow(), 0);
+        fixture.press(Qt::Key_H);
+        QCOMPARE(hints->currentRow(), 1);
+        fixture.marks.insert("b.py", {je::CoverageMark::Missing, je::CoverageMark::None, je::CoverageMark::Covered});
+        fixture.panel.coverageChanged();
+        QCOMPARE(hints->count(), 3);
+        QCOMPARE(hints->currentRow(), 2);
+        fixture.press(Qt::Key_K);
+        QTRY_COMPARE(shown.count(), 2);
+        QCOMPARE(fixture.panel.currentFile(), 0);
+        QCOMPARE(hints->currentRow(), -1);
+        fixture.press(Qt::Key_H, Qt::ShiftModifier);
+        QCOMPARE(hints->currentRow(), 1);
+    }
+
     void changingFilesCancelsAPendingHint() {
         TestRepo repo;
         repo.init();
