@@ -7,13 +7,14 @@
 
 #include <QDir>
 #include <QFile>
-#include <algorithm>
 #include <QJsonDocument>
 #include <QTemporaryDir>
 #include <QSemaphore>
 #include <QThreadPool>
 #include <QtConcurrentRun>
 #include <QtTest>
+
+#include <algorithm>
 
 namespace {
 
@@ -271,6 +272,23 @@ private slots:
         publish(tailwind, s.path, {});
         QTRY_VERIFY(messages(split).isEmpty());
         QVERIFY(s.manager.diagnosedPaths().isEmpty());
+    }
+
+    void borrowedDocumentsCannotReuseAnEditorsVersion() {
+        Session s;
+        QVERIFY(s.open({}));
+        s.start();
+        QTRY_VERIFY_WITH_TIMEOUT(s.ready(0), kTimeoutMs);
+        s.editor.setFilePath(s.dir.filePath("new.json"));
+        const int first = s.primary->lend(s.path, "json", "{}");
+        QVERIFY(first > 1);
+        const int second = s.primary->lend(s.path, "json", "{}");
+        QVERIFY(second > first);
+        s.primary->giveBack(s.path);
+        s.primary->giveBack(s.path);
+        s.editor.setFilePath(s.path);
+        QVERIFY(!s.primary->acceptsDiagnostics(s.path, second));
+        QVERIFY(s.primary->acceptsDiagnostics(s.path, second + 1));
     }
 
     void onlyCurrentDocumentAndLatestBatchMayPublish() {

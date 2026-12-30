@@ -25,10 +25,10 @@ namespace je {
 
 namespace {
 
-// 附加伺服器的診斷鍵：不會是空字串，所以排在主要伺服器（空字串）之後
-// The diagnostics key of an additional server: never empty, so it sorts after the primary server's empty key.
+// 依語言隔離，主要伺服器的空白識別排在同語言的附加伺服器前面。
+// Keep languages separate. The empty primary id sorts first within a language.
 QString extraKey(const QString& languageId, const QString& extraId) {
-    return extraId.isEmpty() ? QString() : languageId + u'\n' + extraId;
+    return languageId + u'\n' + extraId;
 }
 
 constexpr char kWholeProjectKey[] = "problems/wholeProject";
@@ -99,7 +99,7 @@ void LspManager::setProject(const ProjectLayout& project) {
 void LspManager::restartPrimary(const QString& languageId) {
     if (LspClient* client = clients_.take(languageId)) {
         pendingDiagnostics_.remove(client);
-        clearProjectDiagnostics(QString());
+        clearProjectDiagnostics(extraKey(languageId, {}));
         client->disconnect(this);
         client->stop();
         client->deleteLater();
@@ -436,9 +436,11 @@ void LspManager::restartExtraServers(const QStringList& folders) {
     const QStringList languages = extras_.keys();
     for (const QString& language : languages) {
         QList<LspClient*> stale;
+        QStringList retired;
         for (const ExtraServer& server : extras_.value(language)) {
             if (server.client != nullptr && !server.client->setWorkspaceFolders(folders)) {
                 stale.append(server.client);
+                retired.append(extraKey(language, server.id));
             }
         }
         if (stale.isEmpty()) {
@@ -451,8 +453,11 @@ void LspManager::restartExtraServers(const QStringList& folders) {
             client->stop();
             client->deleteLater();
         }
+        for (const auto& key : std::as_const(retired)) {
+            clearProjectDiagnostics(key);
+        }
         extrasResolved_.remove(language);
-        ensureExtraServers(language);
+        discoverExtraServers(language);
     }
 }
 

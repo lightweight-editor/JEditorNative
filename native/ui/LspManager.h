@@ -127,8 +127,7 @@ private:
     QString startedInterpreter_;
     QHash<QString, LspClient*> clients_;
     QHash<QString, QString> unavailable_;
-    /// 路徑鍵 → 伺服器鍵 → 診斷；主要伺服器的鍵是空字串，排在最前 / Path key → server key → diagnostics; the primary
-    /// server's key is empty and sorts first.
+    /// 路徑鍵 → 語言與伺服器識別 → 診斷 / Path key → language and server id → diagnostics.
     QHash<QString, QHash<QString, QList<Diagnostic>>> diagnostics_;
     QHash<QString, QList<ExtraServer>> extras_;
     /// 語言 → 找不到或當掉的附加伺服器 / Language → additional servers not found or crashed.

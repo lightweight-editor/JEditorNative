@@ -303,17 +303,20 @@ int LspClient::lend(const QString& path, const QString& languageId, const QStrin
     if (const auto lent = lent_.find(uri); lent != lent_.end()) {
         // 另一個查詢也在用；內容可能又變了 / Another query uses it too; the content may have changed again.
         ++lent->users;
+        documentVersions_.insert(uri, ++lent->version);
         send({{"jsonrpc", "2.0"}, {"method", "textDocument/didChange"},
-              {"params", QJsonObject{{"textDocument", QJsonObject{{"uri", uri}, {"version", ++lent->version}}},
+              {"params", QJsonObject{{"textDocument", QJsonObject{{"uri", uri}, {"version", lent->version}}},
                                      {"contentChanges", QJsonArray{QJsonObject{{"text", text}}}}}}});
         return lent->version;
     }
     if (openDocuments_.contains(uri)) {
         return 0;
     }
-    notify("textDocument/didOpen", QJsonObject{{"textDocument", QJsonObject{{"uri", uri}, {"languageId", languageId}, {"version", 1}, {"text", text}}}});
-    lent_.insert(uri, {1, 1});
-    return 1;
+    const int version = nextDocumentVersion(path);
+    notify("textDocument/didOpen", QJsonObject{{"textDocument", QJsonObject{{"uri", uri}, {"languageId", languageId},
+                                                                          {"version", version}, {"text", text}}}});
+    lent_.insert(uri, {1, version});
+    return version;
 }
 
 void LspClient::giveBack(const QString& path) {
