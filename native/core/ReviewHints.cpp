@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <optional>
+#include <string_view>
 
 namespace je {
 
@@ -172,7 +173,8 @@ public:
                     ownerIndent = -1;
                 }
             }
-            if (!code.startsWith(u"def") && !code.startsWith(u"class") && !code.startsWith(u"async")) {
+            const std::u16string_view statement(code.utf16(), static_cast<std::size_t>(code.size()));
+            if (!statement.starts_with(u"def") && !statement.starts_with(u"class") && !statement.starts_with(u"async")) {
                 continue;
             }
             const auto found = definition.matchView(code);

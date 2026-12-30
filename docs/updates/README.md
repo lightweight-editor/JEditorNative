@@ -216,3 +216,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261231-17 | 2026-12-31 | 從影片總表開到指定語言、版位與段落 | #done #docs #video |
 | U-20261231-18 | 2026-12-31 | 暫停影片，逐段對照操作與搜尋結果 | #done #docs #video |
 | U-20261231-19 | 2026-12-31 | 讓導覽停在段落開頭時就顯示正確畫面 | #done #video #docs |
+| U-20261231-20 | 2026-12-31 | 減少審查 Python 測試檔時比對關鍵字的 CPU 時間 | #done #review #python #perf |
