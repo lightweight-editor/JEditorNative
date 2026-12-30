@@ -85,6 +85,17 @@ private slots:
         QCOMPARE(limit("A", 1, 120, later, 0).left(), 0.0);
     }
 
+    void unchangedReportsBecomeStaleBeforeReset() {
+        const auto now = QDateTime::fromSecsSinceEpoch(1'797'000'000);
+        const QList<je::AgentLimit> limits{{je::kClaudeCode, {}, kFiveHours, 30, now.addSecs(3600), now}};
+        const auto fresh = je::currentQuotas(limits, now);
+        QCOMPARE(je::currentQuotas(limits, now.addSecs(29 * 60)), fresh);
+        const auto stale = je::currentQuotas(limits, now.addSecs(31 * 60));
+        QCOMPARE(stale.size(), 1);
+        QVERIFY(stale != fresh);
+        QCOMPARE(stale.first().tightest().seen, now);
+    }
+
     void claudeKeepsItsOwnRecord() {
         const QDateTime seen = QDateTime::fromMSecsSinceEpoch(1'797'000'000'000);
         const QList<je::AgentLimit> limits = je::claudeOwnLimits(claudeState(seen, QJsonValue::Null, seen.addDays(3)));
