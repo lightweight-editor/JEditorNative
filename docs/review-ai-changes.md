@@ -71,8 +71,9 @@ the window at any time: what you have seen stays seen, unless somebody changes i
 Start with the files marked ⚠. They removed or skipped a test, changed the dependencies or CI, have a problem in a new line or have new
 lines that no test ran. Press `H` for the next hint or `Shift+H` for the previous one. A file without hints can still contain a mistake.
 
-If a run passes fewer tests than before, check the indentation of any missing test. A test defined inside another
-function can still appear in a text search. Run `python -m pytest --collect-only -q` to see which tests pytest found.
+If fewer tests pass than before, press `H` to check the hints. When a test at the same location is now inside another
+function, Review suggests checking its indentation. After fixing it, run `python -m pytest --collect-only -q` to verify
+that pytest lists the test again.
 
 ## 3. Deal with what is wrong
 

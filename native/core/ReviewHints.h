@@ -45,6 +45,7 @@ struct TestChanges {
     struct Lost {
         QString name;  ///< 例如 TestX::test_y / Such as TestX::test_y.
         int line = 0;  ///< 右邊檔案裡它原本的位置，從 0 開始 / Where it used to be, as a line of the right file from 0.
+        bool insideFunction = false;
     };
     QList<Lost> lost;
     QStringList gained;  ///< 只有函式名稱 / Function names only.

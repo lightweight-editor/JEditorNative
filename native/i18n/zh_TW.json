@@ -3842,6 +3842,7 @@
   "Terminal, version control and debugger": "終端機、版本控制與偵錯器",
   "Test": "測試",
   "Test %1": "測試 %1",
+  "Test %1 is inside another function. Check its indentation.": "測試 %1 寫在另一個函式裡，請檢查縮排。",
   "Test body": "測試本體",
   "Test Connection": "測試連線",
   "Test definition at %1:%2": "測試定義位置 %1:%2",

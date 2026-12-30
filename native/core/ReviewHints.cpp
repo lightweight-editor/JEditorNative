@@ -148,7 +148,7 @@ class PythonScanner {
 public:
     PythonScanner(QStringView text, bool testFile) : rest_(text), testFile_(testFile) {}
 
-    QList<FoundTest> tests() {
+    QList<FoundTest> tests(QHash<int, QString>* localTests = nullptr) {
         static const QRegularExpression definition(QStringLiteral(R"(^(?:async\s+)?(def|class)\s+([_\p{XID_Start}]\p{XID_Continue}*))"));
         QList<FoundTest> result;
         QString owner;
@@ -161,13 +161,16 @@ public:
                 continue;
             }
             const qsizetype indent = code.data() - line.data();
-            if (functionIndent >= 0 && indent > functionIndent) {
+            const bool local = functionIndent >= 0 && indent > functionIndent;
+            if (local && !localTests) {
                 continue;
             }
-            functionIndent = -1;
-            if (indent <= ownerIndent) {
-                owner.clear();
-                ownerIndent = -1;
+            if (!local) {
+                functionIndent = -1;
+                if (indent <= ownerIndent) {
+                    owner.clear();
+                    ownerIndent = -1;
+                }
             }
             if (!code.startsWith(u"def") && !code.startsWith(u"class") && !code.startsWith(u"async")) {
                 continue;
@@ -177,21 +180,20 @@ public:
                 continue;
             }
             const bool isClass = found.capturedView(1) == u"class";
-            if (!isClass) {
-                functionIndent = indent;
-            }
-            const QStringView spelling = found.capturedView(2);
-            constexpr char16_t kLastAscii = 0x7f;
-            const bool ascii = std::all_of(spelling.begin(), spelling.end(), [](QChar ch) { return ch.unicode() <= kLastAscii; });
-            if (!isClass && ascii && !spelling.startsWith(u"test")) {
-                continue;
-            }
-            const QString name = ascii ? spelling.toString() : spelling.toString().normalized(QString::NormalizationForm_KC);
-            if (isClass) {
+            const QString name = declarationName(found.capturedView(2), isClass);
+            const bool isTest = !isClass && name.startsWith(u"test");
+            if (local) {
+                if (isTest) {
+                    localTests->insert(line_, name);
+                }
+            } else if (isClass) {
                 owner = name;
                 ownerIndent = indent;
-            } else if (name.startsWith(u"test")) {
-                result.append({owner.isEmpty() ? name : owner + QStringLiteral("::") + name, name, line_});
+            } else {
+                functionIndent = indent;
+                if (isTest) {
+                    result.append({owner.isEmpty() ? name : owner + QStringLiteral("::") + name, name, line_});
+                }
             }
         }
         return result;
@@ -220,6 +222,15 @@ public:
     }
 
 private:
+    static QString declarationName(QStringView spelling, bool isClass) {
+        constexpr char16_t kLastAscii = 0x7f;
+        const bool ascii = std::all_of(spelling.begin(), spelling.end(), [](QChar ch) { return ch.unicode() <= kLastAscii; });
+        if (!isClass && ascii && !spelling.startsWith(u"test")) {
+            return {};
+        }
+        return ascii ? spelling.toString() : spelling.toString().normalized(QString::NormalizationForm_KC);
+    }
+
     QStringView takeLine() {
         const qsizetype end = rest_.indexOf(u'\n');
         const QStringView line = end < 0 ? rest_ : rest_.first(end);
@@ -353,7 +364,8 @@ TestChanges testChanges(const QString& oldPath, const QString& path, const QStri
     TestChanges result;
     const bool testFile = isTestFile(path);
     const QList<FoundTest> testsBefore = isTestFile(oldPath) ? PythonScanner(before, true).tests() : QList<FoundTest>();
-    const QList<FoundTest> testsAfter = testFile ? PythonScanner(after, true).tests() : QList<FoundTest>();
+    QHash<int, QString> localTests;
+    const QList<FoundTest> testsAfter = testFile ? PythonScanner(after, true).tests(testsBefore.isEmpty() ? nullptr : &localTests) : QList<FoundTest>();
     QHash<QString, int> left;
     QSet<QString> kept;
     for (const FoundTest& test : testsBefore) {
@@ -368,7 +380,8 @@ TestChanges testChanges(const QString& oldPath, const QString& path, const QStri
     for (const FoundTest& test : testsBefore) {
         if (left.value(test.function) > 0 && !kept.contains(test.name)) {
             --left[test.function];
-            result.lost.append({test.name, lostTestLine(changes, test.line, testFile)});
+            const int line = lostTestLine(changes, test.line, testFile);
+            result.lost.append({test.name, line, localTests.value(line) == test.function});
         }
     }
     return result;
@@ -378,7 +391,9 @@ QList<ReviewHint> lostTestHints(const QList<TestChanges::Lost>& lost, QStringLis
     QList<ReviewHint> hints;
     for (const TestChanges::Lost& test : lost) {
         if (!gained.removeOne(test.name.section(QStringLiteral("::"), -1)) && hints.size() < kMaxLostTests) {
-            hints.append({ReviewHint::Kind::RemovedTest, test.line, tr("The test %1 was removed or renamed.").arg(test.name)});
+            const QString format = test.insideFunction ? tr("Test %1 is inside another function. Check its indentation.")
+                                                       : tr("The test %1 was removed or renamed.");
+            hints.append({ReviewHint::Kind::RemovedTest, test.line, format.arg(test.name)});
         }
     }
     return hints;

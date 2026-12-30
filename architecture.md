@@ -698,6 +698,9 @@ Only a new statement at the same or lower indentation ends the enclosing functio
 open brackets and explicit line continuations preserve the scope.
 The scanner compares class and function names using [Python’s NFKC normalization](https://docs.python.org/3/reference/lexical_analysis.html#non-ascii-characters-in-names).
 When a string surrounds an unchanged definition, the removal hint uses the line offset after the preceding hunk.
+For a missing test, a local declaration with the same normalized function name at that mapped line sets
+`TestChanges::Lost::insideFunction`. If no move accounts for the loss, Review suggests checking the indentation.
+An unrelated local declaration leaves the usual removal or rename warning unchanged.
 `ReviewPanel` visits the visible hints in either direction. Across files it searches the precomputed file hints.
 The file read carries its own `HintTarget` (none, first or last). A later selection invalidates the read and its target together.
 `ReviewHintList` keeps a selected warning through coverage and diagnostic updates on the same path. Switching to another file clears that selection even if the two warnings match.

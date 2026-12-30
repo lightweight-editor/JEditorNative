@@ -3842,6 +3842,7 @@
   "Terminal, version control and debugger": "ターミナル、バージョン管理、デバッガー",
   "Test": "テスト",
   "Test %1": "%1 をテスト",
+  "Test %1 is inside another function. Check its indentation.": "テスト %1 が別の関数の中にあります。インデントを確認してください。",
   "Test body": "テスト本体",
   "Test Connection": "接続テスト",
   "Test definition at %1:%2": "テストの定義箇所 %1:%2",

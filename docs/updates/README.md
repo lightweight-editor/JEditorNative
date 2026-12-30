@@ -212,3 +212,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261231-13 | 2026-12-31 | 15 秒看懂兩次全過為何還要查測試 | #done #docs #video |
 | U-20261231-14 | 2026-12-31 | 從限時動態練習還原被刪掉的測試 | #done #review #python #docs |
 | U-20261231-15 | 2026-12-31 | 辨認縮排進其他函式而沒跑到的測試 | #done #review #python #perf |
+| U-20261231-16 | 2026-12-31 | 在原本的測試位置提示檢查縮排 | #done #review #python #perf |
