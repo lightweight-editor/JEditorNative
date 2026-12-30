@@ -40,7 +40,7 @@ Press `M` when a change is fine. The next unseen one comes up by itself, and whe
 the window at any time: what you have seen stays seen, unless somebody changes it again.
 
 Start with the files marked ⚠. They removed or skipped a test, changed the dependencies or CI, have a problem in a new line or have new
-lines that no test ran. Press `H` to go from hint to hint. No hint does not mean no mistake.
+lines that no test ran. Press `H` for the next hint or `Shift+H` for the previous one. A file without hints can still contain a mistake.
 
 ## 3. Deal with what is wrong
 

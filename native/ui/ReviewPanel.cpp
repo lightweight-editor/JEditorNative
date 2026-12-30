@@ -329,7 +329,12 @@ void ReviewPanel::createToolbar(QVBoxLayout* layout) {
     // 這兩個的按鈕在意見清單旁邊 / The buttons for these two are beside the list of comments.
     addKeys({QKeySequence(Qt::SHIFT | Qt::Key_C)}, [this] { commentBar_->copyOpen(); });
     addKeys({QKeySequence(Qt::Key_T)}, [this] { commentBar_->sendOpen(); });
-    more->addWidget(addButton(IconId::Warning, tr("Next Hint"), {QKeySequence(Qt::Key_H)}, [this] { nextHint(); }));
+    auto* hint = addButton(IconId::Warning, tr("Next Hint"), {QKeySequence(Qt::Key_H)}, [this] { stepHint(1); });
+    const QKeySequence previousHint(Qt::SHIFT | Qt::Key_H);
+    addKeys({previousHint}, [this] { stepHint(-1); });
+    hint->setToolTip(hint->toolTip() + u'\n' + tr("Previous Hint") + QStringLiteral("  ") + previousHint.toString(QKeySequence::NativeText));
+    hint->setAccessibleDescription(hint->toolTip());
+    more->addWidget(hint);
     more->addWidget(addButton(IconId::ArrowUp, tr("Previous Change"), {QKeySequence(Qt::Key_P)}, [this] { step(-1); }));
     more->addWidget(addButton(IconId::ArrowDown, tr("Next Change"), {QKeySequence(Qt::Key_N)}, [this] { step(1); }));
     more->addWidget(addButton(IconId::ArrowLeft, tr("Previous File"), {QKeySequence(Qt::Key_K)}, [this] { stepFile(-1); }));
@@ -407,7 +412,7 @@ void ReviewPanel::reset() {
     commentBar_->setHandoff(0, {});
     wantedComment_ = 0;
     loading_ = loadAgain_ = reverting_ = false;
-    wantsHint_ = hasShownDifference_ = false;
+    hasShownDifference_ = false;
     ++shown_;
     shownLines_.clear();
     shownTexts_ = {};
@@ -637,7 +642,7 @@ void ReviewPanel::setView(QWidget* view) {
     }
 }
 
-void ReviewPanel::goTo(Place place) {
+void ReviewPanel::goTo(Place place, HintTarget target) {
     if (place.file < 0 || place.file >= review_.files.size()) {
         file_ = hunk_ = -1;
         setView(nullptr);
@@ -662,10 +667,10 @@ void ReviewPanel::goTo(Place place) {
         }
         return;
     }
-    readFile(file);
+    readFile(file, target);
 }
 
-void ReviewPanel::readFile(const ReviewFile& file) {
+void ReviewPanel::readFile(const ReviewFile& file, HintTarget target) {
     // 上一個檔案留在畫面上，直到新的讀好；但它晚到的比對結果不能再移動位置，那會指到新檔案裡不存在的地方
     // The last file stays on screen until the new one has been read, but its late result must no longer move the place: that could point
     // to a change which the new file does not have.
@@ -681,13 +686,13 @@ void ReviewPanel::readFile(const ReviewFile& file) {
     }
     const ReviewTexts preview = review_.previews.value(file.change.path);
     if (file.whole || review_.firstPath == file.change.path) {
-        showTexts(file, preview);
+        showTexts(file, preview, target);
         return;
     }
     auto texts = std::make_shared<ReviewTexts>(preview);
-    const auto display = [this, texts, request, path = file.change.path] {
+    const auto display = [this, texts, request, target, path = file.change.path] {
         if (request == shown_ && file_ >= 0 && review_.files.at(file_).change.path == path) {
-            showTexts(review_.files.at(file_), *texts);
+            showTexts(review_.files.at(file_), *texts, target);
         }
     };
     if (preview.valid) {
@@ -712,7 +717,6 @@ void ReviewPanel::readImages(const ReviewFile& file) {
             return;
         }
         wantedComment_ = 0;
-        wantsHint_ = false;
         setView(new ImageComparison({change.oldPath + QStringLiteral("  ·  ") + base, change.oldPath, contents->value(change.oldBlob)},
                                     {change.path, change.path, contents->value(change.newBlob)}, area_));
         emit differenceShown();
@@ -741,7 +745,7 @@ QString ReviewPanel::comparisonLabel() const {
     return review_.request.confirmedTree.isEmpty() ? bases_->currentText() : tr("Since confirmation (%1)").arg(timeText(active_.time));
 }
 
-void ReviewPanel::showTexts(const ReviewFile& file, const ReviewTexts& texts) {
+void ReviewPanel::showTexts(const ReviewFile& file, const ReviewTexts& texts, HintTarget target) {
     const bool focused = isAncestorOf(focusWidget()) && !list_->hasFocus();
     shownLines_ = texts.after.split(u'\n');
     shownTexts_ = texts;
@@ -749,7 +753,6 @@ void ReviewPanel::showTexts(const ReviewFile& file, const ReviewTexts& texts) {
     askForProblems();
     if (!texts.valid) {
         wantedComment_ = 0;
-        wantsHint_ = false;
         auto* label = new QLabel(describeWhole(file), area_);
         label->setAlignment(Qt::AlignCenter);
         label->setWordWrap(true);
@@ -768,7 +771,7 @@ void ReviewPanel::showTexts(const ReviewFile& file, const ReviewTexts& texts) {
     updateSeenMarks();
     updateCommentMarks();
     updateHints();
-    diff->onCurrentChanged = [this, diff, first = true]() mutable {
+    diff->onCurrentChanged = [this, diff, target, first = true]() mutable {
         if (diff != diff_) {
             return;
         }
@@ -780,8 +783,8 @@ void ReviewPanel::showTexts(const ReviewFile& file, const ReviewTexts& texts) {
             hasShownDifference_ = true;
             if (const ReviewComment* wanted = comments_->find(std::exchange(wantedComment_, 0))) {
                 diff->showRightLine(lineOf(*wanted));
-            } else if (std::exchange(wantsHint_, false)) {
-                hintList_->activate(0);
+            } else if (target != HintTarget::None) {
+                hintList_->activate(target == HintTarget::First ? 0 : hintList_->count() - 1);
             }
             emit differenceShown();
         }
@@ -1098,23 +1101,25 @@ void ReviewPanel::showHint(const ReviewHint& hint) {
     diff_->rightEditor()->setFocus();
 }
 
-void ReviewPanel::nextHint() {
-    const int next = hintList_->current() + 1;
-    if (diff_ != nullptr && next < hintList_->count()) {
+void ReviewPanel::stepHint(int direction) {
+    const int hints = hintList_->count();
+    const int edge = direction > 0 ? 0 : hints - 1;
+    const int current = hintList_->current();
+    const int next = current < 0 ? edge : current + direction;
+    if (diff_ != nullptr && next >= 0 && next < hints) {
         hintList_->activate(next);
         return;
     }
     const int count = static_cast<int>(review_.files.size());
-    for (int step = 1; step <= count; ++step) {
-        const int file = (std::max(file_, 0) + step) % count;
-        if (file != file_ && !review_.files.at(file).hints.isEmpty()) {
-            wantsHint_ = true;
-            goTo({file, 0});
+    for (int step = 1; step < count; ++step) {
+        const int file = (file_ + direction * step + count) % count;
+        if (!review_.files.at(file).hints.isEmpty()) {
+            goTo({file, 0}, direction > 0 ? HintTarget::First : HintTarget::Last);
             return;
         }
     }
-    if (hintList_->count() > 0) {
-        hintList_->activate(0);
+    if (hints > 0) {
+        hintList_->activate(edge);
     } else {
         emit message(tr("There are no hints. That does not mean there are no problems."));
     }

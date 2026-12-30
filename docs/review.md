@@ -25,7 +25,7 @@ The changed files are on the left. The right side compares the selected file wit
 | `R` | Revert this change |
 | `U` | Undo the last revert |
 | `Enter` | Open the file in the editor at this line |
-| `H` | Go to the next hint |
+| `H` / `Shift+H` | Go to the next or previous hint |
 | `C` | Write a comment on this line, or on the selected ones |
 | `T` | Put the open comments in an agent's terminal |
 | `Shift+C` | Copy the open comments |
@@ -83,8 +83,9 @@ The editor remembers the setting. It is off until you turn it on.
 
 ## Look at the hints
 
-A file with ⚠ in the list has something that deserves a second look. Select it to see each reason above the differences, press `H` to
-go from one to the next, or click a reason to go to its line.
+Select a file marked ⚠ to see its hints above the diff. Click a hint to go to its line. Press `H` to move forward or
+`Shift+H` to go back. From the first hint, `Shift+H` takes you to the last hint in the previous marked file.
+The shortcuts wrap around and skip files without a marker.
 
 | The hint says | Because the change |
 | --- | --- |

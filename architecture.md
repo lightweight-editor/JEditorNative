@@ -691,6 +691,8 @@ only the paths and the texts are worked out with the review, off the UI thread. 
 `PythonScanner` tracks quoted strings across hunk boundaries on each side. It distinguishes skips, conditional imports and
 literal pytest collection exclusions in test files. It looks for diagnostic suppressions only in comments.
 Each old match cancels one identical match within the same hunk.
+`ReviewPanel` visits the visible hints in either direction. Across files it searches the precomputed file hints.
+The file read carries its own `HintTarget` (none, first or last). A later selection invalidates the read and its target together.
 Problems (`CodeQueries`) and lines that did not run
 (`CoveragePanel::marks`) are looked up for the file on screen, and only used while they fit the text shown: the checked text must be
 the same, and the file must not have changed since `CoverageSnapshot::measured`. A problem counts when the change wrote its line; the

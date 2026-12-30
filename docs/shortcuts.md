@@ -117,6 +117,7 @@ macOS, press `Cmd` for `Ctrl`.
 | --- | --- |
 | `Ctrl+Alt+Shift+A` | [Next agent that needs you](collaboration-ai.md#go-to-the-next-agent-that-needs-you) |
 | `Ctrl+Alt+Shift+K` | [Review changes](review.md) |
+| `H` / `Shift+H` | Next / previous [hint in Review](review.md#look-at-the-hints) |
 | `Ctrl+K` / `Ctrl+Shift+K` | Commit / push |
 | `Ctrl+T` | Update the project |
 | ``Ctrl+Shift+` `` | Branches |

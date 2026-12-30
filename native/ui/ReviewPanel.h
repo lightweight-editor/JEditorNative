@@ -82,7 +82,7 @@ public:
     void finish();
     void comment();
     void showComment(int id);
-    void nextHint();
+    void stepHint(int direction);
 
 signals:
     void handoffConfirmed(int number, const QString& tree, const QDateTime& when);
@@ -99,6 +99,7 @@ protected:
     void showEvent(QShowEvent* event) override;
 
 private:
+    enum class HintTarget { None, First, Last };
     struct Place {
         int file = -1;
         int hunk = -1;
@@ -123,9 +124,9 @@ private:
     void load();
     void accept(Review review);
     void apply(Review review, bool keepView);
-    void goTo(Place place);
-    void readFile(const ReviewFile& file);
-    void showTexts(const ReviewFile& file, const ReviewTexts& texts);
+    void goTo(Place place, HintTarget target = HintTarget::None);
+    void readFile(const ReviewFile& file, HintTarget target);
+    void showTexts(const ReviewFile& file, const ReviewTexts& texts, HintTarget target = HintTarget::None);
     void setView(QWidget* view);
     std::optional<Place> nextUnseen(Place from) const;
     int fileIndex(const QString& path) const;
@@ -194,8 +195,6 @@ private:
     /// 目前這個檔案在新寫的行裡的問題 / The current file's problems on the lines that were written.
     QList<ReviewHint> problems_;
     bool problemsMissing_ = false;
-    /// 換到有提示的檔案之後，直接移到第一則 / Go to the first hint once the file that has it is shown.
-    bool wantsHint_ = false;
 };
 
 }  // namespace je

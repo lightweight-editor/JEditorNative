@@ -21,6 +21,7 @@
 #include <QSignalSpy>
 #include <QTextBlock>
 #include <QTimer>
+#include <QToolButton>
 
 namespace {
 
@@ -591,6 +592,12 @@ private slots:
         QCOMPARE(diff->rightLineAtCursor(), 0);
         fixture.press(Qt::Key_H);
         QCOMPARE(diff->rightLineAtCursor(), 2);
+        fixture.press(Qt::Key_H, Qt::ShiftModifier);
+        QCOMPARE(diff->rightLineAtCursor(), 0);
+        fixture.press(Qt::Key_H, Qt::ShiftModifier);
+        QCOMPARE(diff->rightLineAtCursor(), 2);
+        fixture.press(Qt::Key_H);
+        QCOMPARE(diff->rightLineAtCursor(), 0);
     }
 
     void jumpsToTestsThatMightNotRun() {
@@ -615,6 +622,67 @@ private slots:
         QCOMPARE(diff->rightLineAtCursor(), 6);
     }
 
+    void walksHintsInBothDirections() {
+        TestRepo repo;
+        repo.init();
+        repo.write("a.py", "one = 1\n");
+        repo.write("b.py", "two = 2\n");
+        repo.write("c.py", "three = 3\n");
+        repo.git({"add", "."});
+        repo.git({"commit", "-m", "three files"});
+        repo.write("a.py", "one = 1  # noqa\n");
+        repo.write("b.py", "two = 20\n");
+        repo.write("c.py", "three = 3  # noqa\nmore = 4\nlast = 5  # type: ignore\n");
+        PanelFixture fixture(store_.path(), repo.dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.panel.hasShownDifference(), 20000);
+        const auto* hints = fixture.panel.findChild<QListWidget*>("reviewHints");
+        QVERIFY(hints);
+        QCOMPARE(fixture.panel.currentFile(), 0);
+        fixture.press(Qt::Key_H, Qt::ShiftModifier);
+        QCOMPARE(hints->currentRow(), 0);
+        QSignalSpy shown(&fixture.panel, &je::ReviewPanel::differenceShown);
+        fixture.press(Qt::Key_H, Qt::ShiftModifier);
+        QTRY_COMPARE(shown.count(), 1);
+        QCOMPARE(fixture.panel.currentFile(), 2);
+        QCOMPARE(hints->currentRow(), 1);
+        fixture.press(Qt::Key_Return);
+        QCOMPARE(fixture.opened.last(), QString("c.py:2"));
+        fixture.press(Qt::Key_H, Qt::ShiftModifier);
+        QCOMPARE(hints->currentRow(), 0);
+        fixture.press(Qt::Key_H, Qt::ShiftModifier);
+        QTRY_COMPARE(shown.count(), 2);
+        QCOMPARE(fixture.panel.currentFile(), 0);
+        QCOMPARE(hints->currentRow(), 0);
+        fixture.press(Qt::Key_H);
+        QTRY_COMPARE(shown.count(), 3);
+        QCOMPARE(fixture.panel.currentFile(), 2);
+        QCOMPARE(hints->currentRow(), 0);
+    }
+
+    void changingFilesCancelsAPendingHint() {
+        TestRepo repo;
+        repo.init();
+        repo.write("b.py", "two = 2\n");
+        repo.write("c.py", "three = 3\n");
+        repo.git({"add", "."});
+        repo.git({"commit", "-m", "before"});
+        repo.write("a.py", "one = 1\n");
+        repo.write("b.py", "two = 2  # noqa\n");
+        repo.write("c.py", "three = 3\nmore = 4  # type: ignore\n");
+        PanelFixture fixture(store_.path(), repo.dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.panel.hasShownDifference(), 20000);
+        QSignalSpy shown(&fixture.panel, &je::ReviewPanel::differenceShown);
+        fixture.press(Qt::Key_H);
+        QCOMPARE(fixture.panel.currentFile(), 1);
+        fixture.press(Qt::Key_J);
+        QCOMPARE(fixture.panel.currentFile(), 2);
+        QTRY_COMPARE(shown.count(), 1);
+        const auto* hints = fixture.panel.findChild<QListWidget*>("reviewHints");
+        QVERIFY(hints);
+        QCOMPARE(hints->count(), 1);
+        QCOMPARE(hints->currentRow(), -1);
+    }
+
     void aFileThatWasNotCheckedSaysSo() {
         TestRepo repo;
         repo.init();
@@ -625,6 +693,15 @@ private slots:
         QVERIFY(note->isVisible() && !fixture.panel.findChild<QListWidget*>("reviewHints")->isVisible());
         fixture.press(Qt::Key_H);
         QVERIFY(fixture.messages.last().contains("There are no hints"));
+        const auto before = fixture.messages.size();
+        fixture.press(Qt::Key_H, Qt::ShiftModifier);
+        QCOMPARE(fixture.messages.size(), before + 1);
+        QVERIFY(fixture.messages.last().contains("There are no hints"));
+        const auto buttons = fixture.panel.findChildren<QToolButton*>();
+        QVERIFY(std::any_of(buttons.cbegin(), buttons.cend(), [](const QToolButton* button) {
+            return button->accessibleName() == "Next Hint" && button->toolTip().contains("Previous Hint") &&
+                   button->accessibleDescription().contains(QKeySequence(Qt::SHIFT | Qt::Key_H).toString(QKeySequence::NativeText));
+        }));
     }
 
     void commentsFindTheirLineAgain() {

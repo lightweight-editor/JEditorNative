@@ -117,6 +117,7 @@ nav_order: 16
 | --- | --- |
 | `Ctrl+Alt+Shift+A` | [下一個在等你的代理](collaboration-ai.md#到下一個在等你的代理) |
 | `Ctrl+Alt+Shift+K` | [審查修改](review.md) |
+| `H`／`Shift+H` | 審查時跳到下一則／上一則[提示](review.md#看提示) |
 | `Ctrl+K` / `Ctrl+Shift+K` | 提交／推送 |
 | `Ctrl+T` | 更新專案 |
 | ``Ctrl+Shift+` `` | 分支 |

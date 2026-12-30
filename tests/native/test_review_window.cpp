@@ -80,6 +80,33 @@ private slots:
         je::forgetTerminalAgents(agents->folder(), terminal);
     }
 
+    void previousHintKeepsFocusInReview() {
+        TestRepo repo;
+        repo.init();
+        repo.write("test_total.py", "total = 50\n");
+        repo.git({"add", "."});
+        repo.git({"commit", "-m", "order"});
+        repo.write("test_total.py", "total = 50  # noqa\n__test__ = False\n");
+        const RestoreWorkingDirectory restore;
+        je::MainWindow window;
+        window.show();
+        window.startWith(repo.dir.path());
+        window.showReview();
+        auto* panel = window.findChild<je::ReviewPanel*>();
+        QVERIFY(panel);
+        QTRY_VERIFY_WITH_TIMEOUT(panel->hasShownDifference(), kAnswerTimeoutMs);
+        const auto* hints = panel->findChild<QListWidget*>("reviewHints");
+        QVERIFY(hints);
+        QCOMPARE(hints->count(), 2);
+        panel->setFocus();
+        for (const int row : {1, 0, 1}) {
+            QTest::keyClick(QApplication::focusWidget(), Qt::Key_H, Qt::ShiftModifier);
+            QCoreApplication::processEvents();
+            QCOMPARE(hints->currentRow(), row);
+            QVERIFY(panel->isAncestorOf(QApplication::focusWidget()));
+        }
+    }
+
     void hintsComeFromTheServerAndTheCoverage_data() {
         QTest::addColumn<QString>("command");
         QTest::newRow("ty") << (qEnvironmentVariableIsSet("JEDITOR_TEST_TY") ? u'"' + qEnvironmentVariable("JEDITOR_TEST_TY") + "\" server" : QString());
