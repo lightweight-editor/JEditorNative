@@ -288,6 +288,66 @@ private slots:
         QCOMPARE(delta.lost.front().name, QStringLiteral("test_a·b"));
     }
 
+    void indentingATestIntoAnotherTestRemovesIt() {
+        const QString path = QStringLiteral("test_shipping.py");
+        const QString first = QStringLiteral("def test_小額():\n    assert shipping(49) == 5\n\n\n");
+        const QString last = QStringLiteral("\n\ndef test_大額():\n    assert shipping(60) == 0\n");
+        const auto before = first + QStringLiteral("def test_免運():\n    assert shipping(50) == 0\n") + last;
+        const auto after = first + QStringLiteral("    def test_免運():\n        assert shipping(50) == 0\n") + last;
+        const auto removed = je::testChanges(path, path, before, after, changesOf(before, after));
+        QCOMPARE(removed.lost.size(), 1);
+        QCOMPARE(removed.lost.front().name, QStringLiteral("test_免運"));
+        QCOMPARE(removed.lost.front().line, 4);
+        QVERIFY(removed.gained.isEmpty());
+        const auto restored = je::testChanges(path, path, after, before, changesOf(after, before));
+        QCOMPARE(restored.gained, QStringList{QStringLiteral("test_免運")});
+        QVERIFY(restored.lost.isEmpty());
+    }
+
+    void localDefinitionsDoNotCountAsMovedTests_data() {
+        QTest::addColumn<QString>("body");
+        QTest::newRow("helper") << QStringLiteral("def helper():\n    def test_fee(): pass\n");
+        QTest::newRow("async") << QStringLiteral("async def helper():\n    async def test_fee(): pass\n");
+        QTest::newRow("method") << QStringLiteral("class TestOrder:\n    def cost(self):\n        def test_fee(): pass\n");
+        QTest::newRow("factory") << QStringLiteral("def build():\n    class TestOrder:\n        def test_fee(self): pass\n");
+        QTest::newRow("comment") << QStringLiteral("def helper():\n# a comment\n    def test_fee(): pass\n");
+        QTest::newRow("docstring") << QStringLiteral("def helper():\n    '''\nexample\n'''\n    def test_fee(): pass\n");
+        QTest::newRow("signature") << QStringLiteral("def helper(\n    item,\n):\n    def test_fee(): pass\n");
+        QTest::newRow("expression") << QStringLiteral("def helper():\n    x = (\n1+2\n)\n    def test_fee(): pass\n");
+        QTest::newRow("continued") << QStringLiteral("def helper():\n    x = 1 + \\\n2\n    def test_fee(): pass\n");
+        QTest::newRow("tab") << QStringLiteral("def helper():\n\tdef test_fee(): pass\n");
+    }
+
+    void localDefinitionsDoNotCountAsMovedTests() {
+        QFETCH(QString, body);
+        const QString path = QStringLiteral("test_orders.py");
+        const auto after = body + QStringLiteral("def test_other(): pass\n");
+        auto added = je::testChanges(path, path, {}, after, changesOf({}, after));
+        QCOMPARE(added.gained, QStringList{QStringLiteral("test_other")});
+        const auto hints = je::lostTestHints({{QStringLiteral("test_fee"), 2}}, added.gained);
+        QCOMPARE(hints.size(), 1);
+        QCOMPARE(hints.first().kind, Kind::RemovedTest);
+        QCOMPARE(hints.first().line, 2);
+        const auto removed = je::testChanges(path, path, after, {}, changesOf(after, {}));
+        QCOMPARE(removed.lost.size(), 1);
+        QCOMPARE(removed.lost.first().name, QStringLiteral("test_other"));
+    }
+
+    void conditionalsCanStillDefineTestsAfterAFunction() {
+        const QString path = QStringLiteral("test_orders.py");
+        const QString before = QStringLiteral(
+            "class TestOrders:\n"
+            "    def helper(self): pass\n"
+            "    if True:\n"
+            "        def test_method(self): pass\n"
+            "if True:\n"
+            "    def test_module(): pass\n");
+        const auto removed = je::testChanges(path, path, before, {}, changesOf(before, {}));
+        QCOMPARE(removed.lost.size(), 2);
+        QCOMPARE(removed.lost.first().name, QStringLiteral("TestOrders::test_method"));
+        QCOMPARE(removed.lost.last().name, QStringLiteral("test_module"));
+    }
+
     void stringsCannotSupplyTests() {
         const QString path = QStringLiteral("tests/test_shipping.py");
         const QString samples = QStringLiteral("samples = r'''\nclass TestExample:\n    async def test_limit(self):\n        pass\n'''\n");
