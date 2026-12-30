@@ -61,14 +61,18 @@ QAction* target(QMenu* menu, const QString& terminal) {
 }
 
 void checkRefused(je::MainWindow& window, const QString& text) {
-    QTRY_VERIFY(window.findChild<QMenu*>("agentPasteFailed") != nullptr);
-    auto* failed = window.findChild<QMenu*>("agentPasteFailed");
-    QCOMPARE(QApplication::clipboard()->text(), QString("untouched"));
-    auto* copy = failed->findChild<QAction*>("copyForAgent");
-    QVERIFY(copy != nullptr);
-    copy->trigger();
-    QCOMPARE(QApplication::clipboard()->text(), text);
-    delete failed;
+    // 拒絕選單關閉時會自動刪除，趁同一輪讀取的回呼還沒結束就檢查它。
+    // The refusal menu deletes itself on close. Check it in the same batch of callbacks as the paste decision.
+    window.findChild<je::AgentMonitor*>()->refreshThen([&window] {
+        auto* failed = window.findChild<QMenu*>("agentPasteFailed");
+        QVERIFY(failed != nullptr);
+        QCOMPARE(QApplication::clipboard()->text(), QString("untouched"));
+        auto* copy = failed->findChild<QAction*>("copyForAgent");
+        QVERIFY(copy != nullptr);
+        copy->trigger();
+        delete failed;
+    });
+    QTRY_COMPARE(QApplication::clipboard()->text(), text);
     QApplication::clipboard()->setText("untouched");
 }
 
