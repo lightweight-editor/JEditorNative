@@ -55,8 +55,11 @@ public:
     void stop();
 
     bool isRunning() const;
-    bool isReady() const { return ready_; }
+    bool isReady() const { return ready_ && shutdown_ == Shutdown::None; }
     QString serverName() const { return serverName_; }
+
+    int nextDocumentVersion(const QString& path) const;
+    bool acceptsDiagnostics(const QString& path, int version) const;
 
     /// 送出請求，回傳請求編號；context 消失後不再呼叫 handler。
     /// Send a request and return its id; handler is not called once context has been destroyed.
@@ -128,6 +131,9 @@ private:
     QSet<QString> folderSubscriptions_;
     QSet<QString> fileSubscriptions_;
     QSet<QString> openDocuments_;
+    // 關閉再開也不能重用版本，避免套用上一次的診斷。
+    // Keep the last version across a reopen to reject diagnostics from the earlier session.
+    QHash<QString, int> documentVersions_;
     struct Lent {
         int users = 0;
         int version = 1;

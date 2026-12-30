@@ -6,14 +6,15 @@
 #include "core/LspClient.h"
 #include "core/LspFeatures.h"
 #include "core/WorkspaceDiagnostics.h"
-#include "core/PluginCommands.h"
-#include "core/PluginRegistry.h"
+#include "core/LspProviders.h"
 #include "core/Settings.h"
 #include "ui/NotificationCenter.h"
 
 #include <QCoreApplication>
 #include <QFileInfo>
+#include <QFutureWatcher>
 #include <QMetaMethod>
+#include <QtConcurrentRun>
 #include <QPointer>
 #include <QProcess>
 
@@ -38,13 +39,13 @@ constexpr char kProjectSuffix[] = "\n*";
 }  // namespace
 
 QString LspManager::bundledPythonServer() {
-    const QFileInfo server(QCoreApplication::applicationDirPath() + QStringLiteral("/servers/") + executableName(QStringLiteral("ty")));
-    return server.isFile() && server.isExecutable() ? server.absoluteFilePath() : QString();
+    return je::bundledPythonServer(QCoreApplication::applicationDirPath());
 }
 
 LspManager::LspManager(QObject* parent) : QObject(parent) {}
 
 LspManager::~LspManager() {
+    cancelDiscovery();
     // 子物件會在 QObject 解構時刪掉；這裡只是讓順序明確 / Children go with QObject; this only makes the order explicit.
     for (LspClient* client : std::as_const(clients_)) {
         delete client;
@@ -97,6 +98,7 @@ void LspManager::setProject(const ProjectLayout& project) {
 
 void LspManager::restartPrimary(const QString& languageId) {
     if (LspClient* client = clients_.take(languageId)) {
+        pendingDiagnostics_.remove(client);
         clearProjectDiagnostics(QString());
         client->disconnect(this);
         client->stop();
@@ -136,6 +138,8 @@ void LspManager::restartAll() {
 }
 
 void LspManager::stopAll() {
+    cancelDiscovery();
+    pendingDiagnostics_.clear();
     QList<LspClient*> running = clients_.values();
     for (const QList<ExtraServer>& servers : std::as_const(extras_)) {
         for (const ExtraServer& server : servers) {
@@ -179,25 +183,45 @@ QStringList LspManager::resolveCommand(const QString& languageId) const {
     return resolveServerCommand(primaryServerCandidates(languageId, project_.root()), finder);
 }
 
-QList<ExtraServerSpec> LspManager::resolveExtraSpecs(const QString& languageId) const {
-    ExtraServerSources sources;
-    sources.setting = openSettings()->value(QLatin1StringView(settings_keys::kLinterPrefix) + languageId).toString();
-    // 附了 ty 的 Python 預設不再加 ruff；外掛的附加伺服器照樣啟動
-    // With ty bundled, Python no longer adds ruff by default; plugin servers still start.
-    sources.skipBuiltIn = languageId == QStringLiteral("python") && !bundledPythonServer().isEmpty();
-    sources.plugins = PluginRegistry::instance().languageServers();
-    sources.pluginDirectory = [](const QString& pluginId) {
-        const PluginInfo* plugin = PluginRegistry::instance().plugin(pluginId);
-        return plugin != nullptr && !plugin->builtIn ? plugin->directory : QString();
-    };
-    const PathExists exists = [](const QString& path) { return QFileInfo::exists(path); };
-    return resolveExtraServers(languageId, project_.root(), sources, exists);
+void LspManager::publishDiagnostics(LspClient* client, const QString& path, const QJsonArray& array, int version,
+                                    const QString& serverKey) {
+    if (client->isLent(path) || !client->acceptsDiagnostics(path, version)) {
+        return;
+    }
+    const auto key = pathKey(path);
+    const quint64 ticket = ++publication_;
+    pendingDiagnostics_[client].insert(key, ticket);
+    const int expected = client->nextDocumentVersion(path);
+    auto* watcher = new QFutureWatcher<QList<Diagnostic>>(client);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, client, key, path, serverKey, ticket, expected] {
+        watcher->deleteLater();
+        auto pending = pendingDiagnostics_.find(client);
+        if (pending == pendingDiagnostics_.end() || pending->value(key) != ticket) {
+            return;
+        }
+        pending->remove(key);
+        if (client->isReady() && !client->isLent(path) && client->nextDocumentVersion(path) == expected &&
+            client->acceptsDiagnostics(path, -1)) {
+            storeDiagnostics(path, watcher->result(), serverKey);
+        }
+    });
+    watcher->setFuture(QtConcurrent::run([array] {
+        constexpr qsizetype kMaxDiagnostics = 2000;
+        if (array.size() <= kMaxDiagnostics) {
+            return parseDiagnostics(array);
+        }
+        QJsonArray limited;
+        for (qsizetype index = 0; index < kMaxDiagnostics; ++index) {
+            limited.append(array.at(index));
+        }
+        return parseDiagnostics(limited);
+    }));
 }
 
-void LspManager::storeDiagnostics(const QString& path, const QJsonArray& array, const QString& serverKey) {
+void LspManager::storeDiagnostics(const QString& path, QList<Diagnostic> items, const QString& serverKey) {
     const QString key = pathKey(path);
     QHash<QString, QList<Diagnostic>>& byServer = diagnostics_[key];
-    replaceServerDiagnostics(byServer, serverKey, parseDiagnostics(array));
+    replaceServerDiagnostics(byServer, serverKey, std::move(items));
     if (byServer.isEmpty()) {
         diagnostics_.remove(key);
         diagnosticPaths_.remove(key);
@@ -221,14 +245,15 @@ LspClient* LspManager::startClient(const QString& languageId, const QStringList&
         watchWholeProject(client, serverKey);
         emit statusChanged(statusText());
     });
-    connect(client, &LspClient::documentClosed, this, &LspManager::diagnosticsChanged);
+    connect(client, &LspClient::documentClosed, this, [this, client, serverKey = extraKey(languageId, extraId)](const QString& path) {
+        pendingDiagnostics_[client].remove(pathKey(path));
+        storeDiagnostics(path, {}, serverKey);
+    });
     // 每個伺服器的診斷只被它自己的 publishDiagnostics 換掉 / Each server's diagnostics are replaced only by its own publishDiagnostics.
     connect(client, &LspClient::diagnosticsPublished, this,
-            [this, client, serverKey = extraKey(languageId, extraId)](const QString& path, const QJsonArray& array) {
+            [this, client, serverKey = extraKey(languageId, extraId)](const QString& path, const QJsonArray& array, int version) {
                 // 替查詢暫時開啟的檔案，不讓問題視窗跟著閃 / Files opened for a query must not make the Problems window flicker.
-                if (!client->isLent(path)) {
-                    storeDiagnostics(path, array, serverKey);
-                }
+                publishDiagnostics(client, path, array, version, serverKey);
             });
     connect(client, &LspClient::stopped, this, [this, languageId, client, extraId](bool crashed) {
         onClientStopped(languageId, client, extraId, crashed);
@@ -262,6 +287,7 @@ void LspManager::onClientStopped(const QString& languageId, LspClient* client, c
         // 正常結束的附加伺服器下次用到時再啟動 / An additional server that ended normally starts again on next use.
         extrasResolved_.remove(languageId);
     }
+    pendingDiagnostics_.remove(client);
     client->deleteLater();
     clearProjectDiagnostics(extraKey(languageId, extraId));
     if (crashed) {
@@ -324,6 +350,34 @@ LspClient* LspManager::clientFor(const QString& languageId) {
     return client;
 }
 
+void LspManager::cancelDiscovery() {
+    for (const auto& cancelled : std::as_const(discoveries_)) {
+        *cancelled = true;
+    }
+    discoveries_.clear();
+}
+
+void LspManager::discoverExtraServers(const QString& languageId) {
+    if (languageId.isEmpty() || project_.root().isEmpty() || extrasResolved_.contains(languageId)
+        || discoveries_.contains(languageId)) {
+        return;
+    }
+    auto cancelled = std::make_shared<std::atomic_bool>(false);
+    discoveries_.insert(languageId, cancelled);
+    auto* watcher = new QFutureWatcher<LspPlan>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, languageId, cancelled] {
+        watcher->deleteLater();
+        if (!*cancelled) {
+            discoveries_.remove(languageId);
+            extrasResolved_.insert(languageId);
+            startExtraServers(languageId, watcher->result());
+        }
+    });
+    watcher->setFuture(QtConcurrent::run([catalog = lspCatalog(languageId, project_.root()), remote = remotePythonServer_, cancelled] {
+        return resolveProviders(catalog, *cancelled, remote);
+    }));
+}
+
 QList<LspManager::ExtraServer> LspManager::ensureExtraServers(const QString& languageId) {
     if (languageId.isEmpty() || project_.root().isEmpty()) {
         return {};
@@ -332,7 +386,11 @@ QList<LspManager::ExtraServer> LspManager::ensureExtraServers(const QString& lan
         // 先標記：啟動時發出的 linterStarted 可能讓編輯器再問一次 / Marked first: linterStarted, emitted while
         // starting, may make an editor ask again.
         extrasResolved_.insert(languageId);
-        startExtraServers(languageId);
+        if (auto pending = discoveries_.take(languageId)) {
+            *pending = true;
+        }
+        const std::atomic_bool cancelled{false};
+        startExtraServers(languageId, resolveProviders(lspCatalog(languageId, project_.root()), cancelled, remotePythonServer_));
     }
     return extras_.value(languageId);
 }
@@ -346,17 +404,21 @@ LspClient* LspManager::linterFor(const QString& languageId) {
     return servers.isEmpty() ? nullptr : servers.constFirst().client;
 }
 
-void LspManager::startExtraServers(const QString& languageId) {
-    const QStringList searchDirs = virtualEnvBinDirs(project_.root());
-    const ProgramFinder finder = [&searchDirs](const QString& program) { return findProgram(program, searchDirs); };
-    for (const ExtraServerSpec& spec : resolveExtraSpecs(languageId)) {
+void LspManager::startExtraServers(const QString& languageId, const LspPlan& plan) {
+    if (plan.truncated) {
+        emit log(tr("Too many language servers for %1. Started the first %2 distinct commands.")
+                     .arg(languageId).arg(plan.providers.size()));
+    }
+    for (const auto& spec : plan.providers) {
+        if (spec.role != ProviderRole::Additional) {
+            continue;
+        }
         const QList<ExtraServer>& running = extras_.value(languageId);
         const bool started = std::any_of(running.cbegin(), running.cend(), [&spec](const ExtraServer& server) { return server.id == spec.id; });
         if (started || extrasUnavailable_.value(languageId).contains(spec.id)) {
             continue;
         }
-        const QStringList command = resolveServerCommand({spec.command}, finder);
-        LspClient* client = command.isEmpty() ? nullptr : startClient(languageId, command, spec.id);
+        LspClient* client = startClient(languageId, spec.command, spec.id);
         if (client == nullptr) {
             // 沒裝 ruff、ESLint 很正常，不必當成錯誤顯示 / Not having ruff or ESLint is normal and not shown as an error.
             extrasUnavailable_[languageId].insert(spec.id);
@@ -384,6 +446,7 @@ void LspManager::restartExtraServers(const QStringList& folders) {
         }
         extras_[language].removeIf([&stale](const ExtraServer& server) { return stale.contains(server.client); });
         for (LspClient* client : std::as_const(stale)) {
+            pendingDiagnostics_.remove(client);
             client->disconnect(this);
             client->stop();
             client->deleteLater();
@@ -439,7 +502,7 @@ void LspManager::watchWholeProject(LspClient* client, const QString& serverKey) 
     }
     auto* watch = new WorkspaceDiagnostics(client, client);
     connect(watch, &WorkspaceDiagnostics::reported, this, [this, key = serverKey + QLatin1StringView(kProjectSuffix)](const QString& path, const QJsonArray& items) {
-        storeDiagnostics(path, items, key);
+        storeDiagnostics(path, parseDiagnostics(items), key);
     });
     watch->start();
 }
@@ -449,7 +512,10 @@ void LspManager::clearProjectDiagnostics(const QString& serverKey) {
     const QStringList paths = diagnosticPaths_.values();
     for (const QString& path : paths) {
         const auto found = diagnostics_.constFind(pathKey(path));
-        if (found != diagnostics_.cend() && found->contains(key)) {
+        if (found != diagnostics_.cend() && found->contains(serverKey)) {
+            storeDiagnostics(path, {}, serverKey);
+        }
+        if (diagnostics_.value(pathKey(path)).contains(key)) {
             storeDiagnostics(path, {}, key);
         }
     }

@@ -76,6 +76,8 @@ bool LspClient::start(const QStringList& command, const QString& rootPath, const
     if (command.isEmpty() || command.first().trimmed().isEmpty() || process_ != nullptr) {
         return false;
     }
+    openDocuments_.clear();
+    documentVersions_.clear();
     rootPath_ = rootPath;
     workspaceFolders_ = folderEntries(rootPath_, workspaceFolders);
     folderSubscriptions_.clear();
@@ -184,7 +186,7 @@ QJsonObject LspClient::initializeParams() const {
                                   {"activeParameterSupport", true}}},
                      {"contextSupport", true}}},
         {"foldingRange", QJsonObject{{"lineFoldingOnly", true}}},
-        {"publishDiagnostics", QJsonObject{{"relatedInformation", false}}},
+        {"publishDiagnostics", QJsonObject{{"relatedInformation", false}, {"versionSupport", true}}},
         {"semanticTokens", semanticTokenCapabilities()},
     };
     const QJsonObject workspace{
@@ -210,6 +212,11 @@ QJsonObject LspClient::initializeParams() const {
 
 void LspClient::onInitialized(const QJsonValue& result) {
     capabilities_ = result.toObject().value("capabilities").toObject();
+    const auto name = result.toObject().value("serverInfo").toObject().value("name").toString().simplified();
+    if (!name.isEmpty()) {
+        constexpr int kNameLimit = 128;
+        serverName_ = name.left(kNameLimit);
+    }
     const auto workspace = capabilities_.value("workspace").toObject();
     const auto changes = workspace.value("workspaceFolders").toObject().value("changeNotifications");
     if (changes.isString() || changes.toBool()) {
@@ -318,10 +325,26 @@ void LspClient::giveBack(const QString& path) {
     }
 }
 
+int LspClient::nextDocumentVersion(const QString& path) const {
+    return documentVersions_.value(pathToUri(path)) + 1;
+}
+
+bool LspClient::acceptsDiagnostics(const QString& path, int version) const {
+    const auto uri = pathToUri(path);
+    if (!documentVersions_.contains(uri)) {
+        return version < 0;
+    }
+    return openDocuments_.contains(uri) && (version < 0 || version == documentVersions_.value(uri));
+}
+
 void LspClient::notify(const QString& method, const QJsonValue& params) {
     const QString uri = params.toObject().value("textDocument").toObject().value("uri").toString();
     if (method == "textDocument/didOpen" && lent_.remove(uri)) {
         send({{"jsonrpc", "2.0"}, {"method", "textDocument/didClose"}, {"params", QJsonObject{{"textDocument", QJsonObject{{"uri", uri}}}}}});
+    }
+    if (method == "textDocument/didOpen" || method == "textDocument/didChange") {
+        const int version = params.toObject().value("textDocument").toObject().value("version").toInt();
+        documentVersions_.insert(uri, version);
     }
     send({{"jsonrpc", "2.0"}, {"method", method}, {"params", params}});
     if (method == "textDocument/didOpen") {

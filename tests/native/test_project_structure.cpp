@@ -507,7 +507,7 @@ private slots:
         QTRY_VERIFY(next->isReady());
         QCOMPARE(folders(next), (QStringList{project_.root(), files_.filePath("app/test")}));
         QTRY_VERIFY(!diagnostics.isEmpty());
-        QVERIFY(!manager->diagnostics(path).isEmpty());
+        QTRY_VERIFY(!manager->diagnostics(path).isEmpty());
         QVERIFY(editor->document()->isModified());
     }
 

@@ -11,12 +11,15 @@
 #include <QSet>
 #include <QString>
 
+#include <atomic>
 #include <functional>
+#include <memory>
 
 namespace je {
 
 class LspClient;
 struct ProjectChanges;
+struct LspPlan;
 
 /// 專案層級的語言伺服器管理：每種語言一個主要伺服器加上任意多個附加伺服器，用到時才啟動，並保存各檔案的診斷。
 /// Project-wide language-server management: one primary server per language plus any number of additional
@@ -62,6 +65,9 @@ public:
     /// Start every additional server of a language whose conditions hold (any number per language) and return
     /// those running. Their diagnostics are merged with the primary server's, as PyCharm shows type checks and
     /// PEP 8 checks together.
+    /// 編輯器等候 linterStarted，查詢則需要立即取得清單。
+    /// Editors can wait for linterStarted. Queries need the complete list immediately.
+    void discoverExtraServers(const QString& languageId);
     QList<ExtraServer> ensureExtraServers(const QString& languageId);
     /// 已啟動的附加伺服器，不會啟動新的 / The additional servers already running; never starts one.
     QList<ExtraServer> extraServers(const QString& languageId) const;
@@ -98,15 +104,16 @@ signals:
 private:
     void stopAll();
     QStringList resolveCommand(const QString& languageId) const;
-    QList<ExtraServerSpec> resolveExtraSpecs(const QString& languageId) const;
-    void startExtraServers(const QString& languageId);
+    void startExtraServers(const QString& languageId, const LspPlan& plan);
+    void cancelDiscovery();
     void restartExtraServers(const QStringList& folders);
     void restartPrimary(const QString& languageId);
     QString pythonInterpreter() const;
     /// extraId 空白是主要伺服器 / An empty extraId means the primary server.
     LspClient* startClient(const QString& languageId, const QStringList& command, const QString& extraId);
     void onClientStopped(const QString& languageId, LspClient* client, const QString& extraId, bool crashed);
-    void storeDiagnostics(const QString& path, const QJsonArray& array, const QString& serverKey);
+    void publishDiagnostics(LspClient* client, const QString& path, const QJsonArray& array, int version, const QString& serverKey);
+    void storeDiagnostics(const QString& path, QList<Diagnostic> items, const QString& serverKey);
     void watchWholeProject(LspClient* client, const QString& serverKey);
     /// 伺服器停了，它對沒開啟的檔案的結果就不再更新 / A stopped server no longer updates its results for unopened files.
     void clearProjectDiagnostics(const QString& serverKey);
@@ -128,6 +135,9 @@ private:
     QHash<QString, QSet<QString>> extrasUnavailable_;
     /// 已解析過附加伺服器的語言 / The languages whose additional servers were resolved.
     QSet<QString> extrasResolved_;
+    QHash<QString, std::shared_ptr<std::atomic_bool>> discoveries_;
+    QHash<LspClient*, QHash<QString, quint64>> pendingDiagnostics_;
+    quint64 publication_ = 0;
     QHash<QString, QString> diagnosticPaths_;
 };
 

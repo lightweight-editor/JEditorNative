@@ -1,11 +1,8 @@
 #include "core/LanguageServers.h"
 
-#include "core/Interpreter.h"
 #include "core/LanguageRegistry.h"
-#include "core/PluginCommands.h"
-#include "core/PluginRegistry.h"
+#include "core/LspProviders.h"
 
-#include <QCoreApplication>
 #include <QFileInfo>
 #include <QStandardPaths>
 
@@ -24,33 +21,7 @@ QList<QStringList> defaultServerCandidates(const QString& languageId) {
 }
 
 QList<QStringList> primaryServerCandidates(const QString& languageId, const QString& root) {
-    QList<QStringList> candidates;
-    const auto& registry = PluginRegistry::instance();
-    const PathExists exists = [](const QString& path) { return QFileInfo::exists(path); };
-    for (const PluginLanguageServer& server : registry.primaryLanguageServers()) {
-        if (server.language != languageId) {
-            continue;
-        }
-        CommandContext context;
-        context.projectRoot = root;
-        context.language = languageId;
-        if (!commandApplies(server.when, context, exists)) {
-            continue;
-        }
-        if (const auto* plugin = registry.plugin(server.pluginId); plugin && !plugin->builtIn) {
-            context.pluginDir = plugin->directory;
-        }
-        candidates.append(substituteCommandArguments(server.command, context));
-    }
-    // 外掛可替換輕量的內建伺服器 / Installed plugins can replace the bundled document server.
-    if (languageId == "json" || languageId == "jsonc" || languageId == "markdown") {
-        const QString helper = QCoreApplication::applicationDirPath() + u'/' + executableName(QStringLiteral("JEditorDocs"));
-        if (QFileInfo(helper).isExecutable()) {
-            candidates.append({helper, languageId});
-        }
-    }
-    candidates.append(defaultServerCandidates(languageId));
-    return candidates;
+    return primaryServerCandidates(lspCatalog(languageId, root));
 }
 
 QStringList resolveServerCommand(const QList<QStringList>& candidates, const ProgramFinder& finder) {

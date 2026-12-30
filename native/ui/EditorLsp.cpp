@@ -139,7 +139,7 @@ void EditorLsp::openDocument() {
         return;
     }
     openedPath_ = editor_->filePath();
-    version_ = 1;
+    version_ = client_->nextDocumentVersion(openedPath_);
     client_->notify("textDocument/didOpen",
                     QJsonObject{{"textDocument", QJsonObject{{"uri", pathToUri(openedPath_)},
                                                              {"languageId", editor_->languageId()},

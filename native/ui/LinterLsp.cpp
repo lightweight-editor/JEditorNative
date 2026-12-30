@@ -43,7 +43,7 @@ LinterLsp::LinterLsp(CodeEditor* editor, LspManager* manager) : QObject(editor),
             sync();
         }
     });
-    manager_->ensureExtraServers(editor_->languageId());
+    manager_->discoverExtraServers(editor_->languageId());
     sync();
 }
 
@@ -117,7 +117,7 @@ void LinterLsp::onSaved(const QString& path) {
             }
         }
         attachments_.clear();
-        manager_->ensureExtraServers(editor_->languageId());
+        manager_->discoverExtraServers(editor_->languageId());
         sync();
         return;
     }
@@ -166,7 +166,7 @@ void LinterLsp::openDocument(Attachment& attachment) {
         return;
     }
     openedPath_ = editor_->filePath();
-    attachment.version = 1;
+    attachment.version = attachment.client->nextDocumentVersion(openedPath_);
     attachment.client->notify("textDocument/didOpen",
                               QJsonObject{{"textDocument", QJsonObject{{"uri", pathToUri(openedPath_)},
                                                                        {"languageId", editor_->languageId()},
