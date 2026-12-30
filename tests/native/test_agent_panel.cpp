@@ -1582,6 +1582,28 @@ private slots:
         QCOMPARE(message->placeholderText(), QString("Answer it in its terminal first"));
     }
 
+    void folderLabelsDistinguishRootsFromMissingPaths() {
+        Window w;
+        const auto now = QDateTime::currentDateTimeUtc();
+        const auto save = [&](const QString& name, const QString& folder, int number) {
+            return je::saveTerminalAgent(w.agents->folder(), {{}, name, folder, je::agentTerminalName(number), Phase::Working, {}, now});
+        };
+        QVERIFY(save("Trailing", w.root + "/api/", 711));
+        QVERIFY(save("Drive", "C:/", 712));
+        QVERIFY(save("Root", "/", 713));
+        QVERIFY(save("Missing", {}, 714));
+        auto* list = w.find<QListWidget>("agentList");
+        const auto label = [list](const QString& name) {
+            const auto matches = list->findItems(name + " is working\n", Qt::MatchStartsWith);
+            return matches.isEmpty() ? QString() : matches.first()->text().section(u'\n', 1, 1).section(u',', 0, 0);
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(!label("Missing").isEmpty(), kTimeoutMs);
+        QCOMPARE(label("Trailing"), QString("api"));
+        QCOMPARE(label("Drive"), QDir::toNativeSeparators("C:/"));
+        QCOMPARE(label("Root"), QString("/"));
+        QCOMPARE(label("Missing"), QString("Folder unavailable"));
+    }
+
     void agentsElsewhereAreShownButNotControlled() {
         Window w;
         QTRY_VERIFY(QDir(w.agents->folder()).exists());
