@@ -206,3 +206,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261231-07 | 2026-12-31 | 審查分辨測試定義與說明字串裡的範例 | #done #review #tests #perf |
 | U-20261231-08 | 2026-12-31 | 離線搜尋導覽、預覽 Facebook 影片與複製貼文 | #done #docs #video |
 | U-20261231-09 | 2026-12-31 | 切換檔案後從該檔的第一則或最後一則提示看起 | #done #review #navigation #perf |
+| U-20261231-10 | 2026-12-31 | 十二章指令速查影片、三語對照表與同步字幕 | #done #docs #video |

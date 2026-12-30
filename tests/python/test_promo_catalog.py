@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
+from html import unescape
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PROMO = ROOT / "Promo"
 SCRIPT = ROOT / "exe/promo_catalog.py"
 LOCALES = ("zh-TW", "en", "zh-CN")
+COMMANDS = PROMO / "Commands/JEditor-Native-Commands-zh-TW.md"
 
 
 def build(script, *args):
@@ -71,9 +73,34 @@ def test_key_combinations_and_chinese_phrases_stay_together(locale):
                 assert lines[0].endswith(tuple("，。！？、；：")), lines
 
 
+def test_command_guide_keeps_each_menu_path_and_shortcut():
+    script = (PROMO / "Player/catalog.js").read_text(encoding="utf-8")
+    guide = json.loads(script.split(" = ", 1)[1][:-2])["commands"]
+    assert [chapter["start"] for chapter in guide["chapters"]] == list(range(0, 768, 64))
+    source = COMMANDS.read_text(encoding="utf-8")
+    sections = re.split(r"^### ", source, flags=re.M)[1:]
+    entries = []
+    cues = subtitles(COMMANDS.with_suffix(".srt"), 8, 96)
+    for i, (section, scene, cue) in enumerate(zip(sections, guide["scenes"], cues, strict=True)):
+        heading, paragraph, table = section.split("\n\n", 2)
+        assert scene["start"] == i * 8
+        assert heading == f"{i * 8 // 60:02}:{i * 8 % 60:02} · {scene['title']}"
+        assert paragraph == scene["text"] and "".join(paragraph.split()) == cue
+        rows = [line for line in table.splitlines()[2:] if line.startswith("|")]
+        for line, entry in zip(rows, scene["entries"], strict=True):
+            fields = [unescape(cell.strip()) for cell in line.strip("|").split("|")]
+            assert [entry[field] for field in ("tw", "keys", "path", "en", "cn")] == fields
+            entries.append(entry)
+    assert len(entries) == 522
+    assert any(entry["keys"] == "Alt+`" and entry["path"] == "Git" for entry in entries)
+    assert any(entry["keys"] == "Alt+Shift+, / Alt+Shift+<" for entry in entries)
+    assert any(entry["keys"] == "Alt+Shift+. / Alt+Shift+>" for entry in entries)
+    assert any(entry["keys"] == "H / Shift+H" and entry["path"] == "審查修改" for entry in entries)
+
+
 @pytest.fixture
 def copy_sources(tmp_path):
-    inputs = [SCRIPT, *PROMO.glob("Tour/*.md"), *PROMO.glob("Facebook/*.txt")]
+    inputs = [SCRIPT, COMMANDS, *PROMO.glob("Tour/*.md"), *PROMO.glob("Facebook/*.txt")]
     for source in inputs:
         target = tmp_path / source.relative_to(ROOT)
         target.parent.mkdir(exist_ok=True, parents=True)
@@ -102,5 +129,28 @@ def test_duplicate_time_is_rejected_before_any_output(copy_sources):
     source = promo / "Tour/JEditor-Native-en.md"
     source.write_text(source.read_text(encoding="utf-8").replace("| 00:06 |", "| 00:00 |"), encoding="utf-8")
     assert build(copy_sources).returncode != 0
+    assert not list(promo.rglob("*.srt"))
+    assert not (promo / "Player/catalog.js").exists()
+
+
+@pytest.mark.parametrize(
+    ("original", "replacement"),
+    [
+        ("### 00:08 · ", "### 00:00 · "),
+        ("| 尋找動作… |", "|  |"),
+        ("| Ctrl+Shift+A |", "| &#32; |"),
+        ("## 01:04 · ", "## 01:12 · "),
+        ("| 重設 IDE 縮放 |", None),
+    ],
+)
+def test_invalid_commands_are_rejected_before_any_output(copy_sources, original, replacement):
+    promo = copy_sources.parents[1] / "Promo"
+    source = promo / COMMANDS.relative_to(PROMO)
+    text = source.read_text(encoding="utf-8")
+    assert original in text
+    changed = text.partition(original)[0] if replacement is None else text.replace(original, replacement, 1)
+    source.write_text(changed, encoding="utf-8")
+    result = build(copy_sources)
+    assert result.returncode != 0 and source.name.encode() in result.stderr
     assert not list(promo.rglob("*.srt"))
     assert not (promo / "Player/catalog.js").exists()
