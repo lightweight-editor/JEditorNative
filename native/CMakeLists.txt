@@ -92,6 +92,7 @@ add_library(jeditor_core STATIC
     core/CrowdedFolders.cpp
     core/ProjectWatcher.cpp
     core/ProjectLayout.cpp
+    core/ProjectViews.cpp
     core/ProjectFileChange.cpp
     core/NavigationHistory.cpp
     core/ClosedTabs.cpp
@@ -294,6 +295,10 @@ add_library(jeditor_syntax STATIC
     syntax/PythonEndpoints.cpp
     syntax/PythonRouteFacts.cpp
     syntax/PythonDiagram.cpp
+    syntax/PythonProjectIndex.cpp
+    syntax/PythonProjectScan.cpp
+    syntax/PythonRoutes.cpp
+    syntax/PythonRouteScan.cpp
     syntax/SyntaxSelection.cpp
     # 結構化搜尋與取代的比對器 / The structural search and replace matcher
     syntax/StructuralSearch.cpp
