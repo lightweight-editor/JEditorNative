@@ -389,6 +389,9 @@ private slots:
         window.show();
         QVERIFY(QTest::qWaitForWindowActive(&window));
         auto* menu = qobject_cast<je::MainMenuBar*>(window.menuBar());
+        // 窄字型在同樣寬度下可能放得下全部選單。用展開所需的寬度製造溢位。
+        // Narrow fonts can fit every menu at this window size. Force overflow relative to the unfolded bar.
+        menu->setMaximumWidth(menu->QMenuBar::sizeHint().width() / 2);
         QMenu* help = menu->actions().constLast()->menu();
         QVERIFY(help);
         menu->openFirstMenu();
