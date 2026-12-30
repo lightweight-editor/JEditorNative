@@ -1,0 +1,106 @@
+"""保留原始影片文字，讓離線索引與字幕能逐一核對 / Match the offline index and subtitles to the originals."""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+PROMO = ROOT / "Promo"
+SCRIPT = ROOT / "exe/promo_catalog.py"
+LOCALES = ("zh-TW", "en", "zh-CN")
+
+
+def build(script, *args):
+    return subprocess.run(
+        [sys.executable, str(script), *args], capture_output=True, cwd=script.parent, timeout=30, check=False
+    )
+
+
+def subtitles(path, step, count):
+    cues = path.read_text(encoding="utf-8-sig").strip().split("\n\n")
+    assert len(cues) == count
+    for number, cue in enumerate(cues, start=1):
+        index, timing, *lines = cue.splitlines()
+        assert int(index) == number
+        start, end = (number - 1) * step, number * step
+        assert timing == f"00:{start // 60:02}:{start % 60:02},000 --> 00:{end // 60:02}:{end % 60:02},000"
+        assert 1 <= len(lines) <= 2 and all(line.strip() for line in lines)
+        yield "".join("".join(lines).split())
+
+
+def test_offline_index_and_text_tracks_match_the_five_films():
+    result = build(SCRIPT, "--check")
+    assert result.returncode == 0, result.stderr + result.stdout
+    script = (PROMO / "Player/catalog.js").read_text(encoding="utf-8")
+    assert script.startswith("globalThis.JEditorPromo = ") and script.endswith(";\n")
+    data = json.loads(script.split(" = ", 1)[1][:-2])
+    assert set(data["tours"]) == set(LOCALES)
+    for locale, tour in data["tours"].items():
+        base = PROMO / f"Tour/JEditor-Native-{locale}"
+        assert [item["start"] for item in tour["chapters"]] == list(range(0, 384, 48))
+        assert [item["start"] for item in tour["scenes"]] == list(range(0, 384, 6))
+        markdown = base.with_suffix(".md").read_text(encoding="utf-8")
+        rows = re.findall(r"^\| (\d\d:\d\d) \| (.*?) \| (.*?) \| (.*?) \|$", markdown, re.M)
+        cues = subtitles(base.with_suffix(".srt"), 6, 64)
+        for (stamp, title, keys, text), scene, cue in zip(rows, tour["scenes"], cues, strict=True):
+            assert int(stamp[:2]) * 60 + int(stamp[3:]) == scene["start"]
+            assert (title, keys.replace("`", ""), text) == (scene["title"], scene["keys"], scene["text"])
+            assert cue == "".join(text.split())
+    assert set(data["posts"]) == {"Reels", "Feed"}
+    for placement, post in data["posts"].items():
+        base = PROMO / f"Facebook/JEditor-Native-{placement}"
+        assert post == base.with_suffix(".txt").read_text(encoding="utf-8").strip()
+        assert len(list(subtitles(base.with_suffix(".zh_TW.srt"), 4, 9))) == 9
+
+
+@pytest.mark.parametrize("locale", LOCALES)
+def test_key_combinations_and_chinese_phrases_stay_together(locale):
+    track = (PROMO / f"Tour/JEditor-Native-{locale}.srt").read_text(encoding="utf-8")
+    assert "Ctrl + Alt + Shift + K" in track
+    if locale != "en":
+        for cue in track.strip().split("\n\n"):
+            lines = cue.splitlines()[2:]
+            if len(lines) == 2:
+                assert lines[0].endswith(tuple("，。！？、；：")), lines
+
+
+@pytest.fixture
+def copy_sources(tmp_path):
+    inputs = [SCRIPT, *PROMO.glob("Tour/*.md"), *PROMO.glob("Facebook/*.txt")]
+    for source in inputs:
+        target = tmp_path / source.relative_to(ROOT)
+        target.parent.mkdir(exist_ok=True, parents=True)
+        shutil.copyfile(source, target)
+    return tmp_path / "exe" / SCRIPT.name
+
+
+def test_check_only_reports_stale_files_and_never_writes(copy_sources):
+    promo = copy_sources.parents[1] / "Promo"
+    target = promo / "Player/catalog.js"
+    assert build(copy_sources, "--check").returncode != 0
+    assert not target.exists()
+    assert build(copy_sources).returncode == 0
+    original = target.read_bytes()
+    assert original == (PROMO / "Player/catalog.js").read_bytes().replace(b"\r\n", b"\n")
+    changed = promo / "Facebook/JEditor-Native-Reels.txt"
+    changed.write_text("末尾的引號 \"\n\n</script>\n", encoding="utf-8")
+    assert build(copy_sources, "--check").returncode != 0
+    assert target.read_bytes() == original
+    assert build(copy_sources).returncode == 0
+    assert build(copy_sources, "--check").returncode == 0
+
+
+def test_duplicate_time_is_rejected_before_any_output(copy_sources):
+    promo = copy_sources.parents[1] / "Promo"
+    source = promo / "Tour/JEditor-Native-en.md"
+    source.write_text(source.read_text(encoding="utf-8").replace("| 00:06 |", "| 00:00 |"), encoding="utf-8")
+    assert build(copy_sources).returncode != 0
+    assert not list(promo.rglob("*.srt"))
+    assert not (promo / "Player/catalog.js").exists()
