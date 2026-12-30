@@ -8,6 +8,7 @@
 
 #include <atomic>
 #include <memory>
+#include <optional>
 
 class QComboBox;
 class QLabel;
@@ -32,7 +33,7 @@ public:
     ~AgentUsageView() override;
 
     void setProject(const QString& root);
-    void refresh();
+    void refresh(UsageScan scan = UsageScan::Incremental);
     /// 這些對話不管多久以前開始都要算 / These conversations count from their beginning, however long ago that was.
     void setConversations(const QSet<QString>& conversations);
     /// 這段對話到目前為止的用量，還沒讀到時是空的 / What this conversation used so far, empty until its log has been read.
@@ -70,7 +71,7 @@ private:
     QFutureWatcher<QDate> priceCheck_;
     QSet<QString> conversations_;
     QHash<QString, UsageTotal> totals_;
-    bool again_ = false;
+    std::optional<UsageScan> pending_;
     QTimer* timer_;
     QComboBox* range_;
     QComboBox* scope_;

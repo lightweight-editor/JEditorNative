@@ -114,6 +114,8 @@ struct UsageReport {
     QDate pricesUpdated;
 };
 
+enum class UsageScan { Incremental, RescanClaude };
+
 /// 所有紀錄檔的總帳，存在設定資料夾，下次只讀新的部分。紀錄檔被代理清掉之後，數字仍然留著。
 /// The accounts of every log, kept in the settings folder so that only new parts are read next time. The numbers stay after an agent has
 /// deleted its logs.
@@ -128,7 +130,7 @@ public:
     /// disk, so call it on a worker only.
     /// @return 有沒有讀到新的東西 / Whether anything new was read.
     bool update(QList<UsageSource> sources, const QDateTime& since, const QSet<QString>& conversations, const std::atomic_bool& cancelled,
-                const std::function<void(const UsageReport&)>& report);
+                const std::function<void(const UsageReport&)>& report, UsageScan scan = UsageScan::Incremental);
     UsageReport report() const;
 
 private:

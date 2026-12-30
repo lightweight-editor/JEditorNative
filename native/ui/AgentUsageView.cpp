@@ -138,11 +138,7 @@ QLayout* AgentUsageView::createFilters() {
     bar->addWidget(again);
     connect(again, &QToolButton::clicked, this, &AgentUsageView::manualRefreshRequested);
     connect(this, &AgentUsageView::manualRefreshRequested, this, [this] {
-        if (progress_->isHidden()) {
-            progress_->setText(tr("Reading the agents' logs… %1%").arg(0));
-            progress_->show();
-        }
-        refresh();
+        refresh(UsageScan::RescanClaude);
     });
     connect(range_, &QComboBox::currentIndexChanged, this, &AgentUsageView::rangeChanged);
     connect(scope_, &QComboBox::currentIndexChanged, this, &AgentUsageView::showUsage);
@@ -199,7 +195,7 @@ void AgentUsageView::checkPrices() {
 void AgentUsageView::hideEvent(QHideEvent* event) {
     QWidget::hideEvent(event);
     timer_->stop();
-    again_ = false;
+    pending_.reset();
     if (cancelled_) {
         *cancelled_ = true;
     }
@@ -222,12 +218,18 @@ void AgentUsageView::setConversations(const QSet<QString>& conversations) {
     }
 }
 
-void AgentUsageView::refresh() {
+void AgentUsageView::refresh(UsageScan scan) {
     if (!isVisible()) {
         return;
     }
+    if (scan == UsageScan::RescanClaude && progress_->isHidden()) {
+        progress_->setText(tr("Reading the agents' logs… %1%").arg(0));
+        progress_->show();
+    }
     if (cancelled_) {
-        again_ = true;
+        if (!pending_ || scan == UsageScan::RescanClaude) {
+            pending_ = scan;
+        }
         return;
     }
     if (!books_) {
@@ -244,12 +246,12 @@ void AgentUsageView::refresh() {
         watcher->deleteLater();
         cancelled_.reset();
         progress_->hide();
-        if (std::exchange(again_, false)) {
-            refresh();
+        if (const auto next = std::exchange(pending_, std::nullopt)) {
+            refresh(*next);
         }
     });
     const QDate first = from();
-    watcher->setFuture(QtConcurrent::run(usagePool(), [books = books_, cancelled = cancelled_, folders = folders_, config = QDir(configFolder_),
+    watcher->setFuture(QtConcurrent::run(usagePool(), [scan, books = books_, cancelled = cancelled_, folders = folders_, config = QDir(configFolder_),
                                                        since = first.isValid() ? first.startOfDay() : QDateTime(), conversations = conversations_](QPromise<UsageReport>& promise) {
         const QString file = config.filePath(QLatin1StringView(kLedgerFile));
         const PriceSnapshot snapshot = cachedPrices(config.path());
@@ -261,7 +263,7 @@ void AgentUsageView::refresh() {
             books->ledger = UsageLedger::load(file);
         }
         books->ledger.setPrices(snapshot.prices);
-        if (books->ledger.update(findUsageSources(folders), since, conversations, *cancelled, send)) {
+        if (books->ledger.update(findUsageSources(folders), since, conversations, *cancelled, send, scan)) {
             books->ledger.save(file);
         }
         UsageReport report = books->ledger.report();

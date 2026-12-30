@@ -198,6 +198,22 @@ private slots:
         QVERIFY(home.update(ledger));
         QCOMPARE(sum(ledger).output, 12);
         QVERIFY(!home.update(ledger));
+
+        QVERIFY(ledger.save(saved));
+        ledger = je::UsageLedger::load(saved);
+        const auto sources = je::findUsageSources(home.folders);
+        write(path, claudeReply("a", 6));
+        const auto rescan = [&](const QDateTime& since, const QSet<QString>& conversations) {
+            return ledger.update(sources, since, conversations, kGoOn, [](const je::UsageReport&) {}, je::UsageScan::RescanClaude);
+        };
+        const QDateTime tomorrow = later.addDays(1);
+        QVERIFY(!rescan(tomorrow, {}));
+        QCOMPARE(sum(ledger).output, 12);
+        QVERIFY(rescan(tomorrow, {"s1"}));
+        QCOMPARE(sum(ledger).output, 10);
+        QVERIFY(QFile::remove(path));
+        QVERIFY(!rescan({}, {}));
+        QCOMPARE(sum(ledger).output, 10);
     }
 
     void claudeRepliesWithoutIdsCountIndividually() {

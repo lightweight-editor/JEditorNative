@@ -159,7 +159,8 @@ bool UsageLog::read(const UsageSource& source, const std::atomic_bool& cancelled
     }
     const bool reprice = !usesPrices(prices);
     const bool whole = source.isReadWhole();
-    UsageLog next = !whole && (reprice || source.size < offset_) ? UsageLog(agent_) : *this;
+    const bool rewritten = source.size < offset_ || (agent_ == QLatin1StringView(kClaudeCode) && source.size <= size_);
+    UsageLog next = !whole && (reprice || rewritten) ? UsageLog(agent_) : *this;
     next.prices_ = prices;
     if (!source.conversation.isEmpty()) {
         next.conversation_ = source.conversation;
@@ -280,10 +281,9 @@ void UsageLog::addLine(QByteArrayView line) {
 }
 
 void UsageLog::addClaude(QByteArrayView line) {
-    // 紀錄有好幾 GB，其中只有百分之幾是回覆。引號在文字裡會被跳脫，所以這串字只會是欄位。string_view 的搜尋比 Qt 的快一倍
-    // The logs run to gigabytes of which a few percent are replies. Quotes inside text are escaped, so this can only be the field.
-    // The search of string_view is twice as fast as Qt's.
-    if (std::string_view(line.data(), static_cast<std::size_t>(line.size())).find(R"("type":"assistant")") == std::string_view::npos) {
+    // 先排除沒有用量的行，欄位與冒號之間可能有空白。
+    // Skip lines without usage before parsing. JSON permits whitespace around the colon.
+    if (std::string_view(line.data(), static_cast<std::size_t>(line.size())).find(R"("usage")") == std::string_view::npos) {
         return;
     }
     const QJsonObject json = QJsonDocument::fromJson(QByteArray::fromRawData(line.data(), line.size())).object();
@@ -297,7 +297,9 @@ void UsageLog::addClaude(QByteArrayView line) {
     if (context_.folder.isEmpty()) {
         context_.folder = QDir::cleanPath(json.value("cwd").toString());
     }
-    const QString id = message.value("id").toString() + u'|' + json.value("requestId").toString();
+    const QString messageId = message.value("id").toString();
+    const QString requestId = json.value("requestId").toString();
+    const QString id = messageId.isEmpty() && requestId.isEmpty() ? QString() : messageId + u'|' + requestId;
     put(id, {time.toLocalTime().date().toJulianDay(), model, {}, {}}, totalOf(model, claudeTokens(message.value("usage").toObject())));
 }
 
@@ -432,14 +434,17 @@ bool UsageLedger::save(const QString& path) const {
 }
 
 bool UsageLedger::update(QList<UsageSource> sources, const QDateTime& since, const QSet<QString>& conversations, const std::atomic_bool& cancelled,
-                         const std::function<void(const UsageReport&)>& report) {
+                         const std::function<void(const UsageReport&)>& report, UsageScan scan) {
     const qint64 from = since.isValid() ? since.toMSecsSinceEpoch() : 0;
     const qint64 codexFrom = codexStart(sources, conversations, from);
+    const auto rescan = [scan](const UsageSource& source) {
+        return scan == UsageScan::RescanClaude && source.agent == QLatin1StringView(kClaudeCode);
+    };
     sources.removeIf([&](const UsageSource& source) {
         const auto known = logs_.constFind(logKey(source));
         const bool isCodex = source.agent == QLatin1StringView(kCodex);
         const bool isOld = source.modified < (isCodex ? codexFrom : from) && (source.conversation.isEmpty() || !conversations.contains(source.conversation));
-        return isOld || (known != logs_.cend() && known->isUpToDate(source, prices_));
+        return isOld || (!rescan(source) && known != logs_.cend() && known->isUpToDate(source, prices_));
     });
     std::sort(sources.begin(), sources.end(), [](const UsageSource& a, const UsageSource& b) { return a.modified > b.modified; });
     qint64 all = 0;
@@ -452,10 +457,11 @@ bool UsageLedger::update(QList<UsageSource> sources, const QDateTime& since, con
     sinceReport.start();
     for (const UsageSource& source : std::as_const(sources)) {
         const QString key = logKey(source);
-        if (!logs_.contains(key)) {
-            logs_.insert(key, UsageLog(source.agent));
+        UsageLog log = rescan(source) ? UsageLog(source.agent) : logs_.value(key, UsageLog(source.agent));
+        if (log.read(source, cancelled, [&done](qint64 bytes) { done += bytes; }, prices_)) {
+            logs_.insert(key, std::move(log));
+            hasRead = true;
         }
-        hasRead = logs_[key].read(source, cancelled, [&done](qint64 bytes) { done += bytes; }, prices_) || hasRead;
         if (cancelled) {
             return hasRead;
         }
