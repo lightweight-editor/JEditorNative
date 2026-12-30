@@ -2169,13 +2169,15 @@ private slots:
         w.find<QComboBox>("usageScope")->setCurrentIndex(1);
         write(log, claudeReply("a", w.root, "claude-next", 500));
         usage->refresh();
-        QTRY_COMPARE_WITH_TIMEOUT(total->text(), QString("500 tokens, about unknown"), kTimeoutMs);
+        QTRY_COMPARE_WITH_TIMEOUT(total->text(), QString("500 tokens, price unavailable"), kTimeoutMs);
+        QCOMPARE(list->topLevelItem(0)->text(2), QString("Price unavailable"));
+        QVERIFY(list->topLevelItem(0)->toolTip(2).contains("500 tokens"));
         // 看不到就放掉，再打開時從存檔接著 / Hidden, it lets go of the data; shown again, it goes on from the saved file.
         usage->hide();
         QCOMPARE(list->topLevelItemCount(), 0);
         QVERIFY(QFile::remove(log));
         usage->show();
-        QTRY_COMPARE_WITH_TIMEOUT(total->text(), QString("500 tokens, about unknown"), kTimeoutMs);
+        QTRY_COMPARE_WITH_TIMEOUT(total->text(), QString("500 tokens, price unavailable"), kTimeoutMs);
     }
 
     void refreshAgentUsageAndLimits() {
