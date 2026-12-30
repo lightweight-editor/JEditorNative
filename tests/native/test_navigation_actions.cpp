@@ -4,11 +4,12 @@
 #include "ui/CodeEditor.h"
 #include "ui/FoldingController.h"
 #include "ui/HierarchyPanel.h"
+#include "ui/MainWindow.h"
 #include "ui/MarkdownPane.h"
 #include "ui/MultiCursor.h"
 #include "ui/NavigationActions.h"
-
 #include "ui/QuickOpenDialog.h"
+#include "ui/RunAnythingPopup.h"
 
 #include <QAction>
 #include <QLineEdit>
@@ -16,6 +17,7 @@
 #include <QMainWindow>
 #include <QMenu>
 #include <QMenuBar>
+#include <QShortcut>
 #include <QFile>
 #include <QTemporaryDir>
 #include <QTabBar>
@@ -121,6 +123,45 @@ private slots:
         // Bookmarks write the settings: the test uses its own folder and never touches the user's.
         QVERIFY(config_.isValid());
         qputenv("JEDITOR_CONFIG_DIR", config_.path().toUtf8());
+    }
+
+    void modifierTaps_data() {
+        QTest::addColumn<Qt::Key>("key");
+        QTest::addColumn<Qt::KeyboardModifier>("modifier");
+        QTest::newRow("search") << Qt::Key_Shift << Qt::ShiftModifier;
+        QTest::newRow("run") << Qt::Key_Control << Qt::ControlModifier;
+    }
+
+    void modifierTaps() {
+        QFETCH(Qt::Key, key);
+        QFETCH(Qt::KeyboardModifier, modifier);
+        je::MainWindow window;
+        QToolButton target(&window);
+        window.show();
+        window.activateWindow();
+        target.setFocus();
+        QTRY_COMPARE(QApplication::activeWindow(), &window);
+        const auto popups = [&] {
+            return window.findChildren<je::QuickOpenDialog*>().size() + window.findChildren<je::RunAnythingPopup*>().size();
+        };
+        QShortcut shortcut(QKeySequence(QKeyCombination(modifier, Qt::Key_F22)), &window);
+        QSignalSpy activated(&shortcut, &QShortcut::activated);
+        QTest::keyClick(&target, Qt::Key_F22, modifier);
+        QTest::keyClick(&target, Qt::Key_F22, modifier);
+        QCoreApplication::processEvents();
+        QCOMPARE(activated.count(), 2);
+        QCOMPARE(popups(), 0);
+        QTest::keyClick(&target, key);
+        QCoreApplication::processEvents();
+        QCOMPARE(popups(), 0);
+        QTest::keyClick(&target, Qt::Key_F22, modifier);
+        QTest::keyClick(&target, key);
+        QCoreApplication::processEvents();
+        QCOMPARE(popups(), 0);
+        QTest::keyClick(&target, key);
+        QTRY_COMPARE(popups(), 1);
+        QCOMPARE(window.findChild<je::QuickOpenDialog*>() != nullptr, key == Qt::Key_Shift);
+        QCOMPARE(window.findChild<je::RunAnythingPopup*>() != nullptr, key == Qt::Key_Control);
     }
 
     void bookmarkLineReadsYieldToTheEventLoopAndDiscardStaleRows() {

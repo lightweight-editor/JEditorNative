@@ -186,6 +186,16 @@ private slots:
         QVERIFY(!detector.release(250));
     }
 
+    void losingAReleaseDuringAnInterruptionDoesNotSwallowTheNextTap() {
+        je::DoubleTapDetector detector(400);
+        detector.press(0);
+        detector.interrupt();
+        detector.press(1000);
+        QVERIFY(!detector.release(1050));
+        detector.press(1100);
+        QVERIFY(detector.release(1150));
+    }
+
     void otherKeysSlowTapsAndLongHoldsDoNotTrigger() {
         je::DoubleTapDetector detector(400);
         detector.press(0);
