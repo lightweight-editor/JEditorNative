@@ -14,6 +14,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import uuid
 
 BILLING = """_currencies = {}
@@ -331,4 +332,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    # Windows 重新導向輸出時，系統編碼可能無法表示工作樹路徑。
+    # Redirected output on Windows may use a code page that cannot represent the worktree path.
+    sys.stdout.reconfigure(encoding="utf-8")
     main()

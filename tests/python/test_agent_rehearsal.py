@@ -53,9 +53,10 @@ def run_tests(folder, *nodes, expected=0):
 
 def test_reproduce_compare_and_take_over_two_changes(tmp_path):
     root = tmp_path / "退款 demo"
-    created = prepare(root)
+    created = prepare(root, PYTHONIOENCODING="cp1252")
     assert created.returncode == 0, created.stderr
     main, fix, checks = (root / name for name in ("integration", "cache", "regression"))
+    assert created.stdout.decode("utf-8").splitlines()[0] == f"Open {main}"
     records = git(main, "worktree", "list", "--porcelain").splitlines()
     assert sum(line.startswith("worktree ") for line in records) == 3
     assert len({git(tree, "rev-parse", "HEAD") for tree in (main, fix, checks)}) == 1
