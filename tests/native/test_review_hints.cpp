@@ -253,6 +253,57 @@ private slots:
         QCOMPARE(lost(QString(before).replace(QStringLiteral("def test_three"), QStringLiteral("async def test_three"))), QStringList());
     }
 
+    void theSameMethodInAnotherStoreCannotHideADeletion() {
+        const QString path = QStringLiteral("test_stores.py");
+        const QString north = QStringLiteral("class Test北區:\n    class Test門市:\n");
+        const QString limit = QStringLiteral("        def test_免運(self): assert shipping(50) == 0\n");
+        const QString small = QStringLiteral("        def test_小額(self): assert shipping(30) == 5\n");
+        const QString south = QStringLiteral("class Test南區:\n    class Test門市:\n        def test_免運(self): assert shipping(60) == 0\n");
+        const auto before = north + limit + small + south;
+        const auto after = north + small + south;
+        const auto delta = je::testChanges(path, path, before, after, changesOf(before, after));
+        QCOMPARE(delta.lost.size(), 1);
+        QCOMPARE(delta.lost.first().name, QStringLiteral("Test北區::Test門市::test_免運"));
+        QCOMPARE(delta.lost.first().line, 2);
+        QVERIFY(delta.gained.isEmpty());
+        const QString renamed = QString(before).replace(QStringLiteral("Test北區"), QStringLiteral("Test西區"));
+        const auto moved = je::testChanges(path, path, before, renamed, changesOf(before, renamed));
+        QVERIFY(moved.lost.isEmpty());
+        QVERIFY(moved.gained.isEmpty());
+        auto restored = je::testChanges(path, path, after, before, changesOf(after, before));
+        QCOMPARE(restored.gained, QStringList{QStringLiteral("test_免運")});
+        QVERIFY(je::lostTestHints(delta.lost, restored.gained).isEmpty());
+    }
+
+    void classNamesFollowTheEnclosingBlocks() {
+        const QString path = QStringLiteral("test_blocks.py");
+        const QString before = QStringLiteral(
+            "class TestＡ:\n"
+            "    class TestOnline:\n"
+            "        class TestCart:\n"
+            "            def test_fee(self): pass\n"
+            "        def test_order(self): pass\n"
+            "    class TestStore:\n"
+            "        def test_coupon(self): pass\n"
+            "    if enabled:\n"
+            "        def test_payment(self): pass\n"
+            "    def helper(self):\n"
+            "        class TestLocal:\n"
+            "            def test_internal(self): pass\n"
+            "    def test_receipt(self): pass\n"
+            "def test_refund(): pass\n");
+        const auto delta = je::testChanges(path, path, before, {}, changesOf(before, {}));
+        QStringList names;
+        for (const auto& test : delta.lost) {
+            names.append(test.name);
+        }
+        const QStringList expected{
+            QStringLiteral("TestA::TestOnline::TestCart::test_fee"), QStringLiteral("TestA::TestOnline::test_order"),
+            QStringLiteral("TestA::TestStore::test_coupon"), QStringLiteral("TestA::test_payment"),
+            QStringLiteral("TestA::test_receipt"), QStringLiteral("test_refund")};
+        QCOMPARE(names, expected);
+    }
+
     void unicodeTestNamesStayDistinct() {
         const QString path = QStringLiteral("tests/test_order.py");
         const QString head = QStringLiteral("class Test結帳:\n");
