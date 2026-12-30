@@ -514,7 +514,10 @@ Claude Code's `.claude.json`, and what Claude Code's status line reported throug
 each agent, pool and window the newest report counts, until its reset. Antigravity keeps nothing, so `core/AgentLimitWatch` runs its own
 `agy usage` once the user agreed (`agents/askAntigravity`), every 10 minutes at most, in a `ProcessTree` that ends what it leaves behind, and keeps
 the answer in `<config>/antigravity-limits.json` for the other windows. Each window has one watch, which reads every minute on a worker and skips
-files that did not change. Both refresh buttons in `ui/AgentPanel` request a read from `AgentUsageView` and `AgentLimitWatch` together.
+files that did not change. Both refresh buttons in `ui/AgentPanel` bypass quota file metadata checks and request
+`UsageScan::RescanClaude` for the selected time range and active conversations. A manual request queued during a scan
+takes priority over an automatic update. Each successful read replaces that log's totals. The ledger retains deleted logs.
+`currentQuotas` marks reports older than 30 minutes so that the UI can show their age even when the file has not changed.
 `ui/AgentLimitsView` (Agents window) and `AgentLimitStrip` (status bar) show the same quotas. To add an agent: a function that
 returns `AgentLimit`s, called in `AgentLimitReader::read`.
 

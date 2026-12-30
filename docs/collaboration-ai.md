@@ -216,9 +216,14 @@ The lower half shows the tokens and the estimated cost of every agent with **Yes
 project or day. Hold the pointer over a line to see input, output and cache. The numbers come from the records that the agents keep on this
 computer, so they include what you did outside the editor. The first look at a long time can take a minute, and the numbers grow while it reads.
 
-Click the refresh button to the right of the **Agents** tabs or beside the usage filters. Both buttons update token counts, estimated
-costs and remaining limits from local records. The numbers may stay the same until the agent writes a new record. If you enabled
-Antigravity queries, the editor still asks at most once every 10 minutes.
+Click the refresh button to the right of the **Agents** tabs or beside the usage filters. Both reread local quota reports and
+recalculate Claude Code usage from the start of each log in the selected period, including active conversations that began earlier.
+Choose **All time** before refreshing to include older logs. Automatic updates normally read only new entries.
+
+Token counts and subscription percentages come from different records. Refreshing cannot fetch a newer percentage
+from Claude Code. If the report is over 30 minutes old, the panel shows when Claude Code reported it.
+For a missing five-hour limit or an old report, see the Claude Code status line instructions below.
+If you enabled Antigravity queries, the editor still asks at most once every 10 minutes.
 
 While **Agents** is visible, the editor checks [models.dev](https://models.dev) for API prices once a day. It downloads the public catalog
 without sending your model names, usage or conversations. The date below the list shows the last successful update. Offline, the editor
@@ -226,8 +231,8 @@ uses saved prices or the built-in table. To stop downloads, clear **Settings ›
 
 - **The cost is an estimate** at public API prices. When rates change, the editor recalculates estimates for available logs in the selected range.
   Deleted logs and earlier amounts from agents that provide only running totals keep their previous estimates. With a subscription you do not pay this amount. When an agent
-  recorded a cost of its own, that one is used. A model whose price the editor does not know counts its tokens only, and the cost then ends
-  in `+`.
+  recorded a cost of its own, that one is used. **Price unavailable** means the editor counted tokens but has no price for them.
+  A `+` after an amount means the estimate covers only some of the tokens.
 - **Crush** records a cost but no usable token count, so its tokens show as `–`.
 - **On Linux**, OpenCode, Kilo CLI, Antigravity CLI, Goose and Crush need the system's SQLite library (`libsqlite3.so.0`), which most
   distributions install already.
