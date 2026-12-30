@@ -6,6 +6,8 @@ The video uses on-screen explanations and instrumental music. The shortcuts belo
 
 If you have the full `Promo` folder on your computer, open the [English tour in the offline player](../index.html?lang=en).
 Search for a feature or shortcut and choose a result to play that scene.
+Pause the video and use Previous and Next to step through the examples at your own pace.
+With a search active, the buttons move between matches. Replay starts the current scene again.
 
 ## 00:00 · Review and debug
 

@@ -214,3 +214,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261231-15 | 2026-12-31 | 辨認縮排進其他函式而沒跑到的測試 | #done #review #python #perf |
 | U-20261231-16 | 2026-12-31 | 在原本的測試位置提示檢查縮排 | #done #review #python #perf |
 | U-20261231-17 | 2026-12-31 | 從影片總表開到指定語言、版位與段落 | #done #docs #video |
+| U-20261231-18 | 2026-12-31 | 暫停影片，逐段對照操作與搜尋結果 | #done #docs #video |

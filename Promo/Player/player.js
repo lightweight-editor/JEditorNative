@@ -25,6 +25,8 @@ const labels = {
         searchHint: "找功能、按鍵或時間", commandHint: "找指令、按鍵、入口或時間",
         search: "搜尋功能、快捷鍵或時間", clear: "清除搜尋", empty: "找不到相符的段落，請換個關鍵字。",
         count: n => `${n} 段`, play: "播放", toggle: "展開或收合",
+        prevScene: ["上一段"], nextScene: ["下一段"], replay: ["重播", "重播目前段落"],
+        prevResult: ["上個結果"], nextResult: ["下個結果"],
         files: "開啟或儲存檔案", save: "按右鍵可將連結另存新檔。",
         video: "影片", cover: "封面", captions: "字幕", guide: "文字版", post: "貼文",
         postLabel: "貼文原文 · 繁體中文", copy: "複製貼文", copied: "已複製貼文",
@@ -38,6 +40,9 @@ const labels = {
         searchHint: "Feature, key or time", commandHint: "Command, key or time",
         search: "Search features, shortcuts or times", clear: "Clear search", empty: "No scenes found. Try another keyword.",
         count: n => n === 1 ? "1 scene" : `${n} scenes`, play: "Play", toggle: "Toggle scenes for",
+        prevScene: ["Previous", "Previous scene"], nextScene: ["Next", "Next scene"],
+        prevResult: ["Previous", "Previous result"], nextResult: ["Next", "Next result"],
+        replay: ["Replay", "Replay current scene"],
         files: "Open or save files", save: "Right-click and choose Save link as.",
         video: "Video", cover: "Cover", captions: "Captions", guide: "Guide", post: "Post",
         postLabel: "Original post · Traditional Chinese", copy: "Copy post", copied: "Post copied",
@@ -51,6 +56,8 @@ const labels = {
         searchHint: "找功能、按键或时间", commandHint: "找指令、按键、入口或时间",
         search: "搜索功能、快捷键或时间", clear: "清除搜索", empty: "找不到匹配的片段，请换个关键词。",
         count: n => `${n} 段`, play: "播放", toggle: "展开或收起",
+        prevScene: ["上一段"], nextScene: ["下一段"], replay: ["重播", "重播当前片段"],
+        prevResult: ["上个结果"], nextResult: ["下个结果"],
         files: "打开或保存文件", save: "右键点击可将链接另存为文件。",
         video: "视频", cover: "封面", captions: "字幕", guide: "文字版", post: "帖子",
         postLabel: "帖子原文 · 繁体中文", copy: "复制帖子", copied: "已复制帖子",
@@ -101,7 +108,7 @@ function localize() {
     search.placeholder = isCommands ? ui.commandHint : ui.searchHint;
     search.setAttribute("aria-label", isCommands ? ui.commandSearch : ui.search);
     chapters.lang = byId("scene").lang = isCommands ? "zh-TW" : state.locale;
-    byId("commandNote").lang = state.locale;
+    byId("commandNote").lang = byId("sceneSteps").lang = state.locale;
     byId("commandNote").hidden = commandList.hidden = !isCommands;
     if (!isCommands) commandList.replaceChildren();
     byId("keys").hidden = isCommands;
@@ -176,7 +183,8 @@ function play() {
     });
 }
 
-function jump(time) {
+function jump(time, startPlayback = true) {
+    if (!startPlayback) player.pause();
     if (!player.onloadedmetadata) player.currentTime = time;
     state.guide.time = time;
     displayScene(true);
@@ -184,7 +192,7 @@ function jump(time) {
     if (bounds.top < 0 || bounds.bottom > window.innerHeight) {
         player.scrollIntoView({ block: "nearest", behavior: "instant" });
     }
-    play();
+    if (startPlayback) play();
 }
 
 const commandName = { "zh-TW": "tw", en: "en", "zh-CN": "cn" };
@@ -345,6 +353,29 @@ function displayCommands(entries) {
     commandList.scrollTop = hit?.offsetTop ?? 0;
 }
 
+function displaySteps(scene) {
+    const ui = labels[state.locale];
+    const previous = state.scenes.findLast(row => row.start < scene.start && !row.button.hidden);
+    const next = state.scenes.find(row => row.start > scene.start && !row.button.hidden);
+
+    function bind(id, target, [text, title = text]) {
+        const button = byId(id);
+        button.querySelector("span").textContent = text;
+        button.title = title;
+        button.setAttribute("aria-label", title);
+        button.disabled = !target;
+        button.onclick = target ? () => {
+            const replay = target === scene;
+            jump(target.start, replay || (!player.paused && !player.ended));
+            if (state.query && !replay) reveal(target.button);
+        } : null;
+    }
+
+    bind("prevScene", previous, state.query ? ui.prevResult : ui.prevScene);
+    bind("replayScene", scene, ui.replay);
+    bind("nextScene", next, state.query ? ui.nextResult : ui.nextScene);
+}
+
 function displayScene(follow) {
     const { time, source } = state.guide;
     const chapter = cueAt(source().chapters, time);
@@ -362,6 +393,7 @@ function displayScene(follow) {
     scene.button.setAttribute("aria-current", "true");
     if (follow && !state.query) state.guide.expandedChapter = chapter.start;
     expandChapters();
+    displaySteps(scene);
     if (follow && !state.query) reveal(scene.button);
 }
 
