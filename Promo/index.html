@@ -20,6 +20,12 @@
           </svg>
           <span data-label="Tour">功能導覽</span>
         </button>
+        <button data-mode="Commands" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="1" y="5" width="22" height="14" rx="3"/><path d="M5 9h.1M9 9h.1M13 9h.1M17 9h.1M5 12h.1M9 12h.1M13 12h.1M17 12h.1M8 15h8"/>
+          </svg>
+          <span data-label="Commands">指令速查</span>
+        </button>
         <button data-mode="Reels" aria-pressed="false">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <rect x="5" y="2" width="14" height="20" rx="3"/><path d="m10 9 5 3-5 3z"/>
@@ -57,8 +63,10 @@
         <div class="heading">
           <h2 id="sceneTitle"></h2>
           <kbd id="keys"></kbd>
+          <span id="commandNote" data-label="commandNote" hidden></span>
         </div>
         <p id="sceneText"></p>
+        <ul id="commandList" lang="zh-TW" aria-labelledby="sceneTitle" tabindex="0" hidden></ul>
       </div>
       <div class="files" role="group">
         <svg viewBox="0 0 24 24" aria-hidden="true">

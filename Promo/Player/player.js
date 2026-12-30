@@ -1,15 +1,26 @@
 "use strict";
 
-const { tours, posts } = globalThis.JEditorPromo;
-const state = { mode: "Tour", locale: "zh-TW", query: "", expandedChapter: 0, tourTime: 0 };
+const { tours, commands, posts } = globalThis.JEditorPromo;
+const state = {
+    mode: "Tour", locale: "zh-TW", query: "", scenes: [],
+    get guide() { return editions[this.mode].guide; }
+};
+const guideState = source => ({ source, time: 0, search: "", expandedChapter: 0 });
 const editions = {
-    Tour: { folder: "Tour", captions: "srt", text: "md" },
+    Tour: { folder: "Tour", captions: "srt", text: "md", guide: guideState(() => tours[state.locale]) },
+    Commands: {
+        folder: "Commands", name: "Commands-zh-TW", captions: "srt", text: "md",
+        guide: guideState(() => commands)
+    },
     Reels: { folder: "Facebook", captions: "zh_TW.srt", text: "txt", ratio: "9:16" },
     Feed: { folder: "Facebook", captions: "zh_TW.srt", text: "txt", ratio: "4:5" }
 };
 const labels = {
     "zh-TW": {
         Tour: "功能導覽", Reels: "Reels", Feed: "動態消息", locale: "語言", contents: "章節",
+        Commands: "指令速查", commandNote: "繁體中文影片 · Windows 預設快捷鍵",
+        commandSearch: "搜尋指令、快捷鍵、入口或時間",
+        searchHint: "找功能、按鍵或時間", commandHint: "找指令、按鍵、入口或時間",
         search: "搜尋功能、快捷鍵或時間", clear: "清除搜尋", empty: "找不到相符的段落，請換個關鍵字。",
         count: n => `${n} 段`, play: "播放", toggle: "展開或收合",
         files: "開啟或儲存檔案", save: "按右鍵可將連結另存新檔。",
@@ -20,6 +31,9 @@ const labels = {
     },
     en: {
         Tour: "Feature tour", Reels: "Reels", Feed: "Feed", locale: "Language", contents: "Chapters",
+        Commands: "Commands", commandNote: "Traditional Chinese video · Windows default shortcuts",
+        commandSearch: "Search commands, keys, paths or times",
+        searchHint: "Feature, key or time", commandHint: "Command, key or time",
         search: "Search features, shortcuts or times", clear: "Clear search", empty: "No scenes found. Try another keyword.",
         count: n => n === 1 ? "1 scene" : `${n} scenes`, play: "Play", toggle: "Toggle scenes for",
         files: "Open or save files", save: "Right-click and choose Save link as.",
@@ -30,6 +44,9 @@ const labels = {
     },
     "zh-CN": {
         Tour: "功能介绍", Reels: "Reels", Feed: "动态消息", locale: "语言", contents: "章节",
+        Commands: "指令速查", commandNote: "繁体中文视频 · Windows 默认快捷键",
+        commandSearch: "搜索指令、快捷键、入口或时间",
+        searchHint: "找功能、按键或时间", commandHint: "找指令、按键、入口或时间",
         search: "搜索功能、快捷键或时间", clear: "清除搜索", empty: "找不到匹配的片段，请换个关键词。",
         count: n => `${n} 段`, play: "播放", toggle: "展开或收起",
         files: "打开或保存文件", save: "右键点击可将链接另存为文件。",
@@ -44,6 +61,7 @@ const byId = id => document.getElementById(id);
 const player = byId("player");
 const search = byId("search");
 const chapters = byId("chapters");
+const commandList = byId("commandList");
 const post = byId("post");
 const modeButtons = document.querySelectorAll("button[data-mode]");
 const twoDigits = value => String(value).padStart(2, "0");
@@ -55,12 +73,16 @@ function timestamp(seconds) {
 }
 
 function cueAt(cues, time) {
-    return cues.findLast(cue => cue.start <= time);
+    for (let index = cues.length - 1; index > 0; index--) {
+        if (cues[index].start <= time) return cues[index];
+    }
+    return cues[0];
 }
 
 function localize() {
     const ui = labels[state.locale];
-    const title = state.mode === "Tour" ? ui.Tour : `Facebook ${ui[state.mode]}`;
+    const title = state.guide ? ui[state.mode] : `Facebook ${ui[state.mode]}`;
+    const isCommands = state.mode === "Commands";
     document.documentElement.lang = state.locale;
     document.title = `JEditor Native · ${title}`;
     byId("locale").value = state.locale;
@@ -74,17 +96,22 @@ function localize() {
     byId("placement").textContent = title;
     byId("locale").setAttribute("aria-label", ui.locale);
     byId("clear").setAttribute("aria-label", ui.clear);
-    search.placeholder = ui.search;
-    search.setAttribute("aria-label", ui.search);
+    search.placeholder = isCommands ? ui.commandHint : ui.searchHint;
+    search.setAttribute("aria-label", isCommands ? ui.commandSearch : ui.search);
+    chapters.lang = byId("scene").lang = isCommands ? "zh-TW" : state.locale;
+    byId("commandNote").lang = state.locale;
+    byId("commandNote").hidden = commandList.hidden = !isCommands;
+    if (!isCommands) commandList.replaceChildren();
+    byId("keys").hidden = isCommands;
     document.querySelector(".files").setAttribute("aria-label", ui.files);
     for (const link of document.querySelectorAll(".files a")) link.title = ui.save;
-    byId("textFile").firstElementChild.textContent = state.mode === "Tour" ? ui.guide : ui.post;
+    byId("textFile").firstElementChild.textContent = state.guide ? ui.guide : ui.post;
     byId("copyStatus").textContent = "";
 }
 
 function loadEdition(resume) {
     const edition = editions[state.mode];
-    const name = state.mode === "Tour" ? state.locale : state.mode;
+    const name = state.mode === "Tour" ? state.locale : edition.name ?? state.mode;
     const base = `${edition.folder}/JEditor-Native-${name}`;
     const video = `${base}.mp4`;
     byId("videoFile").href = video;
@@ -95,7 +122,7 @@ function loadEdition(resume) {
     byId("mediaError").hidden = true;
     player.onloadedmetadata = () => {
         player.onloadedmetadata = null;
-        if (state.mode === "Tour" && state.tourTime) player.currentTime = state.tourTime;
+        if (edition.guide?.time) player.currentTime = edition.guide.time;
     };
     player.src = video;
     player.load();
@@ -103,27 +130,28 @@ function loadEdition(resume) {
 }
 
 function selectEdition(mode, locale) {
-    const tour = mode === "Tour";
     const sameMode = mode === state.mode;
-    const resume = tour && sameMode && !player.paused && !player.ended;
-    if (state.mode === "Tour" && !player.onloadedmetadata && !player.error) {
-        state.tourTime = player.currentTime;
+    const resume = sameMode && !player.paused && !player.ended;
+    if (state.guide && !player.onloadedmetadata && !player.error) {
+        state.guide.time = player.currentTime;
     }
+    pendingCopy = null;
     state.mode = mode;
     state.locale = locale;
     document.querySelector("main").dataset.edition = mode;
-    byId("scene").hidden = byId("guide").hidden = !tour;
-    byId("social").hidden = tour;
+    byId("scene").hidden = byId("guide").hidden = !state.guide;
+    byId("social").hidden = Boolean(state.guide);
     localize();
-    if (tour) {
+    if (state.guide) {
+        search.value = state.guide.search;
         buildChapters();
-        filterScenes();
+        filterScenes(false);
     } else if (!sameMode) {
         post.value = posts[mode];
         post.scrollTop = 0;
         byId("ratio").textContent = editions[mode].ratio;
     }
-    if (tour || !sameMode) loadEdition(resume);
+    if (!sameMode || mode === "Tour") loadEdition(resume);
 }
 
 function play() {
@@ -134,7 +162,7 @@ function play() {
 
 function jump(time) {
     if (!player.onloadedmetadata) player.currentTime = time;
-    state.tourTime = time;
+    state.guide.time = time;
     displayScene(true);
     const bounds = player.getBoundingClientRect();
     if (bounds.top < 0 || bounds.bottom > window.innerHeight) {
@@ -143,23 +171,41 @@ function jump(time) {
     play();
 }
 
-function sceneButton(scene) {
+const commandName = { "zh-TW": "tw", en: "en", "zh-CN": "cn" };
+
+function indexCommand(entry) {
+    const terms = Object.entries(entry).map(([key, value]) => ({
+        text: normalize(value),
+        lang: Object.keys(commandName).find(lang => commandName[lang] === key) ?? state.locale
+    }));
+    return { ...entry, terms };
+}
+
+function sceneButton(scene, chapter) {
     const button = document.createElement("button");
     button.dataset.time = scene.start;
-    button.textContent = scene.title;
+    const label = document.createElement("span");
+    label.textContent = scene.title;
+    const detail = document.createElement("span");
+    detail.className = "detail";
+    label.append(detail);
     const time = document.createElement("span");
     time.className = "time";
     time.textContent = timestamp(scene.start);
-    button.append(time);
+    button.append(label, time);
     button.onclick = () => jump(scene.start);
+    const terms = [chapter, scene.title, scene.keys ?? "", scene.text, time.textContent].map(normalize);
+    state.scenes.push({ ...scene, terms, entries: scene.entries?.map(indexCommand), button, detail });
     return button;
 }
 
 function buildChapters() {
-    const tour = tours[state.locale];
+    const guide = state.guide;
+    const timeline = guide.source();
     const ui = labels[state.locale];
+    state.scenes = [];
     chapters.replaceChildren();
-    tour.chapters.forEach(({ start, title }, index) => {
+    timeline.chapters.forEach(({ start, title }, index) => {
         const section = byId("chapter").content.firstElementChild.cloneNode(true);
         const heading = section.querySelector("[data-chapter]");
         const toggle = section.querySelector(".toggle");
@@ -174,13 +220,13 @@ function buildChapters() {
         toggle.setAttribute("aria-controls", list.id);
         toggle.setAttribute("aria-label", `${ui.toggle} ${title}`);
         toggle.onclick = () => {
-            state.expandedChapter = state.expandedChapter === start ? null : start;
+            guide.expandedChapter = guide.expandedChapter === start ? null : start;
             expandChapters();
             reveal(heading);
         };
-        const end = tour.chapters[index + 1]?.start ?? Infinity;
-        for (const scene of tour.scenes) {
-            if (scene.start >= start && scene.start < end) list.append(sceneButton(scene));
+        const end = timeline.chapters[index + 1]?.start ?? Infinity;
+        for (const scene of timeline.scenes) {
+            if (scene.start >= start && scene.start < end) list.append(sceneButton(scene, title));
         }
         chapters.append(section);
     });
@@ -189,7 +235,7 @@ function buildChapters() {
 function expandChapters() {
     for (const section of chapters.children) {
         const start = Number(section.querySelector("[data-chapter]").dataset.chapter);
-        const expanded = Boolean(state.query) || state.expandedChapter === start;
+        const expanded = Boolean(state.query) || state.guide.expandedChapter === start;
         const toggle = section.querySelector(".toggle");
         toggle.hidden = Boolean(state.query);
         toggle.setAttribute("aria-expanded", expanded);
@@ -197,34 +243,50 @@ function expandChapters() {
     }
 }
 
-function filterScenes() {
-    const tour = tours[state.locale];
+function matchCommands(scene) {
+    const { entries, detail } = scene;
+    for (const entry of entries) {
+        entry.match = state.query && entry.terms.find(term => term.text.includes(state.query));
+    }
+    const hit = entries.find(entry => entry.match);
+    if (!hit) {
+        detail.textContent = "";
+        return false;
+    }
+    detail.lang = hit.match.lang;
+    detail.textContent = `${hit[commandName[hit.match.lang]]} · ${hit.keys}`;
+    return true;
+}
+
+function filterScenes(follow = true) {
+    state.guide.search = search.value;
     state.query = normalize(search.value);
     byId("clear").hidden = !search.value;
     let matches = 0;
-    let index = 0;
+    for (const scene of state.scenes) {
+        const match = scene.entries && matchCommands(scene);
+        scene.button.hidden = !match && !scene.terms.some(term => term.includes(state.query));
+        if (!scene.button.hidden) matches++;
+    }
     for (const section of chapters.children) {
-        const chapter = section.querySelector("strong").textContent;
-        const before = matches;
-        for (const row of section.querySelectorAll("[data-time]")) {
-            const scene = tour.scenes[index++];
-            const terms = [chapter, scene.title, scene.keys, scene.text, timestamp(scene.start)];
-            row.hidden = !terms.some(term => normalize(term).includes(state.query));
-            if (!row.hidden) matches++;
-        }
-        section.hidden = before === matches;
+        section.hidden = !section.querySelector("[data-time]:not([hidden])");
     }
     byId("count").textContent = labels[state.locale].count(matches);
     byId("empty").hidden = matches !== 0;
     chapters.scrollTop = 0;
-    displayScene(true);
+    displayScene(follow);
+    if (!follow && !state.query) {
+        const row = chapters.querySelector(".scenes:not([hidden]) [aria-current]")
+            ?? chapters.querySelector(".toggle[aria-expanded=true]");
+        if (row) reveal(row);
+    }
 }
 
 function reveal(row) {
     const box = chapters.getBoundingClientRect();
     const item = row.getBoundingClientRect();
-    if (item.top < box.top) chapters.scrollTop += item.top - box.top;
-    if (item.bottom > box.bottom) chapters.scrollTop += item.bottom - box.bottom;
+    if (item.top < box.top) chapters.scrollTop -= Math.ceil(box.top - item.top);
+    if (item.bottom > box.bottom) chapters.scrollTop += Math.ceil(item.bottom - box.bottom);
 }
 
 function followingPlayback() {
@@ -237,48 +299,81 @@ function followingPlayback() {
     return item.bottom > box.top && item.top < box.bottom && item.height > 0;
 }
 
+function displayCommands(entries) {
+    commandList.replaceChildren();
+    for (const entry of entries) {
+        const row = document.createElement("li");
+        row.dataset.command = entry.tw;
+        if (entry.match) row.className = "match";
+        const label = document.createElement("div");
+        const title = document.createElement("strong");
+        title.textContent = entry.tw;
+        label.append(title);
+        const translation = entry[commandName[state.locale]];
+        if (translation !== entry.tw) {
+            const name = document.createElement("span");
+            name.lang = state.locale;
+            name.textContent = translation;
+            label.append(" · ", name);
+        }
+        const path = document.createElement("span");
+        path.className = "path";
+        path.textContent = entry.path;
+        label.append(path);
+        const keys = document.createElement("kbd");
+        keys.textContent = entry.keys;
+        row.append(label, keys);
+        commandList.append(row);
+    }
+    const hit = commandList.querySelector(".match");
+    commandList.scrollTop = hit?.offsetTop ?? 0;
+}
+
 function displayScene(follow) {
-    const tour = tours[state.locale];
-    const chapter = cueAt(tour.chapters, state.tourTime);
-    const scene = cueAt(tour.scenes, state.tourTime);
+    const { time, source } = state.guide;
+    const chapter = cueAt(source().chapters, time);
+    const scene = cueAt(state.scenes, time);
     const heading = chapters.querySelector(`[data-chapter="${chapter.start}"]`);
-    const row = chapters.querySelector(`[data-time="${scene.start}"]`);
-    byId("clock").textContent = timestamp(state.tourTime);
+    byId("clock").textContent = timestamp(time);
     byId("chapterTitle").textContent = `${heading.firstElementChild.textContent} · ${chapter.title}`;
     byId("sceneTitle").textContent = scene.title;
     byId("sceneText").textContent = scene.text;
-    byId("keys").textContent = scene.keys;
+    byId("keys").textContent = scene.keys ?? "";
+    if (scene.entries) displayCommands(scene.entries);
     chapters.querySelector(".current")?.classList.remove("current");
     heading.classList.add("current");
     chapters.querySelector("[aria-current]")?.removeAttribute("aria-current");
-    row.setAttribute("aria-current", "true");
-    if (follow && !state.query) state.expandedChapter = chapter.start;
+    scene.button.setAttribute("aria-current", "true");
+    if (follow && !state.query) state.guide.expandedChapter = chapter.start;
     expandChapters();
-    if (follow && !state.query) reveal(row);
+    if (follow && !state.query) reveal(scene.button);
 }
 
 function syncTime(event) {
-    if (state.mode !== "Tour" || player.onloadedmetadata || player.error) return;
-    const previous = state.tourTime;
-    state.tourTime = player.currentTime;
-    const tour = tours[state.locale];
-    const seeking = event.type === "seeking";
-    if (seeking || cueAt(tour.scenes, previous) !== cueAt(tour.scenes, state.tourTime)) {
-        displayScene(seeking || followingPlayback());
-    } else if (Math.floor(previous) !== Math.floor(state.tourTime)) {
-        byId("clock").textContent = timestamp(state.tourTime);
+    const guide = state.guide;
+    if (!guide || player.onloadedmetadata || player.error) return;
+    const previous = guide.time;
+    guide.time = player.currentTime;
+    if (Math.floor(previous) === Math.floor(guide.time)) return;
+    if (cueAt(state.scenes, previous) !== cueAt(state.scenes, guide.time)) {
+        displayScene(event.type === "seeking" || followingPlayback());
+    } else {
+        byId("clock").textContent = timestamp(guide.time);
     }
 }
 
+let pendingCopy;
+
 async function copyPost() {
-    const text = post.value;
+    const request = Symbol();
+    pendingCopy = request;
     const status = byId("copyStatus");
     status.textContent = "";
     try {
-        await navigator.clipboard.writeText(text);
-        if (text === post.value) status.textContent = labels[state.locale].copied;
+        await navigator.clipboard.writeText(post.value);
+        if (pendingCopy === request) status.textContent = labels[state.locale].copied;
     } catch {
-        if (text !== post.value || state.mode === "Tour") return;
+        if (pendingCopy !== request) return;
         post.focus();
         post.select();
         status.textContent = labels[state.locale].manual;
@@ -296,7 +391,7 @@ byId("clear").onclick = () => {
     filterScenes();
     search.focus();
 };
-search.oninput = filterScenes;
+search.oninput = () => filterScenes();
 byId("copy").onclick = copyPost;
 player.ontimeupdate = player.onseeking = syncTime;
 player.onerror = () => { byId("mediaError").hidden = !player.error; };

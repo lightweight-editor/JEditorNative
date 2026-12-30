@@ -110,6 +110,32 @@ kbd {
 }
 
 #sceneText { color: #c2d2e3; margin-top: 8px; }
+#commandNote, .detail, .path { font-size: .85rem; color: var(--subtle); }
+#commandList {
+  position: relative;
+  height: clamp(10rem, 22svh, 14rem);
+  overflow-y: auto;
+  overflow-anchor: none;
+  margin: 14px 0 0;
+  padding: 0;
+  background: var(--panel);
+  border-radius: 8px;
+}
+
+[data-command] {
+  display: grid;
+  grid-template-columns: 1fr fit-content(45%);
+  gap: 12px;
+  align-items: center;
+  padding: 8px 12px;
+  font-size: .92rem;
+}
+
+[data-command] + li { border-top: 1px solid var(--rule); }
+[data-command].match { background: var(--tint); box-shadow: inset 3px 0 var(--mint); }
+.match strong, .match kbd, .detail { color: var(--mint); }
+.path, .detail { display: block; }
+#scene, #chapters { overflow-wrap: anywhere; }
 .files {
   border-top: 1px solid var(--rule);
   padding-top: 12px;
@@ -154,7 +180,7 @@ input::-webkit-search-cancel-button { display: none; }
 input:focus-visible { outline: none; }
 #clear, .toggle { width: 40px; min-height: 42px; justify-content: center; flex: none; }
 #empty { color: var(--subtle); text-align: center; padding-block: 2rem; }
-#chapters, textarea { scrollbar-width: thin; scrollbar-color: #48617b transparent; }
+#chapters, #commandList, textarea { scrollbar-width: thin; scrollbar-color: #48617b transparent; }
 #chapters {
   overflow-y: auto;
   overflow-anchor: none;
@@ -174,8 +200,8 @@ input:focus-visible { outline: none; }
   gap: 12px;
 }
 
-.number { color: #88a5c2; }
-.time { font-size: .8rem; margin-left: auto; }
+.number { color: #88a5c2; flex: none; white-space: nowrap; }
+.time { font-size: .8rem; margin-left: auto; flex: none; }
 .toggle { color: var(--subtle); }
 .toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
 .scenes { margin-bottom: 10px; }
@@ -201,7 +227,7 @@ input:focus-visible { outline: none; }
   #copy:hover { background: #86ffe2; }
 }
 
-main:not([data-edition="Tour"]) {
+main:is([data-edition="Reels"], [data-edition="Feed"]) {
   max-width: 1080px;
   grid-template-columns: minmax(0, 46fr) minmax(0, 54fr);
   --height: clamp(380px, 100svh - 206px, 740px);
@@ -233,8 +259,8 @@ textarea {
 
 #copyStatus { color: var(--mint); text-align: center; font-size: .9rem; }
 #copyStatus:empty { display: none; }
-main:not([data-edition="Tour"]) .files { margin-top: 16px; gap: 4px; }
-main:not([data-edition="Tour"]) a { flex: 1; flex-direction: column; gap: 4px; }
+main:is([data-edition="Reels"], [data-edition="Feed"]) .files { margin-top: 16px; gap: 4px; }
+main:is([data-edition="Reels"], [data-edition="Feed"]) a { flex: 1; flex-direction: column; gap: 4px; }
 
 @media (max-height: 760px) and (min-width: 881px) {
   .bar { min-height: 64px; }
@@ -244,6 +270,7 @@ main:not([data-edition="Tour"]) a { flex: 1; flex-direction: column; gap: 4px; }
 }
 
 @media (max-width: 1070px) {
+  nav { gap: 10px; }
   .files { justify-content: space-between; gap: 6px; }
   .files a { flex-direction: column; gap: 2px; }
   aside { padding: 18px; }
@@ -252,7 +279,7 @@ main:not([data-edition="Tour"]) a { flex: 1; flex-direction: column; gap: 4px; }
 @media (max-width: 880px) {
   .bar { grid-template-columns: 1fr auto; padding-top: 10px; }
   nav { grid-area: 2 / 1 / 3 / -1; justify-content: space-evenly; min-height: 54px; }
-  main, main:not([data-edition="Tour"]) { grid-template-columns: minmax(0, 1fr); max-width: 720px; }
+  main[data-edition] { grid-template-columns: minmax(0, 1fr); max-width: 720px; }
   aside { contain: none; }
   #chapters { max-height: 62svh; }
   textarea { flex: none; width: 100%; height: 44svh; min-height: 280px; }
@@ -264,7 +291,10 @@ main:not([data-edition="Tour"]) a { flex: 1; flex-direction: column; gap: 4px; }
   h1 { gap: 6px; font-size: 1.1rem; }
   h1 img { width: 34px; height: 34px; }
   nav { gap: 0; justify-content: space-between; }
-  nav button { gap: 6px; font-size: .9rem; }
+  nav button { padding-inline: 2px; font-size: .9rem; }
+  nav svg { display: none; }
+  [data-command] { grid-template-columns: 1fr; gap: 4px; }
+  [data-command] kbd { justify-self: start; }
   .files a span { text-decoration: underline; text-underline-offset: 3px; }
   #chapters { margin-right: -12px; }
   [data-time] { padding-left: 18px; }
