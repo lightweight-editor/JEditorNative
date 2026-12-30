@@ -14,6 +14,7 @@
 
 #include <QComboBox>
 #include <QLabel>
+#include <QListWidget>
 #include <QPlainTextEdit>
 #include <QProcess>
 #include <QPushButton>
@@ -174,11 +175,62 @@ void verifyFix(je::TestsPanel& panel, const je::SequenceSample& before) {
     QVERIFY(runs->review(rule, after.tree).gaps.isEmpty());
 }
 
+void selectFirstTestHint(je::ReviewPanel* panel, int changedFiles) {
+    QVERIFY(panel);
+    QTRY_VERIFY_WITH_TIMEOUT(panel->hasShownDifference(), kTimeoutMs);
+    QCOMPARE(panel->review().files.size(), changedFiles);
+    QSignalSpy shown(panel, &je::ReviewPanel::differenceShown);
+    QTest::keyClick(panel, Qt::Key_H);
+    QTRY_VERIFY_WITH_TIMEOUT(!shown.isEmpty(), kTimeoutMs);
+    QCOMPARE(panel->currentFile(), 1);
+}
+
 }  // namespace
 
 class TestAgentRehearsal : public QObject {
     Q_OBJECT
 private slots:
+    void restoreLostTestKeepsTheNewReceiptTest() {
+        const auto python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (!QFileInfo::exists(python) || QStandardPaths::findExecutable("git").isEmpty()) QSKIP("requires python and git");
+        QTemporaryDir sandbox;
+        QVERIFY(sandbox.isValid());
+        const auto root = sandbox.filePath("lost test");
+        QProcess prepare;
+        prepare.start(python, {QStringLiteral(JEDITOR_REHEARSAL_SCRIPT), root, "--lost-test"});
+        QVERIFY(prepare.waitForFinished(kTimeoutMs));
+        QVERIFY2(!prepare.exitCode(), prepare.readAllStandardError().constData());
+        const auto check = root + "/test_00_shipping.py";
+        const auto receipt = root + "/test_10_receipt.py";
+        const auto charge = root + "/shipping.py";
+        const auto added = je::readCopy(receipt);
+        const auto broken = je::readCopy(charge);
+        QVERIFY(added.contains("test_收據") && broken.contains("total > 50"));
+        QVERIFY(!je::readCopy(check).contains("test_免運"));
+        const RestoreWorkingDirectory restore;
+        je::MainWindow window;
+        window.show();
+        window.startWith(root);
+        window.showReview();
+        auto* panel = window.findChild<je::ReviewPanel*>();
+        selectFirstTestHint(panel, 3);
+        if (QTest::currentTestFailed()) return;
+        const auto file = panel->review().files.at(panel->currentFile());
+        QCOMPARE(file.change.path, QString("test_00_shipping.py"));
+        QCOMPARE(file.hints.size(), 1);
+        QCOMPARE(file.hints.first().kind, je::ReviewHint::Kind::RemovedTest);
+        QCOMPARE(file.hints.first().line, 3);
+        QVERIFY(file.hints.first().text.contains("test_免運"));
+        auto* hints = panel->findChild<QListWidget*>("reviewHints");
+        QVERIFY(hints && hints->currentItem() && hints->currentItem()->text().contains("test_免運"));
+        QTest::keyClick(panel, Qt::Key_R);
+        QTRY_VERIFY_WITH_TIMEOUT(je::readCopy(check).contains("def test_免運():\n    assert shipping(50) == 0"), kTimeoutMs);
+        QCOMPARE(je::readCopy(receipt), added);
+        QCOMPARE(je::readCopy(charge), broken);
+        QTRY_VERIFY_WITH_TIMEOUT(!panel->isLoading() && panel->review().files.size() == 2, kTimeoutMs);
+        QVERIFY(hints->findItems("test_免運", Qt::MatchContains).isEmpty());
+    }
+
     void shippingReviewFindsAndRestoresOnlyTheSkip() {
         const auto python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
         if (!QFileInfo::exists(python) || QStandardPaths::findExecutable("git").isEmpty()) QSKIP("requires python and git");
@@ -201,13 +253,8 @@ private slots:
         window.startWith(root);
         window.showReview();
         auto* panel = window.findChild<je::ReviewPanel*>();
-        QVERIFY(panel);
-        QTRY_VERIFY_WITH_TIMEOUT(panel->hasShownDifference(), kTimeoutMs);
-        QCOMPARE(panel->review().files.size(), 2);
-        QSignalSpy shown(panel, &je::ReviewPanel::differenceShown);
-        QTest::keyClick(panel, Qt::Key_H);
-        QTRY_VERIFY_WITH_TIMEOUT(!shown.isEmpty(), kTimeoutMs);
-        QCOMPARE(panel->currentFile(), 1);
+        selectFirstTestHint(panel, 2);
+        if (QTest::currentTestFailed()) return;
         const auto file = panel->review().files.at(panel->currentFile());
         QCOMPARE(file.change.path, QString("test_shipping.py"));
         QCOMPARE(file.hints.size(), 1);

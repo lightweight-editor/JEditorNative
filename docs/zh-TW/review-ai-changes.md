@@ -27,6 +27,18 @@ python exe/agent_rehearsal.py ../shipping-practice --shipping
 
 要練習多人接手，接著試試[退款案例](collaboration-ai.md#用三棵工作樹練習接手)。
 
+## 找回被刪掉的測試
+
+修改前後都是 `3 passed`，怎麼知道跑的是同樣三項？在原始碼根目錄建立另一份練習。這次用開發版重現[限時動態裡的例子](https://github.com/lightweight-editor/JEditorNative/blob/main/Promo/Facebook/JEditor-Native-Stories.mp4)。
+
+```powershell
+python exe/agent_rehearsal.py ../lost-test-practice --lost-test
+```
+
+1. 進入 `../lost-test-practice`，執行 `python -m pytest -q`。三項全過。執行 `python -m pytest --collect-only -q` 看清單，裡面有收據測試，卻沒有 `test_免運`。
+2. 執行 `JEditorNative --review .`，按 `H` 找到 `test_00_shipping.py` 第 4 行的刪除提示。按 `R` 只還原這一處，保留新加的 `test_10_receipt.py`。
+3. 再跑一次測試。這回是 `1 failed, 3 passed`。在 `shipping.py` 把 `total > 50` 改成 `total >= 50`，存檔後重跑。四項全過，新加的收據測試還在。
+
 ## 代理開始之前
 
 不需要任何準備，第一次審查會和上次提交比較。有兩件事會更順手：

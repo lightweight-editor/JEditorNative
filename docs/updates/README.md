@@ -210,3 +210,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261231-11 | 2026-12-31 | 離線按名稱、快捷鍵或入口查指令並跳播 | #done #docs #video |
 | U-20261231-12 | 2026-12-31 | 辨認中文測試被移除，保留同名搬移判斷 | #done #review #python #perf |
 | U-20261231-13 | 2026-12-31 | 15 秒看懂兩次全過為何還要查測試 | #done #docs #video |
+| U-20261231-14 | 2026-12-31 | 從限時動態練習還原被刪掉的測試 | #done #review #python #docs |

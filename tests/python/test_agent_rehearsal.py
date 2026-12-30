@@ -80,22 +80,62 @@ def test_shipping_review_reveals_the_boundary_failure(tmp_path):
     assert not git(root, "status", "--porcelain")
 
 
-def test_shipping_never_replaces_existing_files(tmp_path):
+def test_equal_pass_counts_hide_a_lost_boundary_test(tmp_path):
+    root = tmp_path / "消失的測試 demo"
+    result = prepare(root, "--lost-test", PYTHONIOENCODING="cp1252")
+    assert result.returncode == 0, result.stderr
+    assert str(root) in result.stdout.decode("utf-8")
+    assert not git(root, "remote")
+    assert git(root, "rev-list", "--count", "HEAD") == "1"
+    assert not git(root, "diff", "--cached", "--name-only")
+    tests = root / "test_00_shipping.py"
+    receipt = root / "test_10_receipt.py"
+    assert git(root, "diff", "--name-only").splitlines() == ["shipping.py", tests.name]
+    assert git(root, "ls-files", "--others", "--exclude-standard") == receipt.name
+    before = tmp_path / "original"
+    before.mkdir()
+    for name in ("pytest.ini", "shipping.py", tests.name):
+        content = git(root, "show", f"HEAD:{name}") + "\n"
+        (before / name).write_text(content, encoding="utf-8", newline="\n")
+    original = (before / tests.name).read_bytes()
+    assert original.decode().splitlines()[3] == "def test_免運():"
+    assert "test_免運" not in tests.read_text(encoding="utf-8")
+    assert "test_收據" in receipt.read_text(encoding="utf-8")
+    assert b"3 passed" in run_tests(before)
+    assert b"3 passed" in run_tests(root)
+    tests.write_bytes(original)
+    failed = run_tests(root, expected=1)
+    assert b"1 failed, 3 passed" in failed and b"assert 5 == 0" in failed
+    source = root / "shipping.py"
+    source.write_bytes(source.read_bytes().replace(b"total > 50", b"total >= 50"))
+    assert b"4 passed" in run_tests(root)
+    assert git(root, "status", "--porcelain") == f"?? {receipt.name}"
+
+
+@pytest.mark.parametrize("mode", ["--shipping", "--lost-test"])
+def test_single_repository_never_replaces_existing_files(tmp_path, mode):
     root = tmp_path / "practice"
     root.mkdir()
-    assert b"already exists" in prepare(root, "--shipping").stderr
+    assert b"already exists" in prepare(root, mode).stderr
     keep = root / "shipping.py"
     keep.write_bytes(b"original")
-    result = prepare(root, "--shipping")
+    result = prepare(root, mode)
     assert result.returncode != 0 and b"already exists" in result.stderr
     assert list(root.iterdir()) == [keep]
     assert keep.read_bytes() == b"original"
 
 
+@pytest.mark.parametrize("mode", ["--shipping", "--lost-test"])
 @pytest.mark.parametrize("other", ["--for-agents", "--check", "--json"])
-def test_shipping_cannot_be_mixed_with_refund_options(tmp_path, other):
+def test_single_repository_cannot_be_mixed_with_refund_options(tmp_path, mode, other):
     root = tmp_path / "practice"
-    assert prepare(root, "--shipping", other).returncode != 0
+    assert prepare(root, mode, other).returncode != 0
+    assert not root.exists()
+
+
+def test_select_one_exercise_at_a_time(tmp_path):
+    root = tmp_path / "practice"
+    assert prepare(root, "--shipping", "--lost-test").returncode != 0
     assert not root.exists()
 
 

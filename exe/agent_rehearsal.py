@@ -1,6 +1,7 @@
 """離線練習審查運費修改或接手退款問題 / Review shipping changes or rehearse a refund handoff offline.
 
 python exe/agent_rehearsal.py NEW_FOLDER --shipping
+python exe/agent_rehearsal.py NEW_FOLDER --lost-test
 python exe/agent_rehearsal.py NEW_FOLDER [--for-agents]
 python exe/agent_rehearsal.py EXISTING_FOLDER --check [--json]
 """
@@ -17,6 +18,8 @@ import shutil
 import subprocess
 import sys
 import uuid
+
+REVIEW_IGNORES = ".jeditor/\n.venv/\n"
 
 SHIPPING = '''"""Free shipping on orders of $50 or more."""
 
@@ -61,6 +64,61 @@ Run these commands in this folder to see which test pytest skips.
 python -m pytest -q -rs
 JEditorNative --review .
 ```
+"""
+
+LOST_TEST_SHIPPING = '''def shipping(total):
+    return 0 if total >= 50 else 5
+
+
+def receipt(total):
+    return f"{total} 元"
+'''
+
+SHIPPING_IMPORT = "from shipping import shipping\n\n\n"
+
+BOUNDARY_TEST = """def test_免運():
+    assert shipping(50) == 0
+
+
+"""
+
+OTHER_SHIPPING_TESTS = """def test_小額():
+    assert shipping(49) == 5
+
+
+def test_大額():
+    assert shipping(60) == 0
+"""
+
+RECEIPT_TEST = '''from shipping import receipt
+
+
+def test_收據():
+    assert receipt(50) == "50 元"
+'''
+
+LOST_TEST_README = """# 找回消失的免運測試 / Restore the missing shipping test
+
+在這個資料夾執行以下指令。Run these commands in this folder.
+
+```sh
+python -m pytest -q -rs
+JEditorNative --review .
+```
+
+訂單滿 50 元免運。先確認三項測試都通過。
+
+1. 在審查中按 `H` 找到 `test_00_shipping.py` 第 4 行被刪掉的 `test_免運`。
+2. 按 `R` 還原這一處。保留 `test_10_receipt.py` 裡的 `test_收據`。
+3. 重跑 pytest。`test_免運` 失敗了，因為剛好 50 元的訂單仍收 5 元運費。
+4. 在 `shipping.py` 把 `total > 50` 改成 `total >= 50`。存檔後重跑 pytest，四項測試都會通過。
+
+Orders of 50 元 or more ship free. Check that all three tests pass.
+
+1. In Review, press `H` to find the deleted `test_免運` on line 4 of `test_00_shipping.py`.
+2. Press `R` to restore that test. Keep `test_收據` in `test_10_receipt.py`.
+3. Rerun pytest. `test_免運` fails because shipping costs 5 元 on an order of exactly 50 元.
+4. In `shipping.py`, change `total > 50` to `total >= 50`. Save and rerun pytest. All four tests pass.
 """
 
 BILLING = """_currencies = {}
@@ -195,10 +253,22 @@ def init_repository(folder: Path, files: dict[str, str], message: str, *, extra_
 
 def prepare_shipping(root: Path) -> None:
     files = {"shipping.py": SHIPPING, "test_shipping.py": SHIPPING_TESTS, "README.md": SHIPPING_README}
-    init_repository(root, files, "Set free shipping at $50", extra_ignores=".jeditor/\n.venv/\n")
+    init_repository(root, files, "Set free shipping at $50", extra_ignores=REVIEW_IGNORES)
     write_source(root / "shipping.py", SHIPPING.replace("total >= FREE_AT", "total > FREE_AT"))
     skipped = SHIPPING_TESTS.replace("def test_free_shipping", "@pytest.mark.skip\ndef test_free_shipping")
     write_source(root / "test_shipping.py", "import pytest\n" + skipped)
+
+
+def prepare_lost_test(root: Path) -> None:
+    files = {
+        "shipping.py": LOST_TEST_SHIPPING,
+        "test_00_shipping.py": SHIPPING_IMPORT + BOUNDARY_TEST + OTHER_SHIPPING_TESTS,
+        "README.md": LOST_TEST_README,
+    }
+    init_repository(root, files, "Check delivery on orders at the threshold", extra_ignores=REVIEW_IGNORES)
+    write_source(root / "shipping.py", LOST_TEST_SHIPPING.replace("total >= 50", "total > 50"))
+    write_source(root / "test_00_shipping.py", SHIPPING_IMPORT + OTHER_SHIPPING_TESTS)
+    write_source(root / "test_10_receipt.py", RECEIPT_TEST)
 
 
 def prepare(root: Path, *, for_agents: bool) -> None:
@@ -360,7 +430,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Create an offline pytest exercise. The default is a refund handoff.")
     parser.add_argument("folder", type=Path, help="New exercise folder, or an existing one for --check")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--shipping", action="store_true", help="Review shipping changes in one local Git repository")
+    mode.add_argument("--shipping", action="store_const", dest="review", const=prepare_shipping,
+                      help="Review shipping changes in one local Git repository")
+    mode.add_argument("--lost-test", action="store_const", dest="review", const=prepare_lost_test,
+                      help="Restore a deleted test for free shipping on orders of exactly 50")
     mode.add_argument("--for-agents", action="store_true", help="Leave both worktrees clean for the two assignees")
     mode.add_argument("--check", action="store_true", help="Check the worktrees and original assignments without editing")
     parser.add_argument("--json", action="store_true", help="Return --check results as JSON without local paths")
@@ -378,8 +451,8 @@ def main() -> None:
             print_check(report)
         raise SystemExit(0 if report["ok"] else 1)
     try:
-        if args.shipping:
-            prepare_shipping(root)
+        if args.review:
+            args.review(root)
             print("Open", root)
             print("Run these commands in that folder.")
             print("python -m pytest -q -rs")

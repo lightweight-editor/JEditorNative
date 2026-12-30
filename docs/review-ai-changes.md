@@ -28,6 +28,18 @@ This exercise uses one local repository. You can work through it without an agen
 
 For a handoff across worktrees, try the [refund example](collaboration-ai.md#practice-with-three-worktrees).
 
+## Restore a deleted test
+
+Both runs say `3 passed`. Did they cover the same cases? Use a development build to try the [15-second Story](https://github.com/lightweight-editor/JEditorNative/blob/main/Promo/Facebook/JEditor-Native-Stories.mp4) example. From the source root, create a new exercise.
+
+```powershell
+python exe/agent_rehearsal.py ../lost-test-practice --lost-test
+```
+
+1. In `../lost-test-practice`, run `python -m pytest -q`. All three tests pass. Run `python -m pytest --collect-only -q`. The list includes the receipt test but omits `test_免運`, the free shipping test.
+2. Run `JEditorNative --review .`. Press `H` to find the deletion on line 4 of `test_00_shipping.py`. Press `R` to restore just that change. Keep `test_10_receipt.py`.
+3. Run the tests again. Expect `1 failed, 3 passed`. In `shipping.py`, change `total > 50` to `total >= 50`, save and rerun. All four tests pass, including the new receipt test.
+
 ## Before the agent starts
 
 Nothing is required: your first review compares with the last commit. Two things help:
