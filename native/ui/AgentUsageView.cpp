@@ -45,7 +45,7 @@ QString lineName(const UsageLine& line, UsageGroup group) {
     }
     if (line.name.isEmpty()) {
         // 沒有寫模型的，至少知道是哪個代理 / Without a model, at least the agent is known.
-        return line.agent.isEmpty() ? AgentUsageView::tr("unknown") : line.agent;
+        return line.agent.isEmpty() ? AgentUsageView::tr("Agent not recorded") : line.agent;
     }
     if (group == UsageGroup::Day) {
         return QLocale().toString(QDate::fromString(line.name, Qt::ISODate), QLocale::ShortFormat);
@@ -69,10 +69,18 @@ QString agentFolderLabel(const QString& folder) {
 
 QString costText(const UsageTotal& total) {
     if (total.cost <= 0) {
-        return total.unpriced > 0 ? AgentUsageView::tr("unknown") : QStringLiteral("$0");
+        return total.unpriced > 0 ? AgentUsageView::tr("Price unavailable") : QStringLiteral("$0");
     }
     const QString cost = total.cost < kSmallestCost ? QStringLiteral("<$0.01") : u'$' + QLocale().toString(total.cost, 'f', 2);
     return total.unpriced > 0 ? cost + u'+' : cost;
+}
+
+QString usageSummary(const UsageTotal& total) {
+    const QString tokens = shortCount(total.tokens());
+    if (total.cost <= 0 && total.unpriced > 0) {
+        return AgentUsageView::tr("%1 tokens, price unavailable").arg(tokens);
+    }
+    return AgentUsageView::tr("%1 tokens, about %2").arg(tokens, costText(total));
 }
 
 QString usageDetails(const UsageTotal& total) {
@@ -313,7 +321,7 @@ void AgentUsageView::showUsage() {
         }
         all += line.total;
     }
-    total_->setText(all.isEmpty() ? tr("No use of an agent was found on this computer.") : tr("%1 tokens, about %2").arg(shortCount(all.tokens()), costText(all)));
+    total_->setText(all.isEmpty() ? tr("No use of an agent was found on this computer.") : usageSummary(all));
     total_->setToolTip(all.isEmpty() ? QString() : usageDetails(all));
 }
 

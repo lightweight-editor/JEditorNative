@@ -20,6 +20,7 @@ namespace je {
 
 /// 「$1.23」；價格不全時後面加上 +，完全不知道時說不知道 / "$1.23", with a + when some prices are missing, or a word when none is known.
 QString costText(const UsageTotal& total);
+QString usageSummary(const UsageTotal& total);
 QString usageDetails(const UsageTotal& total);
 QString agentFolderLabel(const QString& folder);
 

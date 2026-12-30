@@ -383,7 +383,7 @@ void AgentPanel::showRow(int row, const ListedAgent& agent) {
         }
     }
     if (!used.isEmpty()) {
-        tip.append(tr("This conversation so far: %1 tokens, about %2").arg(shortCount(used.tokens()), costText(used)));
+        tip.append(tr("This conversation so far: %1").arg(usageSummary(used)));
         tip.append(usageDetails(used));
     } else if (agent.distribution.isEmpty() && !recordsItsUse(session.agent)) {
         tip.append(tr("%1 keeps no record on this computer of what it uses.").arg(session.agent));
@@ -426,7 +426,7 @@ void AgentPanel::showTotal() {
     }
     total_->setVisible(!agents_.isEmpty());
     const QString text = all.isEmpty() ? tr("Agents: %1").arg(agents_.size())
-                                       : tr("Agents: %1, together %2 tokens, about %3").arg(agents_.size()).arg(shortCount(all.tokens()), costText(all));
+                                       : tr("Agents: %1, together %2").arg(agents_.size()).arg(usageSummary(all));
     total_->setText(memory > 0 ? tr("%1, %2 of memory").arg(text, memoryText(memory)) : text);
     total_->setToolTip(all.isEmpty() ? QString() : tr("Their whole conversations, also from earlier days.") + u'\n' + usageDetails(all));
 }
