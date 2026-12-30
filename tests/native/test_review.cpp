@@ -593,6 +593,28 @@ private slots:
         QCOMPARE(diff->rightLineAtCursor(), 2);
     }
 
+    void jumpsToTestsThatMightNotRun() {
+        TestRepo repo;
+        repo.init();
+        repo.write("test_order.py", "import pytest\n\ndef test_refund():\n    assert currency() == 'TWD'\n");
+        repo.git({"add", "."});
+        repo.git({"commit", "-m", "refund"});
+        repo.write("test_order.py", "import pytest\npytest.importorskip('db')\n\ndef test_refund():\n    assert currency() == 'TWD'\n\ntest_refund.__test__ = False\n");
+        PanelFixture fixture(store_.path(), repo.dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.panel.hasShownDifference(), 20000);
+        const auto* hints = fixture.panel.findChild<QListWidget*>("reviewHints");
+        QVERIFY(hints);
+        QCOMPARE(hints->count(), 2);
+        QVERIFY(hints->item(0)->text().startsWith("Line 2: Skips tests if an import fails"));
+        QVERIFY(hints->item(1)->text().startsWith("Line 7: May exclude tests from pytest collection"));
+        auto* diff = static_cast<je::DiffView*>(fixture.panel.findChild<QWidget*>("reviewDiff"));
+        QVERIFY(diff);
+        fixture.press(Qt::Key_H);
+        QCOMPARE(diff->rightLineAtCursor(), 1);
+        fixture.press(Qt::Key_H);
+        QCOMPARE(diff->rightLineAtCursor(), 6);
+    }
+
     void aFileThatWasNotCheckedSaysSo() {
         TestRepo repo;
         repo.init();

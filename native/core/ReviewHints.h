@@ -21,6 +21,8 @@ struct ReviewHint {
         Problem,
         NotRun,  ///< 上次量覆蓋率時沒有執行到 / Not reached when coverage was last measured.
         SuppressedDiagnostic,
+        OptionalImport,
+        ExcludedTest,
     };
 
     Kind kind = Kind::Problem;

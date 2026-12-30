@@ -96,6 +96,12 @@ private slots:
         QTest::newRow("call") << "    pytest.skip('later')" << true;
         QTest::newRow("unittest") << "@unittest.skipUnless(x, 'y')" << true;
         QTest::newRow("skipTest") << "        self.skipTest('x')" << true;
+        QTest::newRow("raise skip") << "    raise unittest.SkipTest('later')" << true;
+        QTest::newRow("imported skip") << "    raise SkipTest" << true;
+        QTest::newRow("catch skip") << "except unittest.SkipTest:" << false;
+        QTest::newRow("other exception") << "raise SkipTestError()" << false;
+        QTest::newRow("exception class") << "reason = unittest.SkipTest('later')" << false;
+        QTest::newRow("similar name") << "unittest.skipper()" << false;
         QTest::newRow("module mark") << "pytestmark = pytest.mark.skip" << true;
         QTest::newRow("ordinary code") << "skipped = line.skip(3)" << false;
         QTest::newRow("a word") << "text = 'skip this'" << false;
@@ -119,6 +125,61 @@ private slots:
             QVERIFY(textHints(QStringLiteral("tests/test_a.py"), after, before + QStringLiteral("if x:\n    ") + line.trimmed() + u'\n').size() <= 1);
             QCOMPARE(textHints(QStringLiteral("tests/test_a.py"), after, QString(after).replace(line, QStringLiteral("  ") + line.trimmed())).size(), 0);
         }
+    }
+
+    void optionalImportsAndCollection_data() {
+        QTest::addColumn<QString>("path");
+        QTest::addColumn<QString>("code");
+        QTest::addColumn<QString>("reason");
+        const QString conditional = QStringLiteral("Skips tests if an import fails: ");
+        const QString excluded = QStringLiteral("May exclude tests from pytest collection: ");
+        QTest::newRow("optional module") << "conftest.py" << "db = pytest.importorskip('db')" << conditional;
+        QTest::newRow("optional after a string") << "test_api.py" << "x = '#'; pytest.importorskip ('api')" << conditional;
+        QTest::newRow("module") << "test_api.py" << "__test__ = False" << excluded;
+        QTest::newRow("class") << "tests/api.py" << "    __test__=False" << excluded;
+        QTest::newRow("method") << "api_test.py" << "TestAPI.test_read.__test__ = False" << excluded;
+        QTest::newRow("comparison") << "test_api.py" << "assert __test__ == False" << QString();
+        QTest::newRow("enabled") << "test_api.py" << "__test__ = True" << QString();
+        QTest::newRow("expression") << "test_api.py" << "__test__ = False or enabled" << QString();
+        QTest::newRow("non-test") << "api.py" << "__test__ = False" << QString();
+        QTest::newRow("type stub") << "test_api.pyi" << "__test__ = False" << QString();
+        QTest::newRow("different attribute") << "test_api.py" << "test_api.not__test__ = False" << QString();
+        QTest::newRow("not pytest") << "tests/api.py" << "app.importorskip('api')" << QString();
+        QTest::newRow("same field name") << "tests/api.py" << "obj.pytest.importorskip('api')" << QString();
+        QTest::newRow("not called") << "test_api.py" << "loader = pytest.importorskip" << QString();
+        QTest::newRow("comment") << "test_api.py" << "# pytest.importorskip('api')" << QString();
+        QTest::newRow("string") << "test_api.py" << "example = '__test__ = False'" << QString();
+    }
+
+    void optionalImportsAndCollection() {
+        QFETCH(QString, path);
+        QFETCH(QString, code);
+        QFETCH(QString, reason);
+        const QString before = QStringLiteral("import pytest\n");
+        const QString after = before + code + QStringLiteral("  # explain why\n");
+        const auto hints = textHints(path, before, after);
+        QCOMPARE(hints.size(), reason.isEmpty() ? 0 : 1);
+        if (!reason.isEmpty()) {
+            QCOMPARE(hints.front().line, 1);
+            QCOMPARE(hints.front().text, reason + code.trimmed());
+            QVERIFY(textHints(path, after, before).isEmpty());
+            QVERIFY(textHints(path, after, before + code + u'\n').isEmpty());
+        }
+    }
+
+    void hintsAlongsideDiagnosticDirectives() {
+        const QString before = QStringLiteral("example = '''\nold\n'''\n");
+        const QString after = QStringLiteral("example = '''\n__test__ = False\npytest.importorskip('db')\n'''\n"
+                                             "db = pytest.importorskip('db')  # noqa: F401\n"
+                                             "test_cart.__test__ = False  # type: ignore\n");
+        const auto hints = textHints("tests/test_cart.py", before, after);
+        QCOMPARE(hints.size(), 4);
+        QCOMPARE(hints.at(0).kind, Kind::OptionalImport);
+        QCOMPARE(hints.at(0).line, 4);
+        QCOMPARE(hints.at(1).kind, Kind::SuppressedDiagnostic);
+        QCOMPARE(hints.at(2).kind, Kind::ExcludedTest);
+        QCOMPARE(hints.at(2).line, 5);
+        QCOMPARE(hints.at(3).kind, Kind::SuppressedDiagnostic);
     }
 
     void pythonDirectives_data() {

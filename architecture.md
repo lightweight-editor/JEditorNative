@@ -688,8 +688,9 @@ changed. `core/ReviewComments` keeps the user's comments in the same folder; eac
 again, and the tree it was written on, so a handled comment opens the comparison with that tree. MCP clients read and answer them.
 `core/ReviewHints` holds the rules for what deserves a second look; every hint has a reason and none has a score. Those that need
 only the paths and the texts are worked out with the review, off the UI thread. For Python source and stubs,
-`PythonScanner` tracks quoted strings across hunk boundaries on each side. It checks code for skipped tests and
-comments for diagnostic suppressions. Each old match cancels one identical match within the same hunk.
+`PythonScanner` tracks quoted strings across hunk boundaries on each side. It distinguishes skips, conditional imports and
+literal pytest collection exclusions in test files. It looks for diagnostic suppressions only in comments.
+Each old match cancels one identical match within the same hunk.
 Problems (`CodeQueries`) and lines that did not run
 (`CoveragePanel::marks`) are looked up for the file on screen, and only used while they fit the text shown: the checked text must be
 the same, and the file must not have changed since `CoverageSnapshot::measured`. A problem counts when the change wrote its line; the
