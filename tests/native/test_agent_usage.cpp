@@ -177,6 +177,43 @@ private slots:
         QCOMPARE(sum(again).output, 1);
     }
 
+    void rewrittenClaudeLogReplacesOnlyItsOwnSavedTotal() {
+        Home home;
+        const QString path = home.claude("s1.jsonl");
+        const QString old = home.claude("s2.jsonl");
+        write(path, claudeReply("a", 5));
+        write(old, claudeReply("b", 4));
+        je::UsageLedger ledger;
+        QVERIFY(home.update(ledger));
+        const QString saved = home.dir.filePath("usage.json");
+        QVERIFY(ledger.save(saved));
+        QVERIFY(QFile::remove(old));
+        const QDateTime later = QFileInfo(path).lastModified().addSecs(5);
+        write(path, claudeReply("a", 8));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadWrite));
+        QVERIFY(file.setFileTime(later, QFileDevice::FileModificationTime));
+        file.close();
+        ledger = je::UsageLedger::load(saved);
+        QVERIFY(home.update(ledger));
+        QCOMPARE(sum(ledger).output, 12);
+        QVERIFY(!home.update(ledger));
+    }
+
+    void claudeRepliesWithoutIdsCountIndividually() {
+        je::UsageLog log(je::kClaudeCode);
+        for (const int output : {5, 7}) {
+            QByteArray reply = claudeReply("a", output);
+            reply.replace("\"id\":\"a\",", "");
+            reply.replace("\"requestId\":\"ra\",", "");
+            reply.replace("\"type\":\"assistant\"", "\"type\" : \"assistant\"");
+            log.addLine(reply);
+        }
+        const auto rows = log.rows();
+        QCOMPARE(rows.size(), 1);
+        QCOMPARE(rows.first().total.output, 12);
+    }
+
     void legacyLedgerReplaysOnlyForDifferentPrices() {
         Home home;
         const QString path = home.codex("rollout-1.jsonl");

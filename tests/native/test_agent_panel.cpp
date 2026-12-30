@@ -2216,6 +2216,21 @@ private slots:
         panel.findChild<QToolButton*>("usageRefresh")->click();
         QTRY_VERIFY_WITH_TIMEOUT(total->text().startsWith("500 tokens"), kTimeoutMs);
         QTRY_VERIFY_WITH_TIMEOUT(strip.toolTip().contains("10% left"), kTimeoutMs);
+
+        const QFileInfo original(log);
+        const QDateTime modified = original.lastModified();
+        QByteArray corrected = read(log);
+        corrected.replace("\"output_tokens\":450", "\"output_tokens\":650");
+        QCOMPARE(corrected.size(), original.size());
+        write(log, corrected);
+        QFile file(log);
+        QVERIFY(file.open(QIODevice::ReadWrite));
+        QVERIFY(file.setFileTime(modified, QFileDevice::FileModificationTime));
+        file.close();
+        QCOMPARE(QFileInfo(log).lastModified(), modified);
+        panel.findChild<je::AgentUsageView*>()->refresh();
+        refresh->click();
+        QTRY_VERIFY_WITH_TIMEOUT(total->text().startsWith("700 tokens"), kTimeoutMs);
     }
 
     void manualRefreshRechecksClaudeLimitsWithMatchingFileMetadata() {
