@@ -2,6 +2,7 @@
 
 import os
 import unittest
+from base64 import b64encode
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
@@ -95,6 +96,38 @@ class TestOfflinePlayer(unittest.TestCase):
         self.wait_for_playback(378)
         self.previous.click()
         self.wait_for_playback(372)
+
+    def test_paused_links_show_the_new_picture_at_scene_and_chapter_boundaries(self):
+        for lang, start in (("en", 42), ("zh-TW", 48), ("zh-CN", 336)):
+            with self.subTest(lang=lang, start=start):
+                self.open_guide(f"lang={lang}&t={start // 60:02d}:{start % 60:02d}", start)
+                video = self.page.locator("video")
+                video.evaluate("v => v.controls = false")
+                first = self.frame_pixels(video)
+                settled = start + 0.75
+                video.evaluate("(v, time) => v.currentTime = time", settled)
+                self.page.wait_for_function(
+                    "t => { const v = document.querySelector('video'); return !v.seeking && v.currentTime === t; }",
+                    arg=settled,
+                )
+                after = self.frame_pixels(video)
+                change = sum(abs(a - b) for a, b in zip(first, after, strict=True))
+                self.assertLess(change / len(first), 1.5)
+
+    def frame_pixels(self, video):
+        png = b64encode(video.screenshot()).decode("ascii")
+        return self.page.evaluate(
+            """async png => {
+                const image = new Image();
+                image.src = 'data:image/png;base64,' + png;
+                await image.decode();
+                const canvas = document.createElement('canvas');
+                const context = canvas.getContext('2d');
+                context.drawImage(image, 0, 0, 160, 90);
+                return Array.from(context.getImageData(0, 0, 160, 90).data);
+            }""",
+            png,
+        )
 
     def wait_for_playback(self, seconds):
         self.page.wait_for_function(
