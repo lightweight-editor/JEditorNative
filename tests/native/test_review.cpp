@@ -580,8 +580,9 @@ private slots:
         repo.git({"commit", "-m", "example"});
         repo.write("example.py", "import os  # noqa: F401\nvalue = 1\nother = value.name  # type: ignore\n");
         PanelFixture fixture(store_.path(), repo.dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.panel.hasShownDifference(), 20000);
         const auto* hints = fixture.panel.findChild<QListWidget*>("reviewHints");
-        QTRY_COMPARE(hints->count(), 2);
+        QCOMPARE(hints->count(), 2);
         QCOMPARE(hints->item(0)->text(), QStringLiteral("Line 1: Suppresses diagnostics: # noqa: F401"));
         QCOMPARE(hints->item(1)->text(), QStringLiteral("Line 3: Suppresses diagnostics: # type: ignore"));
         auto* diff = static_cast<je::DiffView*>(fixture.panel.findChild<QWidget*>("reviewDiff"));
