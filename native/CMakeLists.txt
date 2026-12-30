@@ -475,6 +475,7 @@ add_library(jeditor_ui STATIC
     ui/MainWindowRunFrameworks.cpp
     # Run Anything（連按兩下 Ctrl）/ Run Anything (double Ctrl)
     ui/MainWindowRunAnything.cpp
+    ui/DoubleTapFilter.cpp
     ui/RunAnythingPopup.cpp
     ui/MainWindowPython.cpp
     ui/PythonDiscovery.cpp

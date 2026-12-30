@@ -51,28 +51,4 @@ private:
     QList<RunAnythingSuggestion> suggestions_;
 };
 
-/// 連按兩下 Ctrl 的偵測：裝在整個應用程式上，只在主視窗作用中、沒有對話框或彈出選單時觸發。
-/// Detects a double Ctrl press: installed on the whole application, firing only while the main window
-/// is active and no modal dialog or popup is open.
-class DoubleCtrlFilter : public QObject {
-    Q_OBJECT
-
-public:
-    explicit DoubleCtrlFilter(QWidget* window);
-    ~DoubleCtrlFilter() override;
-
-signals:
-    void triggered();
-
-protected:
-    bool eventFilter(QObject* watched, QEvent* event) override;
-
-private:
-    void onKey(const QEvent* event);
-    bool eligible() const;
-
-    QWidget* window_;
-    DoubleTapDetector detector_;
-};
-
 }  // namespace je

@@ -3,7 +3,6 @@
 #include "ui/ItemViewKeys.h"
 #include "ui/UiMetrics.h"
 
-#include <QApplication>
 #include <QDir>
 #include <QGuiApplication>
 #include <QHBoxLayout>
@@ -13,9 +12,7 @@
 #include <QListWidget>
 #include <QPainter>
 #include <QStyle>
-#include <QStyleHints>
 #include <QStyledItemDelegate>
-#include <QTimer>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -220,66 +217,6 @@ bool RunAnythingPopup::eventFilter(QObject* watched, QEvent* event) {
         break;
     }
     return QDialog::eventFilter(watched, event);
-}
-
-DoubleCtrlFilter::DoubleCtrlFilter(QWidget* window)
-    : QObject(window), window_(window), detector_(QGuiApplication::styleHints()->mouseDoubleClickInterval()) {
-    // 間隔跟系統的連按兩下滑鼠一致，和 PyCharm 相同 / The interval is the platform double-click interval, as in PyCharm.
-    qApp->installEventFilter(this);
-}
-
-DoubleCtrlFilter::~DoubleCtrlFilter() {
-    qApp->removeEventFilter(this);
-}
-
-bool DoubleCtrlFilter::eventFilter(QObject* watched, QEvent* event) {
-    switch (event->type()) {
-    case QEvent::KeyPress:
-    case QEvent::KeyRelease:
-        onKey(event);
-        break;
-    // Ctrl+點擊、Ctrl+滾輪是別的操作，不算連按 / Ctrl+click and Ctrl+wheel are other gestures, never a tap.
-    case QEvent::MouseButtonPress:
-    case QEvent::MouseButtonDblClick:
-    case QEvent::Wheel:
-        detector_.interrupt();
-        break;
-    default:
-        break;
-    }
-    return QObject::eventFilter(watched, event);
-}
-
-void DoubleCtrlFilter::onKey(const QEvent* event) {
-    const auto* key = static_cast<const QKeyEvent*>(event);
-    // 只有 Ctrl 本身，沒有 Shift、Alt 等其他修飾鍵 / Ctrl on its own, with no Shift, Alt or other modifier.
-    Qt::KeyboardModifiers others = key->modifiers();
-    others.setFlag(Qt::ControlModifier, false);
-    const bool alone = key->key() == Qt::Key_Control && others == Qt::NoModifier;
-    if (event->type() == QEvent::KeyPress) {
-        if (!alone) {
-            detector_.interrupt();
-        } else if (!key->isAutoRepeat()) {
-            detector_.press(key->timestamp());
-        }
-        return;
-    }
-    if (key->key() != Qt::Key_Control || key->isAutoRepeat()) {
-        return;
-    }
-    if (!alone || !eligible()) {
-        detector_.interrupt();
-        detector_.release(key->timestamp());
-        return;
-    }
-    if (detector_.release(key->timestamp())) {
-        QTimer::singleShot(0, this, &DoubleCtrlFilter::triggered);
-    }
-}
-
-bool DoubleCtrlFilter::eligible() const {
-    return QApplication::activeModalWidget() == nullptr && QApplication::activePopupWidget() == nullptr
-           && QApplication::activeWindow() == window_->window();
 }
 
 }  // namespace je

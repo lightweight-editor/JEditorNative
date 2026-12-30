@@ -364,7 +364,6 @@ void DoubleTapDetector::press(quint64 timestampMs) {
         return;
     }
     down_ = true;
-    clean_ = true;
     downAt_ = timestampMs;
     if (armed_ && !within(armedAt_, timestampMs)) {
         armed_ = false;
@@ -376,8 +375,7 @@ bool DoubleTapDetector::release(quint64 timestampMs) {
         return false;
     }
     down_ = false;
-    // 按住太久或中間按了別的鍵，就不是一次輕按 / Held too long, or another key in between: not a tap.
-    if (!clean_ || !within(downAt_, timestampMs)) {
+    if (!within(downAt_, timestampMs)) {
         armed_ = false;
         return false;
     }
@@ -391,7 +389,7 @@ bool DoubleTapDetector::release(quint64 timestampMs) {
 }
 
 void DoubleTapDetector::interrupt() {
-    clean_ = false;
+    down_ = false;
     armed_ = false;
 }
 

@@ -199,3 +199,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261228-08 | 2026-12-28 | 啟用右鍵選單時自動安裝 Windows 11 擴充套件 | #done #windows |
 | U-20261231-01 | 2026-12-31 | 八章功能導覽與 Facebook 短片 | #done #docs |
 | U-20261231-02 | 2026-12-31 | 審查時找出可能少跑的 Python 測試 | #done #review #python #i18n #perf |
+| U-20261231-03 | 2026-12-31 | 修正組合鍵誤開隨處搜尋或 Run Anything | #done #navigation #ui #perf |

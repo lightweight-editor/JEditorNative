@@ -733,6 +733,8 @@ primary and a list of extra servers per language (`core/ExtraLanguageServers` re
 diagnostics per server, completions, code actions and hover); `LinterLsp` sends each fix back to the
 server that offered it. Run Anything (`core/RunAnything`, `RunAnythingPopup`) turns Python command lines
 into ad-hoc run configurations and runs anything else through `planLaunch` without a shell.
+`DoubleTapFilter` connects double Ctrl to Run Anything and double Shift to Search Everywhere. Each filter has its own
+`DoubleTapDetector`. Qt can deliver a shortcut without a key press, so shortcut events also cancel a tap.
 `syntax/StructuralSearch` copies the Tree-sitter trees of a `$var$` template and of each file into plain
 trees so project scope runs on a worker, and replacements go through `ReplaceJob`. `core/Requirements`
 parses requirements files and pyproject dependencies with PEP 440/508 comparisons; `RequirementsInspector`

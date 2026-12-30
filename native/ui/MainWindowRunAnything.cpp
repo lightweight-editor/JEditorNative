@@ -10,6 +10,7 @@
 #include "core/Settings.h"
 #include "core/WorkerPools.h"
 #include "ui/CodeEditor.h"
+#include "ui/DoubleTapFilter.h"
 #include "ui/MainWindow.h"
 #include "ui/PythonDiscovery.h"
 #include "ui/RunAnythingPopup.h"
@@ -112,8 +113,8 @@ QStringList readNpmScripts(const QString& path) {
 void MainWindow::addRunAnythingActions(QMenu* runMenu) {
     // PyCharm 沒有給 Run Anything 快捷鍵，只有連按兩下 Ctrl / PyCharm binds Run Anything to double Ctrl only.
     addAction(runMenu, tr("Run Anything…\tDouble Ctrl"), QKeySequence(), [this] { runAnything(); });
-    auto* filter = new DoubleCtrlFilter(this);
-    connect(filter, &DoubleCtrlFilter::triggered, this, &MainWindow::runAnything);
+    auto* filter = new DoubleTapFilter(this, DoubleTapFilter::Modifier::Control);
+    connect(filter, &DoubleTapFilter::triggered, this, &MainWindow::runAnything);
 }
 
 QString MainWindow::runAnythingFolder() const {

@@ -85,9 +85,6 @@ public:
     /// Search Everywhere：標題列的搜尋鈕也用它 / Search Everywhere, which the header's search button uses too.
     void searchEverywhere();
 
-protected:
-    bool eventFilter(QObject* watched, QEvent* event) override;
-
 private:
     QAction* add(QMenu* menu, const QString& text, const QKeySequence& shortcut, const std::function<void()>& slot);
     std::function<void()> onEditor(const std::function<void(CodeEditor*)>& action);
@@ -163,9 +160,6 @@ private:
     QTimer* bookmarkTimer_ = nullptr;
     quint64 definitionRequest_ = 0;
     std::shared_ptr<std::atomic_bool> relationCancel_;
-    QTimer* shiftTimer_;
-    bool shiftArmed_ = false;
-    quint64 shiftReleaseTimestamp_ = 0;
     int usageIndex_ = -1;
 };
 
