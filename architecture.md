@@ -692,7 +692,10 @@ only the paths and the texts are worked out with the review, off the UI thread. 
 `PythonScanner` tracks quoted strings across hunk boundaries on each side. It distinguishes skips, conditional imports and
 literal pytest collection exclusions in test files. It looks for diagnostic suppressions only in comments.
 Each old match cancels one identical match within the same hunk.
-The test inventory uses the same scanner over string views. Only definitions outside strings count toward a move to another file.
+The test inventory uses the same scanner over string views. It ignores definitions inside strings and local to a function,
+including methods of classes defined inside a function. Neither can account for a test that moved to another file.
+Only a new statement at the same or lower indentation ends the enclosing function or class. Comments, blank lines,
+open brackets and explicit line continuations preserve the scope.
 The scanner compares class and function names using [Python’s NFKC normalization](https://docs.python.org/3/reference/lexical_analysis.html#non-ascii-characters-in-names).
 When a string surrounds an unchanged definition, the removal hint uses the line offset after the preceding hunk.
 `ReviewPanel` visits the visible hints in either direction. Across files it searches the precomputed file hints.

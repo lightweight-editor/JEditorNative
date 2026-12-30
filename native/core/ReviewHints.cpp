@@ -149,32 +149,38 @@ public:
     PythonScanner(QStringView text, bool testFile) : rest_(text), testFile_(testFile) {}
 
     QList<FoundTest> tests() {
-        static const QRegularExpression definition(QStringLiteral(R"(^(\s*)(?:async\s+)?(def|class)\s+([_\p{XID_Start}]\p{XID_Continue}*))"));
+        static const QRegularExpression definition(QStringLiteral(R"(^(?:async\s+)?(def|class)\s+([_\p{XID_Start}]\p{XID_Continue}*))"));
         QList<FoundTest> result;
         QString owner;
         qsizetype ownerIndent = -1;
+        qsizetype functionIndent = -1;
         for (; !rest_.isEmpty(); ++line_) {
             const QStringView line = takeLine();
-            const bool quoted = !quote_.isEmpty();
-            scan(line, {}, nullptr);
-            if (quoted) {
+            const QStringView code = statementStart(line);
+            if (code.isEmpty()) {
                 continue;
             }
-            const QStringView code = line.trimmed();
-            if (!code.startsWith(u"def") && !code.startsWith(u"class") && !code.startsWith(u"async")) {
+            const qsizetype indent = code.data() - line.data();
+            if (functionIndent >= 0 && indent > functionIndent) {
                 continue;
             }
-            const auto found = definition.matchView(line);
-            if (!found.hasMatch()) {
-                continue;
-            }
-            const qsizetype indent = found.capturedLength(1);
+            functionIndent = -1;
             if (indent <= ownerIndent) {
                 owner.clear();
                 ownerIndent = -1;
             }
-            const QStringView spelling = found.capturedView(3);
-            const bool isClass = found.capturedView(2) == u"class";
+            if (!code.startsWith(u"def") && !code.startsWith(u"class") && !code.startsWith(u"async")) {
+                continue;
+            }
+            const auto found = definition.matchView(code);
+            if (!found.hasMatch()) {
+                continue;
+            }
+            const bool isClass = found.capturedView(1) == u"class";
+            if (!isClass) {
+                functionIndent = indent;
+            }
+            const QStringView spelling = found.capturedView(2);
             constexpr char16_t kLastAscii = 0x7f;
             const bool ascii = std::all_of(spelling.begin(), spelling.end(), [](QChar ch) { return ch.unicode() <= kLastAscii; });
             if (!isClass && ascii && !spelling.startsWith(u"test")) {
@@ -221,6 +227,17 @@ private:
         return line;
     }
 
+    QStringView statementStart(QStringView line) {
+        const bool continued = !quote_.isEmpty() || bracketDepth_ > 0 || joined_;
+        if (line.endsWith(u'\r')) {
+            line.chop(1);
+        }
+        const qsizetype comment = scan<true>(line, {}, nullptr);
+        joined_ = comment == line.size() && line.endsWith(u'\\');
+        return continued ? QStringView{} : line.first(comment).trimmed();
+    }
+
+    template<bool inventory = false>
     qsizetype scan(QStringView line, TestHintCandidates candidates, std::optional<ReviewHint::Kind>* kind) {
         constexpr qsizetype kTriple = 3;
         qsizetype code = 0;
@@ -250,6 +267,13 @@ private:
                 quote_ = line.sliced(i, triple ? kTriple : 1);
                 i += quote_.size();
             } else {
+                if constexpr (inventory) {
+                    if (ch == u'(' || ch == u'[' || ch == u'{') {
+                        ++bracketDepth_;
+                    } else if (bracketDepth_ > 0 && (ch == u')' || ch == u']' || ch == u'}')) {
+                        --bracketDepth_;
+                    }
+                }
                 ++i;
             }
         }
@@ -264,7 +288,9 @@ private:
 
     QStringView rest_;
     QStringView quote_;
+    qsizetype bracketDepth_ = 0;
     int line_ = 0;
+    bool joined_ = false;
     bool testFile_;
 };
 
