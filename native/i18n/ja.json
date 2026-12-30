@@ -4246,6 +4246,7 @@
   "Too many files. Compare smaller folders.": "ファイルが多すぎます。小さいフォルダーを比較してください。",
   "Too many JSONPath selectors.": "JSONPath セレクターが多すぎます。",
   "Too many JSONPath steps.": "JSONPath のステップが多すぎます。",
+  "Too many language servers for %1. Started the first %2 distinct commands.": "%1 の言語サーバーが多すぎます。重複を除き、最初の %2 個のコマンドを起動しました。",
   "Too many positional arguments": "位置引数が多すぎます",
   "Tool window only": "ツールウィンドウのみ",
   "Tool window: %1": "ツールウィンドウ: %1",

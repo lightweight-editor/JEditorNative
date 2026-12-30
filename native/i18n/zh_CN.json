@@ -4246,6 +4246,7 @@
   "Too many files. Compare smaller folders.": "文件过多。请改为比较较小的文件夹。",
   "Too many JSONPath selectors.": "JSONPath 选择器过多。",
   "Too many JSONPath steps.": "JSONPath 查询步骤过多。",
+  "Too many language servers for %1. Started the first %2 distinct commands.": "%1 的语言服务器过多。已启动前 %2 个不重复的命令。",
   "Too many positional arguments": "位置实参过多",
   "Tool window only": "只放进工具窗口",
   "Tool window: %1": "工具窗口：%1",
