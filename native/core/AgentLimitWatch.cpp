@@ -55,6 +55,11 @@ void AgentLimitWatch::refreshSoon() {
     }
 }
 
+void AgentLimitWatch::manualRefresh() {
+    forceRead_ = true;
+    refresh();
+}
+
 void AgentLimitWatch::refresh() {
     if (reading_) {
         again_ = true;
@@ -70,8 +75,9 @@ void AgentLimitWatch::refresh() {
             refresh();
         }
     });
-    watcher->setFuture(QtConcurrent::run(limitPool(), [reader = reader_, find = antigravity_.isEmpty()] {
-        return Reading{reader->read(), reader->usesClaude(), find ? QStandardPaths::findExecutable(QStringLiteral("agy")) : QString()};
+    const bool force = std::exchange(forceRead_, false);
+    watcher->setFuture(QtConcurrent::run(limitPool(), [reader = reader_, find = antigravity_.isEmpty(), force] {
+        return Reading{reader->read(force), reader->usesClaude(), find ? QStandardPaths::findExecutable(QStringLiteral("agy")) : QString()};
     }));
 }
 

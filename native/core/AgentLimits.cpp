@@ -18,6 +18,7 @@ constexpr int kPercent = 100;
 constexpr int kFiveHours = 5 * 60;
 constexpr int kSevenDays = 7 * 24 * 60;
 constexpr int kSecondsPerMinute = 60;
+constexpr int kOldSeconds = 30 * kSecondsPerMinute;
 // 同時跑好幾個 Codex 時，最新的回報可能不在最新的檔案裡 / With several Codex running, the newest report may not be in the newest file.
 constexpr qsizetype kCodexLogs = 3;
 constexpr qint64 kTailBytes = 1024 * 1024;
@@ -82,13 +83,14 @@ QList<AgentQuota> currentQuotas(const QList<AgentLimit>& limits, const QDateTime
         keepNewest(newest, limit);
     }
     QList<AgentQuota> quotas;
-    for (const AgentLimit& limit : std::as_const(newest)) {
+    for (AgentLimit& limit : newest) {
         // 重置之後舊的數字沒有意義；沒有重置時間的，過了一個週期也一樣
         // After a reset the old number means nothing, and neither does one without a time of reset once a whole window has passed.
         const QDateTime ends = limit.resetsAt.isValid() ? limit.resetsAt : limit.seen.addSecs(static_cast<qint64>(limit.windowMinutes) * kSecondsPerMinute);
         if (limit.windowMinutes <= 0 || ends <= now) {
             continue;
         }
+        limit.stale = limit.seen.secsTo(now) > kOldSeconds;
         const auto same = std::find_if(quotas.begin(), quotas.end(), [&limit](const AgentQuota& each) { return each.agent == limit.agent; });
         (same == quotas.end() ? quotas.emplaceBack(AgentQuota{limit.agent, {}}) : *same).windows.append(limit);
     }
@@ -210,7 +212,7 @@ QJsonObject claudeStatusLine(const QString& helper, const QJsonObject& current) 
 }
 
 bool AgentLimitReader::usesClaude() const {
-    return QFileInfo::exists(folders_.claude);
+    return QFileInfo::exists(folders_.claude) || QFileInfo::exists(folders_.claudeState);
 }
 
 void AgentLimitReader::add(QList<AgentLimit>& limits, const QString& path, const std::function<QList<AgentLimit>(const QString&)>& parse) {
@@ -223,12 +225,22 @@ void AgentLimitReader::add(QList<AgentLimit>& limits, const QString& path, const
     if (known.size != file.size() || known.modified != modified) {
         // 正在改寫時可能讀不到東西，先留著舊的 / While it is being rewritten there may be nothing to read, so the old ones stay for now.
         const QList<AgentLimit> read = parse(path);
-        known = {file.size(), modified, read.isEmpty() ? known.limits : read};
+        if (read.isEmpty()) {
+            known.size = -1;
+        } else {
+            known = {file.size(), modified, read};
+        }
     }
     limits.append(known.limits);
 }
 
-QList<AgentLimit> AgentLimitReader::read() {
+QList<AgentLimit> AgentLimitReader::read(bool force) {
+    if (force) {
+        // 手動重讀時保留上一份有效回報，以防剛好碰到寫入。 / Keep the last good report if a manual read catches a write.
+        for (Known& known : known_) {
+            known.size = -1;
+        }
+    }
     QList<AgentLimit> limits;
     const QDir config(configFolder_);
     add(limits, config.filePath(QLatin1StringView(kClaudeLimitsFile)), &readLimits);

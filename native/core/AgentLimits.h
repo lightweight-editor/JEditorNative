@@ -23,6 +23,8 @@ struct AgentLimit {
     QDateTime resetsAt;
     /// 代理什麼時候回報的 / When the agent reported it.
     QDateTime seen;
+    /// 由 currentQuotas 計算，讓回報變舊時也會更新畫面。 / Computed by currentQuotas so ageing alone updates the display.
+    bool stale = false;
 
     /// 還剩多少（0–100）/ What is left, from 0 to 100.
     double left() const { return qBound(0.0, 100 - usedPercent, 100.0); }
@@ -68,7 +70,7 @@ class AgentLimitReader {
 public:
     AgentLimitReader(UsageFolders folders, QString configFolder) : folders_(std::move(folders)), configFolder_(std::move(configFolder)) {}
 
-    QList<AgentLimit> read();
+    QList<AgentLimit> read(bool force = false);
     /// 這台電腦用過 Claude Code / Claude Code has been used on this computer.
     bool usesClaude() const;
 

@@ -72,7 +72,7 @@ AgentPanel::AgentPanel(AgentMonitor* monitor, AgentWatch* watch, AgentLimitWatch
     auto* refresh = addButton(tr("Refresh agent usage and limits"), IconId::Refresh, "agentUsageRefresh");
     pages_->setCornerWidget(refresh);
     connect(refresh, &QToolButton::clicked, usage_, &AgentUsageView::manualRefreshRequested);
-    connect(usage_, &AgentUsageView::manualRefreshRequested, limits_, &AgentLimitWatch::refresh);
+    connect(usage_, &AgentUsageView::manualRefreshRequested, limits_, &AgentLimitWatch::manualRefresh);
     parts->addWidget(pages_);
     parts->addWidget(lower);
     parts->setStretchFactor(0, kAgentsShare);

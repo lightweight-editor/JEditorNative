@@ -45,8 +45,6 @@ constexpr int kStripMark = 14;
 constexpr int kStripBar = 32;
 constexpr int kStripGap = 4;
 constexpr int kStripMargin = 6;
-// 這麼久以前的回報，要讓人看得出不是現在的 / A report this old has to be told from a current one.
-constexpr qint64 kOldSeconds = 30 * 60;
 
 QColor limitColor(double left) {
     return toneColor(left <= kNearlyGone ? IconTone::Error : left <= kLow ? IconTone::Warning : IconTone::Accent);
@@ -103,10 +101,6 @@ QString briefTime(const QDateTime& time) {
     const QDateTime local = time.toLocalTime();
     const qint64 away = std::abs(QDateTime::currentDateTime().secsTo(local));
     return QLocale().toString(local, away < kSecondsPerDay ? QStringLiteral("HH:mm") : away < kWeekdayDays * kSecondsPerDay ? QStringLiteral("ddd") : QStringLiteral("M/d"));
-}
-
-bool isOld(const AgentLimit& limit) {
-    return limit.seen.secsTo(QDateTime::currentDateTimeUtc()) > kOldSeconds;
 }
 
 QPointF onCircle(double degrees, double radius) {
@@ -243,7 +237,7 @@ QString quotaDetails(const AgentQuota& quota) {
         if (limit.resetsAt.isValid()) {
             line += QStringLiteral(", ") + resetText(limit);
         }
-        lines.append(isOld(limit) ? AgentLimitsView::tr("%1 (as of %2)").arg(line, shortTime(limit.seen)) : line);
+        lines.append(limit.stale ? AgentLimitsView::tr("%1 (as of %2)").arg(line, shortTime(limit.seen)) : line);
     }
     return lines.join(u'\n');
 }
@@ -268,7 +262,6 @@ AgentLimitsView::AgentLimitsView(AgentLimitWatch* watch, QWidget* parent)
     : QWidget(parent), watch_(watch), claude_(new QToolButton(this)), antigravity_(new QToolButton(this)), problem_(new QLabel(this)) {
     setObjectName(QStringLiteral("agentLimits"));
     claude_->setObjectName(QStringLiteral("claudeLimits"));
-    claude_->setText(tr("Show Claude Code's limits…"));
     antigravity_->setObjectName(QStringLiteral("antigravityLimits"));
     antigravity_->setText(tr("Show Antigravity's limits"));
     antigravity_->setToolTip(tr("Runs \"agy usage\" every 10 minutes. It asks Google with your sign-in and uses no tokens."));
@@ -300,10 +293,14 @@ void AgentLimitsView::rebuild() {
     }
     static_cast<QVBoxLayout*>(layout())->insertWidget(0, rows_);
     rows_->setVisible(!quotas.isEmpty());
-    const auto knows = [&quotas](const char* agent) {
-        return std::any_of(quotas.cbegin(), quotas.cend(), [agent](const AgentQuota& each) { return each.agent == QLatin1StringView(agent); });
-    };
-    claude_->setVisible(watch_->usesClaude() && !knows(kClaudeCode));
+    const auto claude = std::find_if(quotas.cbegin(), quotas.cend(), [](const AgentQuota& each) {
+        return each.agent == QLatin1StringView(kClaudeCode);
+    });
+    const bool hasReport = claude != quotas.cend();
+    const bool current = hasReport && claude->windows.first().windowMinutes == 5 * kMinutesPerHour
+                         && std::none_of(claude->windows.cbegin(), claude->windows.cend(), [](const AgentLimit& limit) { return limit.stale; });
+    claude_->setText(hasReport ? tr("Keep Claude Code's Limits Current…") : tr("Show Claude Code's limits…"));
+    claude_->setVisible((hasReport || watch_->usesClaude()) && !current);
     antigravity_->setVisible(watch_->hasAntigravity() && !watch_->asksAntigravity());
     problem_->setText(watch_->antigravityProblem());
     problem_->setVisible(watch_->asksAntigravity() && !problem_->text().isEmpty());
@@ -328,7 +325,8 @@ void AgentLimitsView::addQuota(const AgentQuota& quota) {
         percent->setAccessibleName(tr("%1% left").arg(wholePercent(limit.left())));
         const QString details = quotaDetails({quota.agent, {limit}});
         auto* bar = new AgentLimitBar(limit.left(), rows_);
-        const QString when = isOld(limit) ? tr("as of %1").arg(briefTime(limit.seen)) : limit.resetsAt.isValid() ? tr("resets %1").arg(briefTime(limit.resetsAt)) : QString();
+        const QString when = limit.stale ? tr("as of %1").arg(shortTime(limit.seen))
+                            : limit.resetsAt.isValid() ? tr("resets %1").arg(briefTime(limit.resetsAt)) : QString();
         auto* window = new ElidingLabel(windowText(limit), rows_);
         window->setMinimumWidth(std::min(scaled(kNarrowLabel), window->sizeHint().width()));
         window->setEnabled(false);

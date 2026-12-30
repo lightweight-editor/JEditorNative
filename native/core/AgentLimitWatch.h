@@ -34,6 +34,7 @@ public:
     ~AgentLimitWatch() override;
 
     void refresh();
+    void manualRefresh();
     /// 代理的狀態可能一直變，合併成一次 / An agent's state may change all the time, so this gathers the calls into one reading.
     void refreshSoon();
     const QList<AgentQuota>& quotas() const { return quotas_; }
@@ -72,6 +73,7 @@ private:
     bool usesClaude_ = false;
     bool reading_ = false;
     bool again_ = false;
+    bool forceRead_ = false;
     QTimer* timer_;
     QTimer* soon_;
     QStringList antigravity_;
