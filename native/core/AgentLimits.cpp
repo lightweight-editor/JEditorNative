@@ -184,12 +184,13 @@ bool recordClaudeLimits(const QString& file, const QByteArray& statusLine) {
     bool changed = false;
     for (const auto& [name, minutes] : {std::pair("five_hour", kFiveHours), std::pair("seven_day", kSevenDays)}) {
         const QJsonObject window = rates.value(QLatin1StringView(name)).toObject();
-        if (!window.contains("used_percentage")) {
+        if (!window.value("used_percentage").isDouble()) {
             continue;
         }
         const AgentLimit limit{QLatin1StringView(kClaudeCode), {}, minutes, window.value("used_percentage").toDouble(), fromSeconds(window.value("resets_at").toInteger()), QDateTime::currentDateTimeUtc()};
         changed = changed || std::none_of(limits.cbegin(), limits.cend(), [&limit](const AgentLimit& each) {
-            return isSameLimit(each, limit) && qFuzzyCompare(1 + each.usedPercent, 1 + limit.usedPercent) && each.resetsAt == limit.resetsAt;
+            return isSameLimit(each, limit) && qFuzzyCompare(1 + each.usedPercent, 1 + limit.usedPercent)
+                   && each.resetsAt == limit.resetsAt && each.seen.secsTo(limit.seen) < kOldSeconds;
         });
         keepNewest(limits, limit);
     }

@@ -55,8 +55,8 @@ QList<AgentLimit> antigravityLimits(const QByteArray& answer, const QDateTime& n
 QList<AgentLimit> readLimits(const QString& file);
 bool saveLimits(const QString& file, const QList<AgentLimit>& limits);
 
-/// Claude Code 交給狀態列指令的 JSON 裡有訂閱額度；記下來，沒有變就不寫。
-/// Claude Code hands the subscription's limits to its status line command. This keeps them and writes nothing when they are the same.
+/// Claude Code 會重複回報相同的額度。上次回報還新時不必重寫檔案。
+/// Claude Code may repeat the same limits. Skip duplicate writes while the previous report is fresh.
 inline constexpr char kClaudeLimitsFile[] = "claude-limits.json";
 inline constexpr char kAntigravityLimitsFile[] = "antigravity-limits.json";
 bool recordClaudeLimits(const QString& file, const QByteArray& statusLine);
