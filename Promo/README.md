@@ -5,17 +5,18 @@
 - 想看怎麼交接錯誤，輸入「交接」或 `05:54`。也能搜尋 `Ctrl+Alt+Shift+K` 等快捷鍵。點段落開始播放，點章節旁的箭頭只會展開目錄。
 - 選「指令速查」，試著輸入 `Ctrl+Shift+9` 或 `Type Migration`。點搜尋結果就會跳到操作範例，影片下方會標出符合的指令。速查影片是繁體中文，切換語言可對照英文或簡中名稱。
 - 導覽和速查會分別記住播放位置與搜尋內容，關閉或重新整理頁面後重設。切換導覽語言也會保留進度。
-- 切到 Reels 或動態消息，就能預覽該版短片並複製貼文。瀏覽器若限制剪貼簿，頁面會選取全文，按 `Ctrl+C` 或 `⌘C` 即可。
+- 切到 Reels、動態消息或限時動態，就能預覽該版短片並複製貼文。瀏覽器若限制剪貼簿，頁面會選取全文，按 `Ctrl+C` 或 `⌘C` 即可。
 - 影片下方可開啟對應的影片、封面、字幕與文字檔。需要另存時，在連結上按右鍵選擇「另存連結」。
 
 ## Facebook
 
-選好版位後，上傳該列的影片，使用同一列的封面與貼文。兩支短片都是 36 秒，繁體中文解說直接放在畫面上。
+選好版位後，上傳該列的影片。封面、貼文與字幕都在同一列。Reels 和動態消息各 36 秒，限時動態 15 秒。三支短片都有繁中畫面解說。
 
 | 版位 | 開場 | 影片 | 封面 | 貼文 | 字幕 |
 | --- | --- | --- | --- | --- | --- |
 | Reels · 9:16 | 滿 50 元免運，怎麼還收 5 元？ | [1080 × 1920](Facebook/JEditor-Native-Reels.mp4) | [JPG](Facebook/JEditor-Native-Reels.jpg) | [貼文全文](Facebook/JEditor-Native-Reels.txt) | [SRT](Facebook/JEditor-Native-Reels.zh_TW.srt) |
 | 動態消息 · 4:5 | 兩項通過，還有一項呢？ | [1080 × 1350](Facebook/JEditor-Native-Feed.mp4) | [JPG](Facebook/JEditor-Native-Feed.jpg) | [貼文全文](Facebook/JEditor-Native-Feed.txt) | [SRT](Facebook/JEditor-Native-Feed.zh_TW.srt) |
+| 限時動態 · 9:16 | 兩次都全過，測的也一樣嗎？ | [1080 × 1920](Facebook/JEditor-Native-Stories.mp4) | [JPG](Facebook/JEditor-Native-Stories.jpg) | [貼文全文](Facebook/JEditor-Native-Stories.txt) | [SRT](Facebook/JEditor-Native-Stories.zh_TW.srt) |
 
 ## 完整功能導覽
 
@@ -55,7 +56,7 @@
 | 04:16 | 選取與編輯 | 10:40 | 網頁、部署與遠端開發 |
 | 05:20 | 文字轉換與程式碼提示 | 11:44 | 工作視窗與版面 |
 
-六支影片都使用 MP4、H.264、30 fps 和 AAC 立體聲。音軌只有配樂，靜音也能看懂操作。SRT 字幕收錄畫面上的解說，方便翻譯或重新剪輯。導覽每 6 秒一段，速查每 8 秒一段，短片每 4 秒一段。
+七支影片都使用 MP4、H.264、30 fps 和 AAC 立體聲。音軌只有配樂，靜音也能看懂操作。SRT 字幕收錄畫面上的解說，方便翻譯或重新剪輯。導覽每 6 秒一段，速查每 8 秒一段，Reels 與動態消息每 4 秒一段，限時動態每 3 秒一段。
 
 ## 跟著影片動手做
 
@@ -70,4 +71,4 @@
 
 ## 更新文字
 
-修改導覽表格、指令表或貼文後，在原始碼根目錄執行 `python exe/promo_catalog.py` 重建離線索引、三份導覽字幕與一份速查字幕。用 `python exe/promo_catalog.py --check` 檢查是否同步。兩份短片字幕直接對應各自的畫面，剪輯後請按實際時間調整。
+修改導覽表格、指令表或貼文後，在原始碼根目錄執行 `python exe/promo_catalog.py` 重建離線索引、三份導覽字幕與一份速查字幕。用 `python exe/promo_catalog.py --check` 檢查是否同步。三份短片字幕直接對應各自的畫面，剪輯後請按實際時間調整。

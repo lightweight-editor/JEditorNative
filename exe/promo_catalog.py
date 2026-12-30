@@ -188,7 +188,7 @@ def render_outputs() -> dict[Path, str]:
     commands = read_commands(source)
     outputs[source.with_suffix(".srt")] = subtitles(commands["scenes"], COMMAND_SECONDS)
     posts = {}
-    for placement in ("Reels", "Feed"):
+    for placement in ("Reels", "Feed", "Stories"):
         source = PROMO / "Facebook" / f"JEditor-Native-{placement}.txt"
         posts[placement] = source.read_text(encoding="utf-8").strip()
         if not posts[placement]:

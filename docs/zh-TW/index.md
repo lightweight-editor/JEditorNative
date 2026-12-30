@@ -35,6 +35,8 @@ JEditor Native 是 AI 寫 Python 時，人用來審查、偵錯和接手的輕�
 
 6 分 24 秒 · 文字解說與配樂 · [下載 MP4](https://raw.githubusercontent.com/lightweight-editor/JEditorNative/main/Promo/Tour/JEditor-Native-zh-TW.mp4) · [時間與快捷鍵](https://github.com/lightweight-editor/JEditorNative/blob/main/Promo/Tour/JEditor-Native-zh-TW.md)
 
+[三語指令表與 Windows 快捷鍵](https://github.com/lightweight-editor/JEditorNative/blob/main/Promo/Commands/JEditor-Native-Commands-zh-TW.md) · [離線播放說明](https://github.com/lightweight-editor/JEditorNative/blob/main/Promo/README.md)
+
 ## 從這裡開始
 
 1. 在 Windows、Linux 或 macOS 上[安裝](install.md)編輯器。

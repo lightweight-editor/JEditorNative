@@ -62,6 +62,7 @@ h1 { font-size: 1.28rem; letter-spacing: -.03em; }
 nav { display: flex; gap: var(--gap); align-self: stretch; }
 nav button {
   border-block: 3px solid transparent;
+  white-space: nowrap;
   padding-inline: 4px;
   font-weight: 600;
   color: var(--subtle);
@@ -227,13 +228,17 @@ input:focus-visible { outline: none; }
   #copy:hover { background: #86ffe2; }
 }
 
-main:is([data-edition="Reels"], [data-edition="Feed"]) {
+main:is([data-edition="Reels"], [data-edition="Feed"], [data-edition="Stories"]) {
   max-width: 1080px;
   grid-template-columns: minmax(0, 46fr) minmax(0, 54fr);
   --height: clamp(380px, 100svh - 206px, 740px);
 }
 
-[data-edition="Reels"] video { width: min(100%, var(--height) * 9 / 16); aspect-ratio: 9 / 16; }
+:is([data-edition="Reels"], [data-edition="Stories"]) video {
+  width: min(100%, var(--height) * 9 / 16);
+  aspect-ratio: 9 / 16;
+}
+
 [data-edition="Feed"] video { width: min(100%, var(--height) * 4 / 5); aspect-ratio: 4 / 5; }
 #social { gap: 16px; padding: var(--gap); }
 #social label { margin-bottom: -6px; }
@@ -259,8 +264,8 @@ textarea {
 
 #copyStatus { color: var(--mint); text-align: center; font-size: .9rem; }
 #copyStatus:empty { display: none; }
-main:is([data-edition="Reels"], [data-edition="Feed"]) .files { margin-top: 16px; gap: 4px; }
-main:is([data-edition="Reels"], [data-edition="Feed"]) a { flex: 1; flex-direction: column; gap: 4px; }
+#scene[hidden] + .files { margin-top: 16px; gap: 4px; }
+#scene[hidden] + .files a { flex: 1; flex-direction: column; gap: 4px; }
 
 @media (max-height: 760px) and (min-width: 881px) {
   .bar { min-height: 64px; }
@@ -271,6 +276,7 @@ main:is([data-edition="Reels"], [data-edition="Feed"]) a { flex: 1; flex-directi
 
 @media (max-width: 1070px) {
   nav { gap: 10px; }
+  nav button { gap: 6px; padding-inline: 2px; font-size: .9rem; }
   .files { justify-content: space-between; gap: 6px; }
   .files a { flex-direction: column; gap: 2px; }
   aside { padding: 18px; }
@@ -287,12 +293,15 @@ main:is([data-edition="Reels"], [data-edition="Feed"]) a { flex: 1; flex-directi
   .files { justify-content: space-around; }
 }
 
+@media (max-width: 600px) {
+  nav { gap: 0; justify-content: space-between; }
+  nav button { font-size: min(.9rem, 4vw); }
+  nav svg { display: none; }
+}
+
 @media (max-width: 520px) {
   h1 { gap: 6px; font-size: 1.1rem; }
   h1 img { width: 34px; height: 34px; }
-  nav { gap: 0; justify-content: space-between; }
-  nav button { padding-inline: 2px; font-size: .9rem; }
-  nav svg { display: none; }
   [data-command] { grid-template-columns: 1fr; gap: 4px; }
   [data-command] kbd { justify-self: start; }
   .files a span { text-decoration: underline; text-underline-offset: 3px; }

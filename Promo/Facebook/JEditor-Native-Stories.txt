@@ -1,0 +1,12 @@
+改之前，3 項全過。改之後，還是 3 項全過。
+
+這兩次，跑的是同樣的測試嗎？
+
+新加了收據測試，卻少了「滿 50 元免運」那一項。用 JEditor Native 審查修改，按 H 找到提示，按 R 還原測試。這才發現，剛好買 50 元的人還得付 5 元運費。
+
+把 > 改回 >=，四項全過。
+
+15 秒看懂這次修改｜JEditor Native 開發版示範
+https://github.com/lightweight-editor/JEditorNative
+
+#Python #pytest #JEditorNative

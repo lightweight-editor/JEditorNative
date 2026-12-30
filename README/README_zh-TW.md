@@ -15,6 +15,8 @@ IDE，預設快捷鍵、工具視窗和重構功能都和 PyCharm 相同。
 
 [觀看完整導覽 · 06:24](https://lightweight-editor.github.io/JEditorNative/zh-TW/#tour) · [下載 MP4](https://raw.githubusercontent.com/lightweight-editor/JEditorNative/main/Promo/Tour/JEditor-Native-zh-TW.mp4) · [時間與快捷鍵](../Promo/Tour/JEditor-Native-zh-TW.md)
 
+[三語指令表與 Windows 快捷鍵](../Promo/Commands/JEditor-Native-Commands-zh-TW.md) · [離線播放說明](../Promo/README.md)
+
 ## 下載
 
 從 **[最新的發行版本](https://github.com/lightweight-editor/JEditorNative/releases/latest)** 下載符合你系統的檔案。不需要 Python、Qt 或編譯器。

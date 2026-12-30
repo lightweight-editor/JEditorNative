@@ -37,7 +37,7 @@ def subtitles(path, step, count):
         yield "".join("".join(lines).split())
 
 
-def test_offline_index_and_text_tracks_match_the_five_films():
+def test_offline_index_and_text_tracks_match_tours_and_facebook_posts():
     result = build(SCRIPT, "--check")
     assert result.returncode == 0, result.stderr + result.stdout
     script = (PROMO / "Player/catalog.js").read_text(encoding="utf-8")
@@ -55,11 +55,13 @@ def test_offline_index_and_text_tracks_match_the_five_films():
             assert int(stamp[:2]) * 60 + int(stamp[3:]) == scene["start"]
             assert (title, keys.replace("`", ""), text) == (scene["title"], scene["keys"], scene["text"])
             assert cue == "".join(text.split())
-    assert set(data["posts"]) == {"Reels", "Feed"}
+    cuts = {"Reels": (4, 9), "Feed": (4, 9), "Stories": (3, 5)}
+    assert set(data["posts"]) == set(cuts)
     for placement, post in data["posts"].items():
         base = PROMO / f"Facebook/JEditor-Native-{placement}"
         assert post == base.with_suffix(".txt").read_text(encoding="utf-8").strip()
-        assert len(list(subtitles(base.with_suffix(".zh_TW.srt"), 4, 9))) == 9
+        step, count = cuts[placement]
+        assert len(list(subtitles(base.with_suffix(".zh_TW.srt"), step, count))) == count
 
 
 @pytest.mark.parametrize("locale", LOCALES)

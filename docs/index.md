@@ -36,6 +36,8 @@ Why did a $50 order miss out on free shipping? Find the skipped test, inspect th
 
 6:24 · On-screen text and music · [Download MP4](https://raw.githubusercontent.com/lightweight-editor/JEditorNative/main/Promo/Tour/JEditor-Native-en.mp4) · [Timestamps and shortcuts](https://github.com/lightweight-editor/JEditorNative/blob/main/Promo/Tour/JEditor-Native-en.md)
 
+[Windows commands in English, 繁中 and 简中](https://github.com/lightweight-editor/JEditorNative/blob/main/Promo/Commands/JEditor-Native-Commands-zh-TW.md) · [Watch offline](https://github.com/lightweight-editor/JEditorNative/blob/main/Promo/README.md)
+
 ## Start here
 
 1. [Install](install.md) the editor on Windows, Linux or macOS.

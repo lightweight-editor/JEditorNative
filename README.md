@@ -16,6 +16,8 @@ Follow a $50 order through review and debugging, then combine changes from two G
 
 [Watch the tour · 06:24](https://lightweight-editor.github.io/JEditorNative/#tour) · [Download MP4](https://raw.githubusercontent.com/lightweight-editor/JEditorNative/main/Promo/Tour/JEditor-Native-en.mp4) · [Timestamps and shortcuts](Promo/Tour/JEditor-Native-en.md)
 
+[Windows commands in English, 繁中 and 简中](Promo/Commands/JEditor-Native-Commands-zh-TW.md) · [Watch offline](Promo/README.md)
+
 ## Download
 
 Get the file for your system from the **[latest release](https://github.com/lightweight-editor/JEditorNative/releases/latest)**.

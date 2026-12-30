@@ -6,18 +6,20 @@ const state = {
     get guide() { return editions[this.mode].guide; }
 };
 const guideState = source => ({ source, time: 0, search: "", expandedChapter: 0 });
+const verticalPost = { folder: "Facebook", captions: "zh_TW.srt", text: "txt", ratio: "9:16" };
 const editions = {
     Tour: { folder: "Tour", captions: "srt", text: "md", guide: guideState(() => tours[state.locale]) },
     Commands: {
         folder: "Commands", name: "Commands-zh-TW", captions: "srt", text: "md",
         guide: guideState(() => commands)
     },
-    Reels: { folder: "Facebook", captions: "zh_TW.srt", text: "txt", ratio: "9:16" },
-    Feed: { folder: "Facebook", captions: "zh_TW.srt", text: "txt", ratio: "4:5" }
+    Reels: verticalPost,
+    Feed: { ...verticalPost, ratio: "4:5" },
+    Stories: verticalPost
 };
 const labels = {
     "zh-TW": {
-        Tour: "功能導覽", Reels: "Reels", Feed: "動態消息", locale: "語言", contents: "章節",
+        Tour: "功能導覽", Reels: "Reels", Feed: "動態消息", Stories: "限時動態", locale: "語言", contents: "章節",
         Commands: "指令速查", commandNote: "繁體中文影片 · Windows 預設快捷鍵",
         commandSearch: "搜尋指令、快捷鍵、入口或時間",
         searchHint: "找功能、按鍵或時間", commandHint: "找指令、按鍵、入口或時間",
@@ -30,7 +32,7 @@ const labels = {
         missing: "無法播放影片。請確認 MP4 與封面在同一個資料夾，或下載影片另行開啟。"
     },
     en: {
-        Tour: "Feature tour", Reels: "Reels", Feed: "Feed", locale: "Language", contents: "Chapters",
+        Tour: "Feature tour", Reels: "Reels", Feed: "Feed", Stories: "Stories", locale: "Language", contents: "Chapters",
         Commands: "Commands", commandNote: "Traditional Chinese video · Windows default shortcuts",
         commandSearch: "Search commands, keys, paths or times",
         searchHint: "Feature, key or time", commandHint: "Command, key or time",
@@ -43,7 +45,7 @@ const labels = {
         missing: "Can't play this video. Check that the MP4 is beside the cover or download it to open in another player."
     },
     "zh-CN": {
-        Tour: "功能介绍", Reels: "Reels", Feed: "动态消息", locale: "语言", contents: "章节",
+        Tour: "功能介绍", Reels: "Reels", Feed: "动态消息", Stories: "快拍", locale: "语言", contents: "章节",
         Commands: "指令速查", commandNote: "繁体中文视频 · Windows 默认快捷键",
         commandSearch: "搜索指令、快捷键、入口或时间",
         searchHint: "找功能、按键或时间", commandHint: "找指令、按键、入口或时间",

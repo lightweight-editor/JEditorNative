@@ -1269,7 +1269,8 @@ globalThis.JEditorPromo = {
   },
   "posts": {
     "Reels": "滿 50 元免運，剛好買 50 元，怎麼還收了 5 元？\n\nAI 改動的那一行，少了一個等號。偏偏最能抓到錯誤的測試也被跳過了。\n\n花 36 秒看我們用 JEditor Native 重跑被跳過的測試，停在算運費的那一行，再把 5 元變回 0 元。\n\n免費下載 JEditor Native\nhttps://github.com/lightweight-editor/JEditorNative/releases/latest\n\n#Python #pytest #JEditorNative",
-    "Feed": "看到「2 passed, 1 skipped」，你會先看哪一項？\n\n這次被略過的，剛好是「滿 50 元免運」裡的 50 元。49 元和 60 元的訂單都算對了，剛好買 50 元的人卻多付了 5 元。\n\n影片裡，我們用 JEditor Native 審查 AI 改過的 Python 程式。按 H 找到被略過的測試，按 C 在那一行留下意見，再還原測試，跑一次 pytest。\n\n這次測試失敗了。停在中斷點一看，程式檢查的是「大於 50」。少了一個等號，剛好達標的訂單就被排除在外。\n\n補回等號，再跑一次。3 passed，這回一項都沒跳過。\n\nJEditor Native 是免費開源的 Python IDE，支援 Windows、Linux 和 macOS。\n\n下載最新版本\nhttps://github.com/lightweight-editor/JEditorNative/releases/latest\n\n繁體中文使用指南\nhttps://lightweight-editor.github.io/JEditorNative/zh-TW/\n\n#Python #程式碼審查 #pytest #JEditorNative"
+    "Feed": "看到「2 passed, 1 skipped」，你會先看哪一項？\n\n這次被略過的，剛好是「滿 50 元免運」裡的 50 元。49 元和 60 元的訂單都算對了，剛好買 50 元的人卻多付了 5 元。\n\n影片裡，我們用 JEditor Native 審查 AI 改過的 Python 程式。按 H 找到被略過的測試，按 C 在那一行留下意見，再還原測試，跑一次 pytest。\n\n這次測試失敗了。停在中斷點一看，程式檢查的是「大於 50」。少了一個等號，剛好達標的訂單就被排除在外。\n\n補回等號，再跑一次。3 passed，這回一項都沒跳過。\n\nJEditor Native 是免費開源的 Python IDE，支援 Windows、Linux 和 macOS。\n\n下載最新版本\nhttps://github.com/lightweight-editor/JEditorNative/releases/latest\n\n繁體中文使用指南\nhttps://lightweight-editor.github.io/JEditorNative/zh-TW/\n\n#Python #程式碼審查 #pytest #JEditorNative",
+    "Stories": "改之前，3 項全過。改之後，還是 3 項全過。\n\n這兩次，跑的是同樣的測試嗎？\n\n新加了收據測試，卻少了「滿 50 元免運」那一項。用 JEditor Native 審查修改，按 H 找到提示，按 R 還原測試。這才發現，剛好買 50 元的人還得付 5 元運費。\n\n把 > 改回 >=，四項全過。\n\n15 秒看懂這次修改｜JEditor Native 開發版示範\nhttps://github.com/lightweight-editor/JEditorNative\n\n#Python #pytest #JEditorNative"
   },
   "commands": {
     "chapters": [
