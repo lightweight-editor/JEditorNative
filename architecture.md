@@ -166,6 +166,12 @@ automatic sync applies them. Declined keys are passed as `kept`; automatic sync 
 state (`settingsRepository/kept`) so it does not push it back or ask again, and when the app is in the
 background it waits for activation instead of applying.
 
+**Project index.** On a worker, `indexPythonProject` reads a `PythonSourceRequest` with the project
+layout, file paths and unsaved buffers. It uses Tree-sitter to find classes, imports and route handlers
+without executing Python. `buildProjectDiagram` and `matchingEndpoints` in `core/ProjectViews` let
+callers filter the same snapshot and keep navigation points for the results. The existing Endpoints
+and Diagram panels still use their own scanners.
+
 **Class diagrams.** `pythonClassDiagram` (`syntax/PythonDiagram`) reads the classes of one file or
 folder on a worker. Unsaved buffers take precedence over disk files. Bases match by their last dotted
 name, preferring the same file. `diagramLayers` places parents above children with longest-path layering,
@@ -733,9 +739,11 @@ are never updated automatically after a pull. In a linked worktree `.git` is a f
 used to find Git's own files.
 
 **Extra language servers, Run Anything, structural search and requirements.** `LspManager` keeps one
-primary and a list of extra servers per language (`core/ExtraLanguageServers` resolves them and merges
-diagnostics per server, completions, code actions and hover); `LinterLsp` sends each fix back to the
-server that offered it. Run Anything (`core/RunAnything`, `RunAnythingPopup`) turns Python command lines
+primary and a list of extra servers per language. The editor takes a registry snapshot and runs
+`resolveProviders` on a worker to find extra servers and deduplicate commands. Switching projects
+cancels pending discovery. The manager accepts a diagnostic batch only while its server, document
+version and publication are current. `LinterLsp` sends each fix back to the server that offered it.
+Run Anything (`core/RunAnything`, `RunAnythingPopup`) turns Python command lines
 into ad-hoc run configurations and runs anything else through `planLaunch` without a shell.
 `syntax/StructuralSearch` copies the Tree-sitter trees of a `$var$` template and of each file into plain
 trees so project scope runs on a worker, and replacements go through `ReplaceJob`. `core/Requirements`
