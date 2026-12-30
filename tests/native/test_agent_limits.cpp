@@ -138,6 +138,25 @@ private slots:
         QCOMPARE(je::UsageFolders::of({}, home.path()).claudeState, home.filePath(".claude.json"));
     }
 
+    void retryAnIncompleteClaudeReportWithUnchangedMetadata() {
+        QTemporaryDir home;
+        QTemporaryDir config;
+        je::AgentLimitReader reader(je::UsageFolders::of({}, home.path()), config.path());
+        const QString path = home.filePath(".claude.json");
+        const auto now = QDateTime::fromSecsSinceEpoch(QDateTime::currentSecsSinceEpoch());
+        const QByteArray valid = claudeState(now, QJsonValue::Null, now.addDays(3));
+        const auto replace = [&](const QByteArray& content) {
+            write(path, content);
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::ReadWrite));
+            QVERIFY(file.setFileTime(now, QFileDevice::FileModificationTime));
+        };
+        replace(QByteArray(valid.size(), ' '));
+        QVERIFY(reader.read().isEmpty());
+        replace(valid);
+        QCOMPARE(reader.read().size(), 1);
+    }
+
     void antigravityIsAskedOnlyWithConsent() {
         const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
         if (python.isEmpty()) {

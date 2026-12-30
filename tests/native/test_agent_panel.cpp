@@ -2218,6 +2218,45 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(strip.toolTip().contains("10% left"), kTimeoutMs);
     }
 
+    void manualRefreshRechecksClaudeLimitsWithMatchingFileMetadata() {
+        const QString path = QDir(je::configDirectory()).filePath(je::kClaudeLimitsFile);
+        const auto now = QDateTime::fromSecsSinceEpoch(QDateTime::currentSecsSinceEpoch());
+        const auto report = [&](int used) {
+            QVERIFY(je::saveLimits(path, {{je::kClaudeCode, {}, 300, double(used), now.addSecs(3600), now}}));
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::ReadWrite));
+            QVERIFY(file.setFileTime(now, QFileDevice::FileModificationTime));
+        };
+        report(25);
+        Window w;
+        auto* strip = w.window.findChild<je::AgentLimitStrip*>();
+        QTRY_VERIFY_WITH_TIMEOUT(strip->toolTip().contains("75% left"), kTimeoutMs);
+        const QFileInfo before(path);
+        const auto size = before.size();
+        const auto modified = before.lastModified();
+        for (const char* button : {"agentUsageRefresh", "usageRefresh"}) {
+            report(90);
+            QCOMPARE(QFileInfo(path).size(), size);
+            QCOMPARE(QFileInfo(path).lastModified(), modified);
+            w.find<QToolButton>(button)->click();
+            QTRY_VERIFY_WITH_TIMEOUT(strip->toolTip().contains("10% left"), 3000);
+            report(25);
+            w.find<QToolButton>(button)->click();
+            QTRY_VERIFY_WITH_TIMEOUT(strip->toolTip().contains("75% left"), 3000);
+        }
+    }
+
+    void weeklyClaudeSnapshotStillOffersStatusLineSetup() {
+        const auto now = QDateTime::currentDateTimeUtc();
+        const QString path = QDir(je::configDirectory()).filePath(je::kClaudeLimitsFile);
+        QVERIFY(QDir().mkpath(qEnvironmentVariable("CLAUDE_CONFIG_DIR") + "/projects"));
+        QVERIFY(je::saveLimits(path, {{je::kClaudeCode, {}, 10080, 25, now.addDays(2), now.addDays(-1)}}));
+        Window w;
+        auto* strip = w.window.findChild<je::AgentLimitStrip*>();
+        QTRY_VERIFY_WITH_TIMEOUT(strip->toolTip().contains("as of"), kTimeoutMs);
+        QVERIFY(w.find<QToolButton>("claudeLimits")->isVisible());
+    }
+
     void limitsAreShownUntilTheyReset() {
         const QDateTime now = QDateTime::currentDateTimeUtc();
         const QByteArray status = QStringLiteral(R"({"rate_limits":{"five_hour":{"used_percentage":91.2,"resets_at":%1},"seven_day":{"used_percentage":40,"resets_at":%2}}})")
