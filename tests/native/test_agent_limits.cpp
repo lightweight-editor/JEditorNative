@@ -149,6 +149,23 @@ private slots:
         QCOMPARE(je::UsageFolders::of({}, home.path()).claudeState, home.filePath(".claude.json"));
     }
 
+    void claudeCanConfirmTheSameQuotaAfterItWentStale() {
+        QTemporaryDir config;
+        const auto path = config.filePath(je::kClaudeLimitsFile);
+        const auto now = QDateTime::fromSecsSinceEpoch(QDateTime::currentSecsSinceEpoch());
+        const auto reset = now.addSecs(3600);
+        const auto old = now.addSecs(-3600);
+        QVERIFY(je::saveLimits(path, {{je::kClaudeCode, {}, kFiveHours, 25, reset, old}}));
+        const QByteArray report = QStringLiteral(R"({"rate_limits":{"five_hour":{"used_percentage":25,"resets_at":%1}}})")
+                                      .arg(reset.toSecsSinceEpoch()).toUtf8();
+        QVERIFY(je::recordClaudeLimits(path, report));
+        const auto confirmed = je::readLimits(path);
+        QCOMPARE(confirmed.size(), 1);
+        QVERIFY(confirmed.first().seen >= now);
+        QVERIFY(je::recordClaudeLimits(path, R"({"rate_limits":{"five_hour":{"used_percentage":null}}})"));
+        QCOMPARE(je::readLimits(path), confirmed);
+    }
+
     void retryAnIncompleteClaudeReportWithUnchangedMetadata() {
         QTemporaryDir home;
         QTemporaryDir config;
