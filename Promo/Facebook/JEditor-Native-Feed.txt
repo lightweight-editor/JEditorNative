@@ -1,0 +1,19 @@
+看到「2 passed, 1 skipped」，你會先看哪一項？
+
+這次被略過的，剛好是「滿 50 元免運」裡的 50 元。49 元和 60 元的訂單都算對了，剛好買 50 元的人卻多付了 5 元。
+
+影片裡，我們用 JEditor Native 審查 AI 改過的 Python 程式。按 H 找到被略過的測試，按 C 在那一行留下意見，再還原測試，跑一次 pytest。
+
+這次測試失敗了。停在中斷點一看，程式檢查的是「大於 50」。少了一個等號，剛好達標的訂單就被排除在外。
+
+補回等號，再跑一次。3 passed，這回一項都沒跳過。
+
+JEditor Native 是免費開源的 Python IDE，支援 Windows、Linux 和 macOS。
+
+下載最新版本
+https://github.com/lightweight-editor/JEditorNative/releases/latest
+
+繁體中文使用指南
+https://lightweight-editor.github.io/JEditorNative/zh-TW/
+
+#Python #程式碼審查 #pytest #JEditorNative

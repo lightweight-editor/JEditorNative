@@ -197,3 +197,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261228-06 | 2026-12-28 | Windows 11 第一層右鍵選單測試套件 | #done #windows |
 | U-20261228-07 | 2026-12-28 | Windows 建置隨附右鍵選單擴充套件 | #done #windows #nuitka |
 | U-20261228-08 | 2026-12-28 | 啟用右鍵選單時自動安裝 Windows 11 擴充套件 | #done #windows |
+| U-20261231-01 | 2026-12-31 | 八章功能導覽與 Facebook 短片 | #done #docs |

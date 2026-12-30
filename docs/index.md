@@ -16,13 +16,25 @@ that start only when you need them.
 [Shortcuts](shortcuts.md){: .btn }
 [繁體中文](zh-TW/index.md){: .btn }
 
-<video controls muted playsinline preload="metadata" width="100%" poster="assets/images/intro-en-poster.webp" aria-label="A tour of the editor">
-  <source src="assets/video/intro-en.mp4" type="video/mp4">
+<video id="tour" controls playsinline preload="metadata" width="100%" poster="https://raw.githubusercontent.com/lightweight-editor/JEditorNative/main/Promo/Tour/JEditor-Native-en.jpg" aria-label="JEditor Native feature tour">
+  <source src="https://raw.githubusercontent.com/lightweight-editor/JEditorNative/main/Promo/Tour/JEditor-Native-en.mp4" type="video/mp4">
 </video>
 
-The tour takes 57 seconds and has no sound: which agents are done, a review with hints, a comment and its answer, a failed test in the
-debugger, the fix and the commit.
-You can also [open the video file](assets/video/intro-en.mp4).
+<select aria-label="Jump to a chapter" onchange="document.getElementById('tour').currentTime = Number(this.value); this.selectedIndex = 0">
+  <option disabled selected>Jump to a chapter</option>
+  <option value="0">00:00 · Review and debug</option>
+  <option value="48">00:48 · Work with agents</option>
+  <option value="96">01:36 · Edit and navigate</option>
+  <option value="144">02:24 · Refactor and test</option>
+  <option value="192">03:12 · Git and data</option>
+  <option value="240">04:00 · Tools and remote work</option>
+  <option value="288">04:48 · Advanced tools</option>
+  <option value="336">05:36 · Worktree rehearsal</option>
+</select>
+
+Why did a $50 order miss out on free shipping? Find the skipped test, inspect the order in the debugger and fix the rule. The tour ends with a refund bug that only appears when two tests run in a particular order.
+
+6:24 · On-screen text and music · [Download MP4](https://raw.githubusercontent.com/lightweight-editor/JEditorNative/main/Promo/Tour/JEditor-Native-en.mp4) · [Timestamps and shortcuts](https://github.com/lightweight-editor/JEditorNative/blob/main/Promo/Tour/JEditor-Native-en.md)
 
 ## Start here
 

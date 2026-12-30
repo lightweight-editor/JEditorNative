@@ -1,0 +1,35 @@
+# JEditor Native 影片與貼文
+
+## Facebook
+
+選好版位後，上傳該列的影片，使用同一列的封面與貼文。兩支短片都是 36 秒，繁體中文解說直接放在畫面上。
+
+| 版位 | 開場 | 影片 | 封面 | 貼文 |
+| --- | --- | --- | --- | --- |
+| Reels · 9:16 | 滿 50 元免運，怎麼還收 5 元？ | [1080 × 1920](Facebook/JEditor-Native-Reels.mp4) | [JPG](Facebook/JEditor-Native-Reels.jpg) | [貼文全文](Facebook/JEditor-Native-Reels.txt) |
+| 動態消息 · 4:5 | 兩項通過，還有一項呢？ | [1080 × 1350](Facebook/JEditor-Native-Feed.mp4) | [JPG](Facebook/JEditor-Native-Feed.jpg) | [貼文全文](Facebook/JEditor-Native-Feed.txt) |
+
+## 完整功能導覽
+
+從一筆多收 5 元的訂單開始，找出被跳過的測試，接著看如何在三棵 Git 工作樹之間整合退款修正。每支影片長 6 分 24 秒，含八個章節。文字版可搜尋操作名稱、時間和快捷鍵。
+
+| 語言 | 影片 · 1920 × 1080 | 封面 | 文字版 |
+| --- | --- | --- | --- |
+| 繁體中文 | [完整功能導覽](Tour/JEditor-Native-zh-TW.mp4) | [JPG](Tour/JEditor-Native-zh-TW.jpg) | [時間與操作](Tour/JEditor-Native-zh-TW.md) |
+| 简体中文 | [完整功能介绍](Tour/JEditor-Native-zh-CN.mp4) | [JPG](Tour/JEditor-Native-zh-CN.jpg) | [时间与操作](Tour/JEditor-Native-zh-CN.md) |
+| English | [Feature tour](Tour/JEditor-Native-en.mp4) | [JPG](Tour/JEditor-Native-en.jpg) | [Timestamps and shortcuts](Tour/JEditor-Native-en.md) |
+
+| 起點 | 章節 | 影片內容 |
+| --- | --- | --- |
+| 00:00 | 審查與偵錯 | 比較修改、找出略過的測試、逐行留言、偵錯與重跑 |
+| 00:48 | 與代理協作 | 工作狀態、用量、工作樹、交辦、MCP 權限、AI 助理與共同編輯 |
+| 01:36 | 編輯與導覽 | Python 環境、檔案與符號搜尋、呼叫階層、補全、多重游標與範本 |
+| 02:24 | 重構與測試 | 分割視窗、本機歷程、Ruff、重構、執行組態、測試順序、涵蓋範圍與效能 |
+| 03:12 | 版本控制與資料 | Git、合併衝突、議題、PR、終端機、Python 主控台、Jupyter 與 SQL |
+| 04:00 | 工具與遠端開發 | HTTP、網頁標記、Markdown、SSH、容器、開發板、外掛與設定同步 |
+| 04:48 | 進階開發工具 | 互動課程、比較檔案、產生方法、語言伺服器、路由、中斷點與效能腳本 |
+| 05:36 | 工作樹整合實例 | 重現退款錯誤、交接測試順序、核對分工、逐段帶入修改與驗收 |
+
+五支影片都使用 MP4、H.264、30 fps 和 AAC 立體聲。音軌只有配樂，靜音也能看懂完整操作。
+
+[下載 JEditor Native](https://github.com/lightweight-editor/JEditorNative/releases/latest) · [繁體中文使用指南](https://lightweight-editor.github.io/JEditorNative/zh-TW/)

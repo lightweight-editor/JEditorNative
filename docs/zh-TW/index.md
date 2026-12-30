@@ -15,11 +15,25 @@ JEditor Native 是 AI 寫 Python 時，人用來審查、偵錯和接手的輕�
 [快捷鍵](shortcuts.md){: .btn }
 [English](../index.md){: .btn }
 
-<video controls muted playsinline preload="metadata" width="100%" poster="../assets/images/intro-zh-tw-poster.webp" aria-label="編輯器導覽影片">
-  <source src="../assets/video/intro-zh-tw.mp4" type="video/mp4">
+<video id="tour" controls playsinline preload="metadata" width="100%" poster="https://raw.githubusercontent.com/lightweight-editor/JEditorNative/main/Promo/Tour/JEditor-Native-zh-TW.jpg" aria-label="JEditor Native 完整功能導覽">
+  <source src="https://raw.githubusercontent.com/lightweight-editor/JEditorNative/main/Promo/Tour/JEditor-Native-zh-TW.mp4" type="video/mp4">
 </video>
 
-導覽影片長 57 秒，沒有聲音，依序示範查看哪些代理做完了、有提示的審查、寫意見與代理的回覆、在偵錯器裡看失敗的測試、修正和提交。也可以[直接開啟影片檔](../assets/video/intro-zh-tw.mp4)。
+<select aria-label="跳到指定章節" onchange="document.getElementById('tour').currentTime = Number(this.value); this.selectedIndex = 0">
+  <option disabled selected>跳到指定章節</option>
+  <option value="0">00:00 · 審查與偵錯</option>
+  <option value="48">00:48 · 與代理協作</option>
+  <option value="96">01:36 · 編輯與導覽</option>
+  <option value="144">02:24 · 重構與測試</option>
+  <option value="192">03:12 · 版本控制與資料</option>
+  <option value="240">04:00 · 工具與遠端開發</option>
+  <option value="288">04:48 · 進階開發工具</option>
+  <option value="336">05:36 · 工作樹整合實例</option>
+</select>
+
+滿 50 元免運，為什麼還收 5 元？找出被略過的測試，停在中斷點核對金額，再修正免運條件。最後一章換個案例，看看為什麼先跑換幣測試，下一筆退款就會用錯幣別。
+
+6 分 24 秒 · 文字解說與配樂 · [下載 MP4](https://raw.githubusercontent.com/lightweight-editor/JEditorNative/main/Promo/Tour/JEditor-Native-zh-TW.mp4) · [時間與快捷鍵](https://github.com/lightweight-editor/JEditorNative/blob/main/Promo/Tour/JEditor-Native-zh-TW.md)
 
 ## 從這裡開始
 
