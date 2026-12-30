@@ -253,6 +253,41 @@ private slots:
         QCOMPARE(lost(QString(before).replace(QStringLiteral("def test_three"), QStringLiteral("async def test_three"))), QStringList());
     }
 
+    void unicodeTestNamesStayDistinct() {
+        const QString path = QStringLiteral("tests/test_order.py");
+        const QString head = QStringLiteral("class Test結帳:\n");
+        const QString limit = QStringLiteral("    def test_免運(self):\n        assert 50 >= 50\n\n");
+        const QString discount = QStringLiteral("    def test_折扣(self):\n        assert True\n");
+        const QString before = head + limit + discount;
+        const QString after = head + discount;
+        const auto delta = je::testChanges(path, path, before, after, changesOf(before, after));
+        QCOMPARE(delta.lost.size(), 1);
+        QCOMPARE(delta.lost.front().name, QStringLiteral("Test結帳::test_免運"));
+        QCOMPARE(delta.lost.front().line, 1);
+        QVERIFY(delta.gained.isEmpty());
+
+        const QString other = QStringLiteral("tests/test_receipt.py");
+        const QString receipt = QStringLiteral("def test_收據():\n    assert True\n");
+        auto added = je::testChanges(other, other, {}, receipt, changesOf({}, receipt)).gained;
+        QCOMPARE(added, QStringList{QStringLiteral("test_收據")});
+        const auto hints = je::lostTestHints(delta.lost, added);
+        QCOMPARE(hints.size(), 1);
+        QVERIFY(hints.front().text.contains(QStringLiteral("Test結帳::test_免運")));
+        const QString moved = QStringLiteral("def test_免運():\n    assert 50 >= 50\n");
+        auto relocated = je::testChanges(other, other, {}, moved, changesOf({}, moved)).gained;
+        QVERIFY(je::lostTestHints(delta.lost, relocated).isEmpty());
+    }
+
+    void reviewUsesPythonIdentifierSpelling() {
+        const QString path = QStringLiteral("test_names.py");
+        const QString before = QStringLiteral("def test_cafe\u0301(): pass\nasync def test_𝔘(): pass\ndef test_a·b(): pass\n");
+        const QString after = QStringLiteral("def test_café(): pass\nasync def test_U(): pass\ndef test_a·c(): pass\n");
+        const auto delta = je::testChanges(path, path, before, after, changesOf(before, after));
+        QCOMPARE(delta.gained, QStringList{QStringLiteral("test_a·c")});
+        QCOMPARE(delta.lost.size(), 1);
+        QCOMPARE(delta.lost.front().name, QStringLiteral("test_a·b"));
+    }
+
     void stringsCannotSupplyTests() {
         const QString path = QStringLiteral("tests/test_shipping.py");
         const QString samples = QStringLiteral("samples = r'''\nclass TestExample:\n    async def test_limit(self):\n        pass\n'''\n");
