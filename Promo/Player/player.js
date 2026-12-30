@@ -131,7 +131,18 @@ function loadEdition(resume) {
     if (resume) play();
 }
 
-function selectEdition(mode, locale) {
+function selectInitialEdition() {
+    const params = new URLSearchParams(location.search);
+    const film = params.get("film");
+    const lang = params.get("lang");
+    selectEdition(
+        Object.hasOwn(editions, film) ? film : state.mode,
+        Object.hasOwn(labels, lang) ? lang : state.locale,
+        params.get("t")
+    );
+}
+
+function selectEdition(mode, locale, initialTimestamp) {
     const sameMode = mode === state.mode;
     const resume = sameMode && !player.paused && !player.ended;
     if (state.guide && !player.onloadedmetadata && !player.error) {
@@ -147,7 +158,10 @@ function selectEdition(mode, locale) {
     if (state.guide) {
         search.value = state.guide.search;
         buildChapters();
-        filterScenes(false);
+        const initialScene = initialTimestamp
+            && state.scenes.find(scene => timestamp(scene.start) === initialTimestamp);
+        if (initialScene) state.guide.time = initialScene.start;
+        filterScenes(Boolean(initialScene));
     } else if (!sameMode) {
         post.value = posts[mode];
         post.scrollTop = 0;
@@ -397,4 +411,4 @@ search.oninput = () => filterScenes();
 byId("copy").onclick = copyPost;
 player.ontimeupdate = player.onseeking = syncTime;
 player.onerror = () => { byId("mediaError").hidden = !player.error; };
-selectEdition(state.mode, state.locale);
+selectInitialEdition();

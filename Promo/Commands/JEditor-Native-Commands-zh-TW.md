@@ -1,8 +1,8 @@
 # JEditor Native · 指令速查
 
-[播放繁中影片](JEditor-Native-Commands-zh-TW.mp4) · [字幕](JEditor-Native-Commands-zh-TW.srt) · [封面](JEditor-Native-Commands-zh-TW.jpg) · [離線播放頁](../index.html) · [影片與貼文](../README.md)
+[播放繁中影片](JEditor-Native-Commands-zh-TW.mp4) · [字幕](JEditor-Native-Commands-zh-TW.srt) · [封面](JEditor-Native-Commands-zh-TW.jpg) · [離線查指令](../index.html?film=Commands) · [影片與貼文](../README.md)
 
-想知道某個指令在哪裡，在這一頁按 Ctrl+F，輸入繁體中文、簡體中文、英文名稱或按鍵。也可以從離線播放頁選「指令速查」，搜尋後直接跳到對應片段。
+想知道某個指令在哪裡，在這一頁按 Ctrl+F，輸入繁體中文、簡體中文、英文名稱或按鍵。把整個 Promo 資料夾存到電腦後，可用上方的「離線查指令」開啟速查影片，搜尋後直接跳到對應片段。
 
 本片長 12 分 48 秒，共 12 章，每段 8 秒。用 Windows 版的預設按鍵示範，依工作情境整理 506 筆主視窗動作，另補上 16 組審查與開發板操作。同一功能在不同位置可能各有入口。書籤在影片中合併講解，表格逐一列出。
 

@@ -64,6 +64,23 @@ def test_offline_index_and_text_tracks_match_tours_and_facebook_posts():
         assert len(list(subtitles(base.with_suffix(".zh_TW.srt"), step, count))) == count
 
 
+def test_player_links_match_their_language_edition_and_chapter():
+    index = (PROMO / "README.md").read_text(encoding="utf-8")
+    for locale in LOCALES:
+        guide = (PROMO / f"Tour/JEditor-Native-{locale}.md").read_text(encoding="utf-8")
+        address = f"index.html?lang={locale}"
+        assert f"](../{address})" in guide and f"]({address})" in index
+    for short in ("Reels", "Feed", "Stories"):
+        assert f"](index.html?film={short})" in index
+    assert "](../index.html?film=Commands)" in COMMANDS.read_text(encoding="utf-8")
+    tour = PROMO / "Tour/JEditor-Native-zh-TW.md"
+    for source, prefix in ((tour, ""), (COMMANDS, "film=Commands&")):
+        times = re.findall(r"^## (\d\d:\d\d) · ", source.read_text(encoding="utf-8"), re.M)
+        assert times
+        for time in times:
+            assert f"[{time}](index.html?{prefix}t={time})" in index
+
+
 @pytest.mark.parametrize("locale", LOCALES)
 def test_key_combinations_and_chinese_phrases_stay_together(locale):
     track = (PROMO / f"Tour/JEditor-Native-{locale}.srt").read_text(encoding="utf-8")
