@@ -919,6 +919,7 @@ TestsPanel::Handoff TestsPanel::freshAssignment(const Handoff& original, const Q
     next.command = original.command;
     next.baseline = original.baseline;
     next.originalDirectory = original.originalDirectory;
+    const TargetObservation pending;
     for (const auto& id : std::as_const(next.ids)) {
         auto checks = original.environments.value(id);
         for (auto& check : checks) {
@@ -926,7 +927,7 @@ TestsPanel::Handoff TestsPanel::freshAssignment(const Handoff& original, const Q
         }
         if (!checks.isEmpty()) next.environments.insert(id, checks);
         auto comparison = original.comparisons.value(id);
-        comparison.candidate = {};
+        comparison.candidate = pending;
         next.comparisons.insert(id, comparison);
     }
     return next;
@@ -1083,9 +1084,10 @@ void TestsPanel::runTargets(const QStringList& selected, bool original, int numb
     it->selected = selected;
     it->groupRun = groupRun;
     it->runningOriginal = original;
+    const TargetObservation pending;
     for (const auto& id : selected) {
         auto& pair = it->comparisons[id];
-        (original ? pair.original : pair.candidate) = {};
+        (original ? pair.original : pair.candidate) = pending;
     }
     it->complete = false;
     it->result.clear();
