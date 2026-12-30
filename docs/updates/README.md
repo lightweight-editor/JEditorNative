@@ -208,3 +208,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261231-09 | 2026-12-31 | 切換檔案後從該檔的第一則或最後一則提示看起 | #done #review #navigation #perf |
 | U-20261231-10 | 2026-12-31 | 十二章指令速查影片、三語對照表與同步字幕 | #done #docs #video |
 | U-20261231-11 | 2026-12-31 | 離線按名稱、快捷鍵或入口查指令並跳播 | #done #docs #video |
+| U-20261231-12 | 2026-12-31 | 辨認中文測試被移除，保留同名搬移判斷 | #done #review #python #perf |

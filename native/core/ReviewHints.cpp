@@ -149,7 +149,7 @@ public:
     PythonScanner(QStringView text, bool testFile) : rest_(text), testFile_(testFile) {}
 
     QList<FoundTest> tests() {
-        static const QRegularExpression definition(QStringLiteral(R"(^(\s*)(?:async\s+)?(def|class)\s+(\w+))"));
+        static const QRegularExpression definition(QStringLiteral(R"(^(\s*)(?:async\s+)?(def|class)\s+([_\p{XID_Start}]\p{XID_Continue}*))"));
         QList<FoundTest> result;
         QString owner;
         qsizetype ownerIndent = -1;
@@ -173,11 +173,18 @@ public:
                 owner.clear();
                 ownerIndent = -1;
             }
-            if (found.capturedView(2) == u"class") {
-                owner = found.captured(3);
+            const QStringView spelling = found.capturedView(3);
+            const bool isClass = found.capturedView(2) == u"class";
+            constexpr char16_t kLastAscii = 0x7f;
+            const bool ascii = std::all_of(spelling.begin(), spelling.end(), [](QChar ch) { return ch.unicode() <= kLastAscii; });
+            if (!isClass && ascii && !spelling.startsWith(u"test")) {
+                continue;
+            }
+            const QString name = ascii ? spelling.toString() : spelling.toString().normalized(QString::NormalizationForm_KC);
+            if (isClass) {
+                owner = name;
                 ownerIndent = indent;
-            } else if (found.capturedView(3).startsWith(u"test")) {
-                const QString name = found.captured(3);
+            } else if (name.startsWith(u"test")) {
                 result.append({owner.isEmpty() ? name : owner + QStringLiteral("::") + name, name, line_});
             }
         }

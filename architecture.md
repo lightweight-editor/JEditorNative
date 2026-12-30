@@ -693,6 +693,7 @@ only the paths and the texts are worked out with the review, off the UI thread. 
 literal pytest collection exclusions in test files. It looks for diagnostic suppressions only in comments.
 Each old match cancels one identical match within the same hunk.
 The test inventory uses the same scanner over string views. Only definitions outside strings count toward a move to another file.
+The scanner compares class and function names using [Python’s NFKC normalization](https://docs.python.org/3/reference/lexical_analysis.html#non-ascii-characters-in-names).
 When a string surrounds an unchanged definition, the removal hint uses the line offset after the preceding hunk.
 `ReviewPanel` visits the visible hints in either direction. Across files it searches the precomputed file hints.
 The file read carries its own `HintTarget` (none, first or last). A later selection invalidates the read and its target together.
