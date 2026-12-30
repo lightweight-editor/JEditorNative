@@ -304,6 +304,49 @@ private slots:
         QVERIFY(restored.lost.isEmpty());
     }
 
+    void explainOnlyConfirmedNestedTests_data() {
+        QTest::addColumn<QString>("after");
+        QTest::addColumn<bool>("nested");
+        QTest::newRow("inside") << QStringLiteral("    def test_limit(): pass\n") << true;
+        QTest::newRow("deleted") << QString() << false;
+        QTest::newRow("renamed") << QStringLiteral("def check_limit(): pass\n") << false;
+        QTest::newRow("another-name") << QStringLiteral("    def test_receipt(): pass\n") << false;
+        QTest::newRow("another-line") << QStringLiteral("    x = 1\n    def test_limit(): pass\n") << false;
+        QTest::newRow("quoted") << QStringLiteral("    '''def test_limit(): pass'''\n") << false;
+    }
+
+    void explainOnlyConfirmedNestedTests() {
+        QFETCH(QString, after);
+        QFETCH(bool, nested);
+        const QString path = QStringLiteral("test_orders.py");
+        const QString head = QStringLiteral("def helper():\n    pass\n");
+        const auto before = head + QStringLiteral("def test_limit(): pass\n");
+        const auto delta = je::testChanges(path, path, before, head + after, changesOf(before, head + after));
+        QCOMPARE(delta.lost.size(), 1);
+        QStringList gained;
+        const auto hints = je::lostTestHints(delta.lost, gained);
+        QCOMPARE(hints.size(), 1);
+        QCOMPARE(hints.first().kind, Kind::RemovedTest);
+        QCOMPARE(hints.first().line, 2);
+        QCOMPARE(hints.first().text, nested ? QStringLiteral("Test test_limit is inside another function. Check its indentation.")
+                                           : QStringLiteral("The test test_limit was removed or renamed."));
+        gained.append(QStringLiteral("test_limit"));
+        QVERIFY(je::lostTestHints(delta.lost, gained).isEmpty());
+        QVERIFY(gained.isEmpty());
+    }
+
+    void showTheQualifiedNameOfANestedMethod() {
+        const QString path = QStringLiteral("test_orders.py");
+        const QString head = QStringLiteral("class TestOrder:\n    def helper(self):\n        pass\n");
+        const auto before = head + QStringLiteral("    def test_U(self): pass\n");
+        const auto after = head + QStringLiteral("        def test_𝔘(self): pass\n");
+        const auto delta = je::testChanges(path, path, before, after, changesOf(before, after));
+        QStringList gained;
+        const auto hints = je::lostTestHints(delta.lost, gained);
+        QCOMPARE(hints.size(), 1);
+        QCOMPARE(hints.front().text, QStringLiteral("Test TestOrder::test_U is inside another function. Check its indentation."));
+    }
+
     void localDefinitionsDoNotCountAsMovedTests_data() {
         QTest::addColumn<QString>("body");
         QTest::newRow("helper") << QStringLiteral("def helper():\n    def test_fee(): pass\n");
