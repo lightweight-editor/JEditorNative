@@ -107,6 +107,9 @@ After switching files with `J` or `K`, use `H` for the first hint in that file o
   Editing a code sample in a docstring leaves the test list alone.
 - Review compares the full Python test name. If you delete `Test結帳::test_免運` and add `test_收據` in a different file,
   you still get a hint for the missing shipping test. Moving `test_免運` to that file counts as a move.
+- When test classes are nested, the hint shows the full path. If both regions have a `TestStore` class with a
+  `test_shipping` method, deleting just the northern test gives you `TestNorth::TestStore::test_shipping`.
+  Press `H` to jump to the deletion.
 - If a warning disappears, press `H` to check whether the change silenced it. For example, replacing `# noqa: F401` with `# noqa` broadens the exclusion.
   Within one change, each matching directive in the old text cancels one in the new text. Editing just the surrounding code keeps the hint quiet.
 - If the file changed after coverage was measured, the window says so instead of marking the wrong lines. Measure again to see them.

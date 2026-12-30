@@ -126,6 +126,11 @@ struct FoundTest {
     int line = 0;
 };
 
+struct ClassScope {
+    qsizetype indent;
+    qsizetype parentLength;
+};
+
 int lostTestLine(const QList<DiffHunk>& changes, int line, bool testFile) {
     int unchangedLineOffset = 0;
     for (const DiffHunk& change : changes) {
@@ -152,8 +157,8 @@ public:
     QList<FoundTest> tests(QHash<int, QString>* localTests = nullptr) {
         static const QRegularExpression definition(QStringLiteral(R"(^(?:async\s+)?(def|class)\s+([_\p{XID_Start}]\p{XID_Continue}*))"));
         QList<FoundTest> result;
-        QString owner;
-        qsizetype ownerIndent = -1;
+        QList<ClassScope> classes;
+        QString prefix;
         qsizetype functionIndent = -1;
         for (; !rest_.isEmpty(); ++line_) {
             const QStringView line = takeLine();
@@ -168,9 +173,8 @@ public:
             }
             if (!local) {
                 functionIndent = -1;
-                if (indent <= ownerIndent) {
-                    owner.clear();
-                    ownerIndent = -1;
+                while (!classes.isEmpty() && indent <= classes.constLast().indent) {
+                    prefix.truncate(classes.takeLast().parentLength);
                 }
             }
             const std::u16string_view statement(code.utf16(), static_cast<std::size_t>(code.size()));
@@ -189,12 +193,12 @@ public:
                     localTests->insert(line_, name);
                 }
             } else if (isClass) {
-                owner = name;
-                ownerIndent = indent;
+                classes.append({indent, prefix.size()});
+                prefix.append(name).append(QStringLiteral("::"));
             } else {
                 functionIndent = indent;
                 if (isTest) {
-                    result.append({owner.isEmpty() ? name : owner + QStringLiteral("::") + name, name, line_});
+                    result.append({prefix.isEmpty() ? name : prefix + name, name, line_});
                 }
             }
         }

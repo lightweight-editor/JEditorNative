@@ -217,3 +217,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261231-18 | 2026-12-31 | 暫停影片，逐段對照操作與搜尋結果 | #done #docs #video |
 | U-20261231-19 | 2026-12-31 | 讓導覽停在段落開頭時就顯示正確畫面 | #done #video #docs |
 | U-20261231-20 | 2026-12-31 | 減少審查 Python 測試檔時比對關鍵字的 CPU 時間 | #done #review #python #perf |
+| U-20261231-21 | 2026-12-31 | 同名測試少了一項，提示會列出完整的巢狀類別名稱 | #done #review #python #fix |

@@ -696,7 +696,9 @@ Each old match cancels one identical match within the same hunk.
 The test inventory uses the same scanner over string views. It ignores definitions inside strings and local to a function,
 including methods of classes defined inside a function. Neither can account for a test that moved to another file.
 Only a new statement at the same or lower indentation ends the enclosing function or class. Comments, blank lines,
-open brackets and explicit line continuations preserve the scope.
+open brackets and explicit line continuations preserve the scope. Each open class contributes its name to a single
+prefix. Its indentation and the length of the parent prefix let a dedent restore the enclosing path.
+Within a file, the full path distinguishes methods with the same name. A move still matches by function name.
 The scanner compares class and function names using [Python’s NFKC normalization](https://docs.python.org/3/reference/lexical_analysis.html#non-ascii-characters-in-names).
 When a string surrounds an unchanged definition, the removal hint uses the line offset after the preceding hunk.
 For a missing test, a local declaration with the same normalized function name at that mapped line sets
