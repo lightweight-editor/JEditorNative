@@ -13,6 +13,8 @@
 #include "ui/IssueBrowser.h"
 #include "ui/MarkdownPane.h"
 #include "ui/QuickOpenDialog.h"
+#include "ui/TasksPanel.h"
+#include "ui/ToolWindows.h"
 
 #include <QApplication>
 #include <QLineEdit>
@@ -22,6 +24,7 @@
 #include <QMenu>
 #include <QStatusBar>
 #include <QTabWidget>
+#include <QToolButton>
 
 namespace je {
 
@@ -73,6 +76,30 @@ void MainWindow::addContextActions(QMenu* tools) {
     });
     addAction(menu, tr("Delete Context…"), QKeySequence(), [this] { chooseContext(true); });
     menu->addSeparator();
+    auto* tasks = addAction(menu, tr("Tasks and Time Tracking"), {}, [this] {
+        auto* panel = findChild<TasksPanel*>();
+        if (!panel) {
+            panel = new TasksPanel(fileIndex_, [this] { return currentPlace(); }, bottomTabs_);
+            toolWindows_->addPanel(QStringLiteral("tasks"), panel, tr("Tasks and Time Tracking"));
+            connect(panel, &TasksPanel::locationRequested, this,
+                    [this](const QString& path, int line, int column) { openLocation(path, {line, column}); });
+            auto* timer = new QToolButton(statusBar());
+            timer->setAutoRaise(true);
+            timer->hide();
+            statusBar()->addPermanentWidget(timer);
+            connect(panel, &TasksPanel::timerUpdated, timer, [timer](const QString& elapsed, const QString& title) {
+                timer->setText(elapsed);
+                timer->setToolTip(title.toHtmlEscaped());
+                timer->setVisible(!elapsed.isEmpty());
+            });
+            connect(timer, &QToolButton::clicked, panel, [this, panel] {
+                showBottomPanel(panel);
+                panel->selectRunningTask();
+            });
+        }
+        showBottomPanel(panel);
+    });
+    toolWindows_->link(QStringLiteral("tasks"), tasks);
     addAction(menu, tr("Open Task…"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_N), [this] { openTask(); });
     addAction(menu, tr("Start Agent on Issue…"), QKeySequence(), [this] { startOnIssue(); });
     addAction(menu, tr("Configure Issue Tracker…"), QKeySequence(), [this] { issues()->configure(); });

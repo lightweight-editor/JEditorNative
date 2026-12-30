@@ -32,6 +32,7 @@ const QList<ToolWindowLayout::Place>& ToolWindowLayout::defaults() {
         {QStringLiteral("usages"), ToolSide::Bottom, false},
         {QStringLiteral("hierarchy"), ToolSide::Bottom, false},
         {QStringLiteral("todo"), ToolSide::Bottom, false},
+        {QStringLiteral("tasks"), ToolSide::Bottom, false},
         {QStringLiteral("coverage"), ToolSide::Bottom, false},
         {QStringLiteral("profiler"), ToolSide::Bottom, false},
         {QStringLiteral("charts"), ToolSide::Bottom, false},

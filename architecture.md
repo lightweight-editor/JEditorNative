@@ -194,6 +194,11 @@ minutes and its output replaces the log pane.
 arguments and parses the answers. Opening a task switches the context. Starting on an issue passes a `WorktreeStart` (branch, prompt) to
 `GitWorktreesDialog::newWorktree`, where the user sees the text before an agent gets it; it goes through `textFromOthers` first.
 
+**Project tasks.** Tools › Tasks & Contexts › Tasks and Time Tracking creates one `TasksPanel` per window on demand.
+`TaskTracker` serializes project changes and timer checkpoints on a shared worker. `ProjectTasks` keeps each
+project's tasks, optional relative file positions and time entries in `tasks/<project group>.json` under the settings
+directory. The manual timer is separate from the foreground time recorded for named contexts.
+
 **Contexts.** Tools › Tasks & Contexts stores up to 50 named contexts per project in its settings group
 (`core/WorkContexts`). Each holds up to 200 open files with caret, scroll and fold state and the current
 file. Loading or clearing a context closes only tabs outside it that have no unsaved changes, so a
