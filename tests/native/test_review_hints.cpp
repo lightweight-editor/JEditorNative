@@ -253,6 +253,53 @@ private slots:
         QCOMPARE(lost(QString(before).replace(QStringLiteral("def test_three"), QStringLiteral("async def test_three"))), QStringList());
     }
 
+    void stringsCannotSupplyTests() {
+        const QString path = QStringLiteral("tests/test_shipping.py");
+        const QString samples = QStringLiteral("samples = r'''\nclass TestExample:\n    async def test_limit(self):\n        pass\n'''\n");
+        const QString control = QStringLiteral("def test_control():\n    pass\n");
+        const auto removed = je::testChanges(path, path, samples + control, control, changesOf(samples + control, control));
+        QVERIFY(removed.lost.isEmpty());
+        const auto added = je::testChanges(path, path, control, samples + control, changesOf(control, samples + control));
+        QVERIFY(added.gained.isEmpty());
+    }
+
+    void aQuotedClassCannotOwnARealTest() {
+        const QString path = QStringLiteral("test_checkout.py");
+        const QString after = QStringLiteral("class TestCheckout:\n    \"\"\"\nclass TestExample:\n    \"\"\"\n");
+        const QString before = after + QStringLiteral("    def test_limit(self):\n        pass\n");
+        const auto removed = je::testChanges(path, path, before, after, changesOf(before, after));
+        QCOMPARE(removed.lost.size(), 1);
+        QCOMPARE(removed.lost.front().name, QStringLiteral("TestCheckout::test_limit"));
+        QCOMPARE(removed.lost.front().line, 4);
+    }
+
+    void reviewFindsATestWrappedInQuotes() {
+        TestRepo repo;
+        repo.init();
+        const QByteArray tests = "\n\ndef test_below_limit():\n    assert 49 < 50\n\n\n";
+        const QByteArray limit = "def test_limit():\n    assert 50 >= 50\n";
+        repo.write("test_limit.py", "version = 1\n" + tests + limit);
+        repo.git({"add", "."});
+        repo.git({"commit", "-m", "shipping"});
+        const je::CheckpointStore store = je::openCheckpointStore(repo.context(), store_.path(), nullptr);
+        QVERIFY(store.isValid());
+        repo.write("test_limit.py", "version = 2\n" + tests + "\"\"\"\n" + limit + "\"\"\"\n");
+        repo.write("test_docs.py", "sample = '''\ndef test_limit():\n    pass\n'''\n");
+        const je::Review review = je::readReview(store, {});
+        QVERIFY2(review.error.isEmpty(), qPrintable(review.error));
+        QCOMPARE(review.files.size(), 2);
+        QHash<QString, QList<je::ReviewHint>> hints;
+        for (const je::ReviewFile& file : review.files) {
+            hints.insert(file.change.path, file.hints);
+        }
+        QVERIFY(hints.value("test_docs.py").isEmpty());
+        const auto found = hints.value("test_limit.py");
+        QCOMPARE(found.size(), 1);
+        QCOMPARE(found.front().kind, Kind::RemovedTest);
+        QVERIFY(found.front().text.contains(QStringLiteral("test_limit")));
+        QCOMPARE(found.front().line, 8);
+    }
+
     void onlyProblemsInNewCode() {
         const QString before = QStringLiteral("a = 1\nold(x)\nb = 2\n");
         const QString after = QStringLiteral("a = 1\nif a:\n    old(x)\n    new(y)\nb = 2\n");
