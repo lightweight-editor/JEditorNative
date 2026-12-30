@@ -86,6 +86,7 @@ The editor remembers the setting. It is off until you turn it on.
 Select a file marked ⚠ to see its hints above the diff. Click a hint to go to its line. Press `H` to move forward or
 `Shift+H` to go back. From the first hint, `Shift+H` takes you to the last hint in the previous marked file.
 The shortcuts wrap around and skip files without a marker.
+After switching files with `J` or `K`, use `H` for the first hint in that file or `Shift+H` for the last.
 
 | The hint says | Because the change |
 | --- | --- |

@@ -696,6 +696,7 @@ The test inventory uses the same scanner over string views. Only definitions out
 When a string surrounds an unchanged definition, the removal hint uses the line offset after the preceding hunk.
 `ReviewPanel` visits the visible hints in either direction. Across files it searches the precomputed file hints.
 The file read carries its own `HintTarget` (none, first or last). A later selection invalidates the read and its target together.
+`ReviewHintList` keeps a selected warning through coverage and diagnostic updates on the same path. Switching to another file clears that selection even if the two warnings match.
 Problems (`CodeQueries`) and lines that did not run
 (`CoveragePanel::marks`) are looked up for the file on screen, and only used while they fit the text shown: the checked text must be
 the same, and the file must not have changed since `CoverageSnapshot::measured`. A problem counts when the change wrote its line; the

@@ -18,7 +18,7 @@ public:
     explicit ReviewHintList(QWidget* parent);
 
     /// note 說明少了什麼，例如還沒檢查完 / note says what is missing, such as a check that has not finished.
-    void setHints(const QList<ReviewHint>& hints, const QString& note);
+    void setHints(const QString& path, const QList<ReviewHint>& hints, const QString& note);
     int count() const { return static_cast<int>(hints_.size()); }
     int current() const;
     bool listHasFocus() const;
@@ -31,6 +31,7 @@ signals:
 private:
     QListWidget* list_;
     QLabel* note_;
+    QString path_;
     QList<ReviewHint> hints_;
 };
 

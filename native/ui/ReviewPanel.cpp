@@ -1057,7 +1057,7 @@ void ReviewPanel::coverageChanged() {
 
 void ReviewPanel::updateHints() {
     if (file_ < 0 || file_ >= review_.files.size()) {
-        hintList_->setHints({}, {});
+        hintList_->setHints({}, {}, {});
         return;
     }
     const ReviewFile& file = review_.files.at(file_);
@@ -1076,7 +1076,7 @@ void ReviewPanel::updateHints() {
         notes.append(tr("This file could not be checked for problems."));
     }
     std::stable_sort(hints.begin(), hints.end(), [](const ReviewHint& a, const ReviewHint& b) { return a.line < b.line; });
-    hintList_->setHints(hints, notes.join(u'\n'));
+    hintList_->setHints(file.change.path, hints, notes.join(u'\n'));
     if (diff_ != nullptr) {
         QSet<int> lines;
         for (const ReviewHint& hint : std::as_const(hints)) {
