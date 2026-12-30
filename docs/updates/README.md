@@ -204,3 +204,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261231-05 | 2026-12-31 | 跟著影片審查免運條件、還原測試並重現錯誤 | #done #review #python #docs |
 | U-20261231-06 | 2026-12-31 | 三語導覽與兩支 Facebook 短片附可編輯字幕 | #done #docs #python |
 | U-20261231-07 | 2026-12-31 | 審查分辨測試定義與說明字串裡的範例 | #done #review #tests #perf |
+| U-20261231-08 | 2026-12-31 | 離線搜尋導覽、預覽 Facebook 影片與複製貼文 | #done #docs #video |
