@@ -144,6 +144,7 @@ private:
     void createComments(QVBoxLayout* layout);
     void sendComments(const QString& text);
     void recordFinished();
+    void showSkipped();
     QString describeWhole(const ReviewFile& file) const;
     QToolButton* createRuleButton(IconId picture, const QString& name, const QString& text, bool SeenRule::*choice);
     void readImages(const ReviewFile& file);

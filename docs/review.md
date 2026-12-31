@@ -190,6 +190,8 @@ The box at the top left sets where the comparison starts:
   nothing is written.
 - A file with unsaved changes is never touched. Save it first.
 - `U` undoes the last 20 reverts of this session.
+- When only upper and lower case of a name changed, Windows and macOS usually treat both names as one file. `R` then puts back the content only
+  and shows the `git mv` command for the name.
 
 ## Checkpoints
 
@@ -198,7 +200,8 @@ when you finish a review and before each revert. This is how it can show changes
 
 - Checkpoints are kept in the settings folder, under `checkpoints`. Your repository is not changed: no commits, no stashes, no index
   updates.
-- Files that Git ignores are not recorded. New files are left out when they are larger than 4 MB each or 256 MB together.
+- Files that Git ignores are not recorded. New files are left out when they are larger than 4 MB each, or beyond 256 MB or 20,000 files
+  together. The review window tells you when that happened.
 - A new file that Git does not ignore is recorded even if it holds a password, so list such files in `.gitignore`.
 - They are kept for five days and use up to 200 MB for each project. Your last review is kept longer.
 - Projects without Git work too, but `git` must be installed.

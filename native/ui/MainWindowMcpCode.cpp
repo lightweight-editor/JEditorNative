@@ -79,11 +79,13 @@ QString describeProblems(const QString& root, const QList<CodeQueries::Problems>
 struct ChangedFiles {
     QStringList paths;
     QString error;
+    /// 有新檔案太大、太多或讀不到 / Some new files are too large, too many or unreadable.
+    bool skipped = false;
 };
 
 /// 只在工作執行緒呼叫 / Worker only.
 ChangedFiles changedSince(const CheckpointStore& store, const QString& storeError, bool lastReview) {
-    ChangedFiles result{{}, storeError};
+    ChangedFiles result{{}, storeError, false};
     if (!store.isValid()) {
         return result;
     }
@@ -93,7 +95,7 @@ ChangedFiles changedSince(const CheckpointStore& store, const QString& storeErro
         const auto reviewed = std::find_if(points.cbegin(), points.cend(), [](const Checkpoint& point) { return point.kind == Checkpoint::Kind::Reviewed; });
         from = reviewed != points.cend() ? reviewed->tree : from;
     }
-    const QString now = snapshotTree(store, &result.error);
+    const QString now = snapshotTree(store, &result.error, &result.skipped);
     if (now.isEmpty()) {
         return result;
     }
@@ -194,13 +196,15 @@ void MainWindow::answerChangedProblems(bool sinceReview, const McpReply& reply) 
                       [this, changed, reply] {
         // 倉庫可能比專案大 / The repository can be larger than the project.
         changed->paths.removeIf([this](const QString& path) { return mcpProjectPath(path).isEmpty(); });
+        QString note = changed->skipped ? QStringLiteral("\n\nSome new files were left out, because they are too large, too many or unreadable. Ask for them by path.") : QString();
         if (!changed->error.isEmpty()) {
             reply(mcpTextResult(changed->error, true));
         } else if (changed->paths.isEmpty()) {
-            reply(mcpTextResult(QStringLiteral("No changed files to check.")));
+            reply(mcpTextResult(QStringLiteral("No changed files to check.") + note));
         } else {
             const qsizetype more = changed->paths.size() - kMaxCheckedFiles;
-            answerProblems(changed->paths.mid(0, kMaxCheckedFiles), more > 0 ? QStringLiteral("\n\n%1 more changed files were not checked. Ask for them by path.").arg(more) : QString(), reply);
+            note += more > 0 ? QStringLiteral("\n\n%1 more changed files were not checked. Ask for them by path.").arg(more) : QString();
+            answerProblems(changed->paths.mid(0, kMaxCheckedFiles), note, reply);
         }
     });
 }

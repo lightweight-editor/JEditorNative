@@ -284,6 +284,11 @@ QString staleMessage(const QString& path) {
     return tr("%1 has changed since this review was made. Refresh and look again.").arg(path);
 }
 
+/// 磁碟不分大小寫時，只改大小寫的改名前後是同一個檔案 / On a disk that ignores case, a rename of nothing but case leaves one file.
+bool isSameFile(const QString& path, const QString& oldPath) {
+    return path.compare(oldPath, Qt::CaseInsensitive) == 0 && QFileInfo::exists(path) && QFileInfo(path) == QFileInfo(oldPath);
+}
+
 /// 還原整個檔案；先核對兩個路徑，再開始寫 / Revert a whole file, checking both paths before writing either.
 RevertResult revertWhole(const CheckpointStore& store, const TreeChange& change) {
     if (change.isSubmodule() || change.isLink()) {
@@ -293,8 +298,16 @@ RevertResult revertWhole(const CheckpointStore& store, const TreeChange& change)
     const QString oldPath = fullPath(store, change.oldPath);
     const bool moved = change.path != change.oldPath;
     const bool matches = change.newBlob.isEmpty() ? !QFileInfo::exists(path) : hashWorkingFile(store, change.path) == change.newBlob;
-    if (!matches || (moved && QFileInfo::exists(oldPath))) {
+    const bool caseOnly = moved && isSameFile(path, oldPath);
+    if (!matches || (moved && !caseOnly && QFileInfo::exists(oldPath))) {
         return {{}, staleMessage(change.path)};
+    }
+    // Git 在這種磁碟上看不出檔名的大小寫改回去了，名稱要在它的索引裡改；這裡只能還原內容
+    // On such a disk Git does not see that the case of a name was changed back. The name has to change in its index, so only the content can be
+    // reverted here.
+    if (caseOnly && change.oldBlob == change.newBlob) {
+        return {{}, tr("Only upper and lower case differ, and this disk treats both names as one file. To change the name back, run: %1")
+                        .arg(QStringLiteral("git mv \"%1\" \"%2\"").arg(change.path, change.oldPath))};
     }
     const std::optional<QByteArray> current = readFile(path);
     std::optional<QByteArray> old;
@@ -312,8 +325,8 @@ RevertResult revertWhole(const CheckpointStore& store, const TreeChange& change)
         }
         result.files.append({name, before, after});
     };
-    put(change.oldPath, moved ? std::nullopt : current, old);
-    if (moved) {
+    put(caseOnly ? change.path : change.oldPath, moved && !caseOnly ? std::nullopt : current, old);
+    if (moved && !caseOnly) {
         put(change.path, current, std::nullopt);
     }
     if (change.oldMode == "100755" && result.error.isEmpty()) {
@@ -518,10 +531,9 @@ Review readReview(const CheckpointStore& store, const ReviewRequest& request, co
     review.seen = readSeen(store);
     // 先同時問好上次提交，不等快照 / Ask for the last commit meanwhile instead of after the snapshot.
     QFuture<QString> head = QtConcurrent::run([&store] { return store.isPrivate ? QString() : headTree(store); });
-    bool incomplete = false;
-    review.to = snapshotTree(store, &review.error, handoff ? &incomplete : nullptr);
+    review.to = snapshotTree(store, &review.error, &review.skippedFiles);
     const QString lastCommit = head.result();
-    if (incomplete && review.error.isEmpty()) {
+    if (handoff && review.skippedFiles && review.error.isEmpty()) {
         review.error = tr("Some new files were skipped. The handoff comparison is incomplete.");
         return review;
     }

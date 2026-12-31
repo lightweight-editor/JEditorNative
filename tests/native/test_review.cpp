@@ -336,6 +336,63 @@ private slots:
         QVERIFY(!QFileInfo::exists(oldPath));
     }
 
+    // Windows 與 macOS 的磁碟通常不分大小寫：兩個名字是同一個檔案，不能當成「舊檔案又出現了」，更不能刪掉它
+    // Disks on Windows and macOS usually ignore case. Both names are one file, which must not pass for "the old file is back", let alone be deleted.
+    void aRenameOfNothingButCaseLosesOnlyItsEdits() {
+        TestRepo repo;
+        repo.init();
+        const auto before = numbered(30);
+        const auto after = before + "extra\n";
+        repo.write("Utils.txt", before);
+        repo.git({"add", "-A"});
+        repo.git({"commit", "-m", "before rename"});
+        const QString path = repo.dir.filePath("utils.txt");
+        if (!QFileInfo::exists(path)) {
+            QSKIP("this disk tells upper from lower case");
+        }
+        repo.git({"mv", "Utils.txt", "utils.txt"});
+        repo.write("utils.txt", after);
+        const je::CheckpointStore store = open(repo);
+        const je::Review edited = je::readReview(store, {});
+        const auto* file = fileOf(edited, "utils.txt");
+        QVERIFY(file != nullptr);
+        QCOMPARE(file->change.kind, je::TreeChange::Kind::Renamed);
+        const je::RevertResult reverted = je::revertReviewed(store, *file, file->hunks.first().id);
+        QVERIFY2(reverted.error.isEmpty(), qPrintable(reverted.error));
+        QCOMPARE(read(path), before);
+        QCOMPARE(je::undoRevert(store, reverted.files), QString());
+        QCOMPARE(read(path), after);
+        QVERIFY(je::revertReviewed(store, *file, file->hunks.first().id).error.isEmpty());
+        // 剩下的只有名稱，要由 Git 改回去 / Only the name is left, and that takes Git.
+        const je::Review named = je::readReview(store, {});
+        file = fileOf(named, "utils.txt");
+        QVERIFY(file != nullptr);
+        const je::RevertResult refused = je::revertReviewed(store, *file, file->hunks.first().id);
+        QVERIFY2(refused.error.contains("git mv \"utils.txt\" \"Utils.txt\""), qPrintable(refused.error));
+        QVERIFY(refused.files.isEmpty());
+        QCOMPARE(read(path), before);
+    }
+
+    // 太大的新檔案不會列出來，畫面要說出來 / New files that are too large are not listed, and the window has to say so.
+    void skippedNewFilesAreMentioned() {
+        TestRepo repo;
+        repo.init();
+        repo.write("small.txt", "small\n");
+        repo.write("huge.log", QByteArray(5 * 1024 * 1024, 'x'));
+        PanelFixture fixture(store_.path(), repo.dir.path());
+        QSignalSpy shown(&fixture.panel, &je::ReviewPanel::differenceShown);
+        QTRY_VERIFY(!shown.isEmpty());
+        const auto* notice = fixture.panel.findChild<QLabel*>("reviewNotice");
+        QVERIFY(notice != nullptr);
+        QVERIFY(fixture.panel.review().skippedFiles);
+        QVERIFY(notice->isVisible());
+        QVERIFY(notice->text().contains("not shown here"));
+        QVERIFY(QFile::remove(repo.dir.filePath("huge.log")));
+        fixture.press(Qt::Key_G);
+        QTRY_VERIFY(!notice->isVisible());
+        QVERIFY(fileOf(fixture.panel.review(), "small.txt") != nullptr);
+    }
+
     void filesOutsideTheProjectAreNeverWritten() {
         TestRepo repo;
         repo.init();

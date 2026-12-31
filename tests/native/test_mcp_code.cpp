@@ -159,11 +159,13 @@ private slots:
         repo.init();
         const QString root = QDir::cleanPath(repo.dir.path());
         writeFile(root + "/new.py", "def wrong() -> int:\n    return 'text'\n");
+        writeFile(root + "/huge.log", QByteArray(5 * 1024 * 1024, 'x'));
         je::MainWindow window;
         window.startWith(root);
         Client client(root);
         const QString problems = client.call("get_problems");
         QVERIFY2(problems.contains("new.py:2:") && problems.contains("in 1 checked files"), qPrintable(problems));
+        QVERIFY2(problems.contains("Some new files were left out"), qPrintable(problems));
     }
 };
 

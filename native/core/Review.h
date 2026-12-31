@@ -95,6 +95,8 @@ struct Review {
     /// 實際用的「上次看完」；沒有值表示改用上次提交 / The last review that was used; without one, the last commit was.
     std::optional<Checkpoint> reviewed;
     QString error;
+    /// 有新檔案太大、太多或讀不到，沒有列進來 / Some new files are missing here: too large, too many or unreadable.
+    bool skippedFiles = false;
     /// 第一個還沒看完的檔案和同一份比較中放得下的文字 / First unfinished file and a bounded set of texts from this comparison.
     QString firstPath;
     QHash<QString, ReviewTexts> previews;

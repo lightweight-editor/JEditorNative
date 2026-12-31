@@ -161,6 +161,7 @@ ReviewPanel::ReviewPanel(CheckpointQueue* queue, ReviewCommentStore* comments, H
     createToolbar(layout);
     createHandoffControls(layout);
     notice_->hide();
+    notice_->setObjectName(QStringLiteral("reviewNotice"));
     notice_->setWordWrap(true);
     layout->addWidget(notice_);
     list_->setModel(model_);
@@ -550,7 +551,8 @@ void ReviewPanel::accept(Review review) {
             review_.points = review.points;
             fillBases();
         }
-        notice_->hide();
+        review_.skippedFiles = review.skippedFiles;
+        showSkipped();
         updateStatus();
         return;
     }
@@ -574,6 +576,11 @@ void ReviewPanel::accept(Review review) {
     apply(std::move(review), keepView);
 }
 
+void ReviewPanel::showSkipped() {
+    notice_->setText(review_.skippedFiles ? tr("Some new files are not shown here: they are too large, too many or could not be read.") : QString());
+    notice_->setVisible(review_.skippedFiles);
+}
+
 void ReviewPanel::apply(Review review, bool keepView) {
     const QString path = file_ >= 0 ? review_.files.at(file_).change.path : QString();
     const QByteArray id = file_ >= 0 && hunk_ >= 0 ? review_.files.at(file_).hunks.value(hunk_).id : QByteArray();
@@ -584,7 +591,7 @@ void ReviewPanel::apply(Review review, bool keepView) {
     review_ = std::move(review);
     commentBar_->setReconsider(review_.reconsider);
     model_->reset(&review_);
-    notice_->hide();
+    showSkipped();
     fillBases();
     file_ = path.isEmpty() ? -1 : fileIndex(path);
     if (keepView && file_ >= 0) {
