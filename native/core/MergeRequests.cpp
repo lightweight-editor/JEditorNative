@@ -194,6 +194,7 @@ std::optional<MergeRequestDetails> parseMergeRequestDetails(const QByteArray& ou
     MergeRequestDetails result;
     result.details.summary = *summary;
     result.details.body = text(object, "description", kMaxBodyChars);
+    result.details.head = text(object, "sha", kMaxNameChars);
     result.details.additions = kUnknownLineCount;
     result.details.deletions = kUnknownLineCount;
     const QJsonObject pipeline = object.value(QLatin1String("head_pipeline")).toObject();

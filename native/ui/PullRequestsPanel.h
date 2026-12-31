@@ -106,6 +106,7 @@ private:
     void loadThreads();
     void loadThreadPage(const QList<ReviewThread>& earlier, int page, const QString& cursor);
     void showThreads(const QList<ReviewThread>& threads);
+    void placeThreads();
     void review(const QList<ReviewThread>& threads);
     void loadFiles(int number);
     void loadFilesFromDiff(int number);

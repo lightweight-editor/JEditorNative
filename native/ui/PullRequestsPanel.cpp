@@ -674,6 +674,14 @@ void PullRequestsPanel::showThreads(const QList<ReviewThread>& threads) {
     threads_->setThreads(shown_.summary, numberText(shown_.summary.number), threads);
     const int open = threads_->openCount();
     tabs_->setTabText(kThreadsTab, open == 0 ? tr("Line Comments") : tr("Line Comments (%1)").arg(open));
+    placeThreads();
+}
+
+// 意見和差異誰先到都可以 / The comments and the diff may arrive in either order.
+void PullRequestsPanel::placeThreads() {
+    if (diffNumber_ > 0 && diffNumber_ == shown_.summary.number) {
+        threads_->placeOldLines(diffText_, shown_.head);
+    }
 }
 
 // 行號只在那個分支上才對得起來 / The line numbers only fit on that branch.
@@ -742,6 +750,7 @@ void PullRequestsPanel::fetchDiff(int number, std::function<void(const QString&)
         }
         diffNumber_ = number;
         diffText_ = QString::fromUtf8(output);
+        placeThreads();
         next(diffText_);
     });
 }

@@ -290,9 +290,10 @@ QStringList mergeRequestDiscussionsArguments(int number, int page) {
 namespace {
 
 /// GitLab 說刪除的行在舊檔案第幾行；審查要的是它在新檔案裡的位置，也就是刪除之後的那一行。
-/// 位置寫在 line_code（<路徑雜湊>_<舊行>_<新行>）裡；沒有附上時放在整個檔案，不猜行號
+/// 位置寫在 line_code（<路徑雜湊>_<舊行>_<新行>）裡；較新的 GitLab 有時不附，先放在整個檔案，等差異來了再換算
 /// GitLab gives the line of the old file for a deleted line, while the review wants its place in the new file: the line behind the deletion. It is
-/// in the line_code, <hash of the path>_<old line>_<new line>. Without one the comment goes to the whole file instead of to a guessed line.
+/// in the line_code, <hash of the path>_<old line>_<new line>. Newer GitLab versions leave it out at times; the comment then belongs to the whole
+/// file until the diff tells the line.
 void placeDeletedLine(const QJsonObject& position, ReviewThread& thread) {
     static const QRegularExpression code(QStringLiteral("^[0-9a-f]+_(\\d+)_(\\d+)$"));
     const QJsonObject range = position.value("line_range").toObject();
@@ -301,11 +302,59 @@ void placeDeletedLine(const QJsonObject& position, ReviewThread& thread) {
     thread.path = position.value("new_path").toString(position.value("old_path").toString());
     thread.deletedLine = match.hasMatch() && match.captured(1).toInt() == oldLine;
     thread.line = thread.deletedLine ? std::max(1, match.captured(2).toInt()) : 0;
-    const int first = range.value("start").toObject().value("old_line").toInt(oldLine);
-    thread.lines = thread.deletedLine ? std::max(1, oldLine - first + 1) : 1;
+    const int lines = std::max(1, oldLine - range.value("start").toObject().value("old_line").toInt(oldLine) + 1);
+    if (thread.deletedLine) {
+        thread.lines = lines;
+    } else {
+        thread.oldLine = oldLine;
+        thread.oldLines = lines;
+        thread.version = position.value("head_sha").toString();
+    }
+}
+
+/// 一個檔案的差異裡，舊檔案的這一行在新檔案的位置；不在差異裡時不動
+/// Where this line of the old file is in the new one, from the diff of one file. Nothing changes when the diff does not have it.
+bool placeInDiff(const QString& diff, ReviewThread& thread) {
+    static const QRegularExpression header(QStringLiteral("^@@ -(\\d+)(?:,\\d+)? \\+(\\d+)"));
+    int before = 0;
+    int after = 0;
+    bool inHunks = false;
+    for (const QString& line : diff.split(u'\n')) {
+        if (const QRegularExpressionMatch match = header.match(line); match.hasMatch()) {
+            before = match.captured(1).toInt();
+            after = match.captured(2).toInt();
+            inHunks = true;
+            continue;
+        }
+        const bool removed = line.startsWith(u'-');
+        const bool kept = line.startsWith(u' ');
+        if (inHunks && (removed || kept) && before == thread.oldLine) {
+            thread.deletedLine = removed;
+            thread.lines = removed ? thread.oldLines : 1;
+            thread.line = std::max(1, after);
+            return true;
+        }
+        before += removed || kept ? 1 : 0;
+        after += kept || line.startsWith(u'+') ? 1 : 0;
+    }
+    return false;
 }
 
 }  // namespace
+
+bool placeOldLines(QList<ReviewThread>& threads, const QString& diff, const QString& head) {
+    const auto waits = [&head](const ReviewThread& thread) { return thread.line == 0 && thread.oldLine > 0 && !head.isEmpty() && thread.version == head; };
+    if (std::none_of(threads.cbegin(), threads.cend(), waits)) {
+        return false;
+    }
+    const QList<FileDiff> files = splitUnifiedDiff(diff);
+    bool placed = false;
+    for (ReviewThread& thread : threads) {
+        const auto file = std::find_if(files.begin(), files.end(), [&thread](const FileDiff& one) { return one.path == thread.path; });
+        placed |= waits(thread) && file != files.end() && placeInDiff(file->text, thread);
+    }
+    return placed;
+}
 
 std::optional<ReviewThreadPage> parseDiscussions(const QByteArray& output, const QString& requestUrl) {
     const auto document = readJson(output);

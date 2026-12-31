@@ -211,7 +211,7 @@ if args[0] == 'api':
         print(json.dumps(items[:1] if 'created_by_me' in end else items))
     elif end == base + '/7':
         details = mr(7, 'Add parser', 'me', 'parser', status='not_approved')
-        details.update({'description': 'Adds a **parser**.', 'head_pipeline': {'id': 55, 'project_id': 3, 'status': 'failed'}})
+        details.update({'description': 'Adds a **parser**.', 'sha': 'f00d', 'head_pipeline': {'id': 55, 'project_id': 3, 'status': 'failed'}})
         print(json.dumps(details))
     elif end.startswith(base + '/7/notes?'):
         print(json.dumps([
@@ -234,7 +234,10 @@ if args[0] == 'api':
                 sys.exit(1)
             side = {'line_code': 'ab12_2_2', 'type': 'old', 'old_line': 2, 'new_line': None}
             gone = dict(position, new_line=None, old_line=2, line_range={'start': side, 'end': side})
-            print(json.dumps([{'id': 'c', 'notes': [dict(note, id=33, body='Still needed?', author={'username': 'octo'}, position=gone)]}]))
+            plain = {'type': 'old', 'old_line': 2, 'new_line': None}
+            bare = dict(gone, head_sha='f00d', line_range={'start': plain, 'end': plain})
+            print(json.dumps([{'id': 'c', 'notes': [dict(note, id=33, body='Still needed?', author={'username': 'octo'}, position=gone)]},
+                              {'id': 'd', 'notes': [dict(note, id=34, body='And this?', author={'username': 'octo'}, position=bare)]}]))
             sys.exit(0)
         print(json.dumps([
             {'id': 'a', 'notes': [{'id': 30, 'type': None, 'body': 'Looks good', 'author': {'username': 'octo'}, 'position': None}]}] * 99 + [
@@ -563,9 +566,11 @@ private slots:
         QSignalSpy reviewed(&panel, &je::PullRequestsPanel::reviewRequested);
         panel.show();
         auto* threads = panel.findChild<QTreeWidget*>("pullRequestThreads");
-        QTRY_COMPARE_WITH_TIMEOUT(threads->topLevelItemCount(), 2, kTimeoutMs);
+        QTRY_COMPARE_WITH_TIMEOUT(threads->topLevelItemCount(), 3, kTimeoutMs);
         QCOMPARE(threads->topLevelItem(0)->text(0), QString("src/app.py:1-2"));
         QCOMPARE(threads->topLevelItem(1)->text(0), QString("src/app.py:2"));
+        // 沒有附位置的等差異來了才知道 / The place that was not given is known once the diff has arrived.
+        QTRY_COMPARE_WITH_TIMEOUT(threads->topLevelItem(2)->text(0), QString("src/app.py:2"), kTimeoutMs);
         QVERIFY(panel.findChild<QPlainTextEdit*>("pullRequestThreadText")->toPlainText().contains("comments on !7 (branch parser)"));
         // 目前就在那個分支上，可以放進審查 / That branch is checked out, so they can go into the review.
         panel.findChild<QPushButton*>("reviewThreads")->click();

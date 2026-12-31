@@ -56,6 +56,10 @@ struct ReviewThread {
     bool resolved = false;
     QString url;
     QList<PullRequestComment> comments;
+    /// GitLab 只說了舊檔案的行號時，等差異來了再換算 / GitLab gave only lines of the old file, which wait for the diff to be placed.
+    int oldLine = 0;
+    int oldLines = 1;
+    QString version;  ///< 這些行號所屬的 commit / The commit that these line numbers belong to.
 
     bool operator==(const ReviewThread&) const = default;
 };
@@ -72,6 +76,10 @@ QStringList reviewThreadsArguments(const PullRequest& request, const QString& cu
 std::optional<ReviewThreadPage> parseReviewThreads(const QByteArray& output);
 QStringList mergeRequestDiscussionsArguments(int number, int page = 1);
 std::optional<ReviewThreadPage> parseDiscussions(const QByteArray& output, const QString& requestUrl);
+/// 用同一版的差異找出只有舊行號的意見在新檔案的哪裡；版本不同時不猜。有意見因此換了位置時為真
+/// Finds the place in the new file of comments that only have an old line, from the diff of the same version; nothing is guessed for another
+/// version. True when a comment was placed.
+bool placeOldLines(QList<ReviewThread>& threads, const QString& diff, const QString& head);
 
 /// 例如 a.py:12-18；整個檔案的意見只有路徑 / For example a.py:12-18, and only the path for a comment on the whole file.
 QString threadPlace(const ReviewThread& thread);

@@ -67,6 +67,8 @@ public:
     explicit PullRequestThreadsView(QWidget* parent);
 
     void setThreads(const PullRequest& request, const QString& number, const QList<ReviewThread>& threads);
+    /// 差異來了就換算還沒有位置的意見，選取的項目不動 / Places the comments that still wait for the diff; the selection stays.
+    void placeOldLines(const QString& diff, const QString& head);
     void showNote(const QString& text);
     int openCount() const;
 

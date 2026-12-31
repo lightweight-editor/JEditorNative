@@ -72,6 +72,7 @@ struct PullRequestDetails {
     QList<PullRequestCheck> checks;
     /// 留言與審查依時間排序 / Comments and reviews in time order.
     QList<PullRequestComment> comments;
+    QString head;  ///< GitLab 才有：來源分支最新的 commit / Only from GitLab: the newest commit of the source branch.
 };
 
 struct CheckCounts {

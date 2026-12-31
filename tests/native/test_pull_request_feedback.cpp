@@ -203,6 +203,27 @@ private slots:
         }
     }
 
+    // 較新的 GitLab 有時不附 line_code，要從差異找 / Newer GitLab versions leave out the line_code at times, so the diff has to tell.
+    void oldLinesAreFoundInTheDiff() {
+        const QString diff = "diff --git a/new.py b/new.py\n--- a/new.py\n+++ b/new.py\n@@ -10,4 +12,3 @@ def f():\n a\n-b\n-c\n+d\n e\n@@ -40,2 +41 @@\n-x\n y\n";
+        const auto at = [&diff](int first, int line, const QString& version = "head") {
+            const QJsonObject position{{"old_path", "new.py"}, {"new_path", "new.py"}, {"old_line", line}, {"new_line", QJsonValue()}, {"head_sha", version},
+                                       {"line_range", QJsonObject{{"start", QJsonObject{{"old_line", first}}}, {"end", QJsonObject{{"old_line", line}}}}}};
+            const QJsonObject note{{"id", 5}, {"type", "DiffNote"}, {"body", "Why?"}, {"position", position}};
+            QList<je::ReviewThread> threads = je::parseDiscussions(QJsonDocument(QJsonArray{QJsonObject{{"notes", QJsonArray{note}}}}).toJson(), "https://x")->threads;
+            const bool placed = je::placeOldLines(threads, diff, "head");
+            const je::ReviewThread& one = threads.first();
+            return QStringLiteral("%1 %2 %3 %4").arg(placed).arg(one.line).arg(one.lines).arg(one.deletedLine);
+        };
+        QCOMPARE(at(11, 11), QString("1 13 1 1"));
+        QCOMPARE(at(11, 12), QString("1 13 2 1"));
+        QCOMPARE(at(40, 40), QString("1 41 1 1"));
+        QCOMPARE(at(13, 13), QString("1 14 1 0"));  // 沒刪除的行 / A line that was kept.
+        QCOMPARE(at(30, 30), QString("0 0 1 0"));   // 不在差異裡 / Not in the diff.
+        QCOMPARE(at(11, 11, "earlier"), QString("0 0 1 0"));
+        QCOMPARE(at(11, 11, {}), QString("0 0 1 0"));
+    }
+
     void commentsForTheReviewKeepTheirOrigin() {
         const QList<je::ReviewComment> comments = je::toReviewComments(parse({remark({}, kHunk.section(u'\n', 0, 4), "Why?")}));
         QCOMPARE(comments.size(), 1);

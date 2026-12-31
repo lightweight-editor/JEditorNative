@@ -295,6 +295,17 @@ QList<ReviewThread> PullRequestThreadsView::selected() const {
     return threads;
 }
 
+void PullRequestThreadsView::placeOldLines(const QString& diff, const QString& head) {
+    if (!je::placeOldLines(threads_, diff, head)) {
+        return;
+    }
+    for (int row = 0; row < list_->topLevelItemCount(); ++row) {
+        QTreeWidgetItem* item = list_->topLevelItem(row);
+        item->setText(0, threadPlace(threads_.at(item->data(0, kIndexRole).toInt())));
+    }
+    selectionChanged();
+}
+
 void PullRequestThreadsView::selectionChanged() {
     const QList<ReviewThread> threads = selected();
     text_->setPlainText(threads.isEmpty() ? QString() : threadsText(request_, number_, threads));
