@@ -71,6 +71,8 @@ struct UsageFolders {
     QStringList crushLists;
     /// Claude Code 記著自己狀態的檔案 / The file in which Claude Code keeps its own state.
     QString claudeState;
+    /// 使用者的 Claude Code 設定，狀態列在裡面 / The user's settings of Claude Code, with its status line.
+    QString claudeSettings;
 
     /// 照代理自己的規則：它們的環境變數，沒有設定就在家目錄
     /// By the agents' own rules: their environment variables, or the home folder without them.

@@ -482,7 +482,8 @@ UsageFolders UsageFolders::of(const QProcessEnvironment& environment, const QStr
             {list("CRUSH_GLOBAL_DATA", ".local/share/crush", "/projects.json"), list("XDG_DATA_HOME", ".local/share", "/crush/projects.json"),
              list("LOCALAPPDATA", "AppData/Local", "/crush/projects.json")},
             // 換了設定資料夾，它就放在那裡面，否則在家目錄 / In the settings folder when that was moved, otherwise in the home folder.
-            QDir(environment.contains(QStringLiteral("CLAUDE_CONFIG_DIR")) ? claude : home).filePath(QStringLiteral(".claude.json"))};
+            QDir(environment.contains(QStringLiteral("CLAUDE_CONFIG_DIR")) ? claude : home).filePath(QStringLiteral(".claude.json")),
+            QDir(claude).filePath(QStringLiteral("settings.json"))};
 }
 
 UsageFolders UsageFolders::ofThisComputer() {

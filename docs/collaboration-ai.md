@@ -284,7 +284,7 @@ The status bar shows an icon, a bar and a percentage for each agent: what is lef
 | Agent | How its limits get here |
 | --- | --- |
 | Codex | By themselves, each time it answers |
-| Claude Code | By themselves, but its own record can be old; the time is then shown instead of the reset. To keep it current, right-click the limits, choose **Keep Claude Code's Limits Current…** and add the copied setting to its `settings.json`. A status line of your own keeps working |
+| Claude Code | By themselves, but its own record can be old; the time is then shown instead of the reset. To keep it current, right-click the limits, choose **Keep Claude Code's Limits Current…** and then **Connect**. This adds the editor to the status line in Claude Code's `settings.json` and changes nothing else there. A status line of your own keeps working, and the limits arrive with the next answer |
 | Antigravity CLI | Click **Show Antigravity's limits**. The editor then runs `agy usage` every 10 minutes, which asks Google with your sign-in and uses no tokens. It needs version 1.5.22 or later. Right-click the limits to turn it off |
 | Others | Not available: they tell their limits only to someone who uses your login |
 

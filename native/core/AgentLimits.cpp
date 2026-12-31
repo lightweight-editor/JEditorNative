@@ -73,6 +73,64 @@ QList<AgentLimit> codexTail(const QString& path) {
     return {};
 }
 
+constexpr char kPassesLimits[] = "--claude-limits";
+
+struct JsonSpan {
+    qsizetype begin = 0;
+    qsizetype end = 0;
+};
+
+qsizetype afterString(const QByteArray& json, qsizetype quote) {
+    qsizetype at = quote + 1;
+    while (at < json.size() && json.at(at) != '"') {
+        at += json.at(at) == '\\' ? 2 : 1;
+    }
+    return at + 1;
+}
+
+bool isJsonSpace(char character) {
+    return character == ' ' || character == '\t' || character == '\n' || character == '\r';
+}
+
+/// 物件裡這個名稱的值在哪裡；內容必須已經確定是正確的 JSON / Where the value of this name is in an object. The JSON must be known to be valid.
+std::optional<JsonSpan> memberOf(const QByteArray& json, const JsonSpan& object, const QByteArray& name) {
+    int depth = 0;
+    bool found = false;
+    qsizetype begin = -1;
+    for (qsizetype at = object.begin; at < object.end;) {
+        const char character = json.at(at);
+        const bool ends = depth == 1 && (character == ',' || character == '}');
+        if (begin >= 0 && ends) {
+            while (isJsonSpace(json.at(at - 1))) {
+                --at;
+            }
+            return JsonSpan{begin, at};
+        }
+        if (found && begin < 0 && character != ':' && !isJsonSpace(character)) {
+            begin = at;
+        }
+        if (character == '"') {
+            const qsizetype after = afterString(json, at);
+            // 值也可能剛好是這個字，後面有冒號的才是名稱 / A value may read the same. Only a name has a colon after it.
+            qsizetype next = after;
+            while (next < object.end && isJsonSpace(json.at(next))) {
+                ++next;
+            }
+            found = found || (depth == 1 && next < object.end && json.at(next) == ':' && json.sliced(at + 1, after - at - 2) == name);
+            at = after;
+            continue;
+        }
+        depth += character == '{' || character == '[' ? 1 : character == '}' || character == ']' ? -1 : 0;
+        ++at;
+    }
+    return std::nullopt;
+}
+
+QByteArray jsonString(const QString& text) {
+    const QByteArray array = QJsonDocument(QJsonArray{text}).toJson(QJsonDocument::Compact);
+    return array.sliced(1, array.size() - 2);
+}
+
 }  // namespace
 
 const AgentLimit& AgentQuota::tightest() const {
@@ -205,13 +263,45 @@ QJsonObject claudeStatusLine(const QString& helper, const QJsonObject& current) 
     const QString path = QDir::fromNativeSeparators(helper);
     const QString program = path.contains(u' ') ? u'"' + path + u'"' : path;
     const QString before = current.value("command").toString();
-    if (before.contains(QStringLiteral("--claude-limits"))) {
+    if (before.contains(QLatin1StringView(kPassesLimits))) {
         return current;
     }
     QJsonObject line = current;
     line.insert("type", "command");
     line.insert("command", before.isEmpty() ? program + QStringLiteral(" --claude-limits") : program + QStringLiteral(" --claude-limits --pass-on | ") + before);
     return line;
+}
+
+bool passesClaudeLimits(const QByteArray& settings) {
+    return QJsonDocument::fromJson(settings).object().value("statusLine").toObject().value("command").toString().contains(QLatin1StringView(kPassesLimits));
+}
+
+std::optional<QByteArray> connectClaudeLimits(const QByteArray& settings, const QString& helper) {
+    const QByteArray json = settings.trimmed().isEmpty() ? QByteArrayLiteral("{\n}\n") : settings;
+    const QJsonDocument document = QJsonDocument::fromJson(json);
+    if (!document.isObject()) {
+        return std::nullopt;
+    }
+    const QJsonObject current = document.object().value("statusLine").toObject();
+    const QByteArray command = jsonString(claudeStatusLine(helper, current).value("command").toString());
+    const JsonSpan whole{json.indexOf('{'), json.size()};
+    const std::optional<JsonSpan> line = memberOf(json, whole, "statusLine");
+    const std::optional<JsonSpan> old = line && !current.isEmpty() ? memberOf(json, *line, "command") : std::nullopt;
+    QByteArray result = json;
+    if (old) {
+        return result.replace(old->begin, old->end - old->begin, command);
+    }
+    const QByteArray newline = json.contains("\r\n") ? "\r\n" : "\n";
+    const QByteArray value = "{" + newline + "    \"type\": \"command\"," + newline + "    \"command\": " + command + newline + "  }";
+    if (line) {
+        return result.replace(line->begin, line->end - line->begin, value);
+    }
+    return result.insert(whole.begin + 1, newline + "  \"statusLine\": " + value + (document.object().isEmpty() ? QByteArray() : QByteArray(",")));
+}
+
+bool AgentLimitReader::isClaudeConnected() const {
+    QFile settings(folders_.claudeSettings);
+    return settings.size() <= kMaxStateBytes && settings.open(QIODevice::ReadOnly) && passesClaudeLimits(settings.readAll());
 }
 
 bool AgentLimitReader::usesClaude() const {
@@ -235,6 +325,7 @@ bool AgentLimitReader::add(QList<AgentLimit>& limits, const QString& path, const
         }
     }
     limits.append(known.limits);
+    return !known.limits.isEmpty();
 }
 
 QList<AgentLimit> AgentLimitReader::read(bool force) {
@@ -263,4 +354,3 @@ QList<AgentLimit> AgentLimitReader::read(bool force) {
 }
 
 }  // namespace je
-    return !known.limits.isEmpty();

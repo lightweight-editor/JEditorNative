@@ -300,7 +300,7 @@ void AgentLimitsView::rebuild() {
     const bool current = hasReport && claude->windows.first().windowMinutes == 5 * kMinutesPerHour
                          && std::none_of(claude->windows.cbegin(), claude->windows.cend(), [](const AgentLimit& limit) { return limit.stale; });
     claude_->setText(hasReport ? tr("Keep Claude Code's Limits Current…") : tr("Show Claude Code's limits…"));
-    claude_->setVisible((hasReport || watch_->usesClaude()) && !current);
+    claude_->setVisible((hasReport || watch_->usesClaude()) && !current && !watch_->isClaudeConnected());
     antigravity_->setVisible(watch_->hasAntigravity() && !watch_->asksAntigravity());
     problem_->setText(watch_->antigravityProblem());
     problem_->setVisible(watch_->asksAntigravity() && !problem_->text().isEmpty());

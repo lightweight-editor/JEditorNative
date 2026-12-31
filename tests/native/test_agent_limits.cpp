@@ -173,6 +173,35 @@ private slots:
         QCOMPARE(quotas.first().tightest().usedPercent, 95.0);
     }
 
+    void onlyTheStatusLineOfTheSettingsChanges() {
+        const QString helper = "C:/je/JEditorMcp.exe";
+        const auto connected = [&helper](const QByteArray& settings) { return je::connectClaudeLimits(settings, helper).value_or("refused"); };
+        // 使用者的順序、縮排與其他地方的同名字都不動 / The user's order and indentation stay, and so does the same word elsewhere.
+        const QByteArray own = "{\r\n  \"zebra\": \"statusLine\",\r\n  \"env\": {\"statusLine\": {\"command\": \"no\"}},\r\n"
+                               "  \"statusLine\": {\"padding\": 2, \"type\": \"command\", \"command\" : \"pwsh -File C:\\\\me\\\\line.ps1 \\\"a, b}\\\"\" },\r\n  \"apple\": [1, {\"x\": 2}]\r\n}\r\n";
+        QByteArray expected = own;
+        expected.replace("\"pwsh -File", "\"C:/je/JEditorMcp.exe --claude-limits --pass-on | pwsh -File");
+        QVERIFY(!je::passesClaudeLimits(own));
+        QCOMPARE(connected(own), expected);
+        QVERIFY(je::passesClaudeLimits(expected));
+        QCOMPARE(connected(expected), expected);
+        const QJsonObject line = QJsonDocument::fromJson(expected).object().value("statusLine").toObject();
+        const QString command = helper + " --claude-limits --pass-on | pwsh -File C:\\me\\line.ps1 \"a, b}\"";
+        QCOMPARE(line.value("command").toString(), command);
+        // 沒有狀態列、沒有檔案，或寫著空的 / Without a status line, without a file, or with an empty one.
+        for (const QByteArray& settings : QList<QByteArray>{"{\"model\": \"opus\"}", "", "{}", "{\"statusLine\": null, \"model\": \"opus\"}", "{\"statusLine\": {}}"}) {
+            const QJsonObject before = QJsonDocument::fromJson(settings).object();
+            QJsonObject after = QJsonDocument::fromJson(connected(settings)).object();
+            QCOMPARE(after.value("statusLine").toObject(), je::claudeStatusLine(helper, {}));
+            after.remove("statusLine");
+            QCOMPARE(after.value("model"), before.value("model"));
+        }
+        for (const char* broken : {"{\"statusLine\": ", "[]", "// comment\n{}"}) {
+            QVERIFY(!je::connectClaudeLimits(broken, helper));
+        }
+        QCOMPARE(je::UsageFolders::of({}, "C:/home").claudeSettings, QString("C:/home/.claude/settings.json"));
+    }
+
     void claudeCanConfirmTheSameQuotaAfterItWentStale() {
         QTemporaryDir config;
         const auto path = config.filePath(je::kClaudeLimitsFile);

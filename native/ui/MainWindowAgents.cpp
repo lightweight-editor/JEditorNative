@@ -42,6 +42,8 @@
 #include <QMessageBox>
 #include <QPointer>
 #include <QProcess>
+#include <QPushButton>
+#include <QSaveFile>
 #include <QStatusBar>
 #include <QTextDocument>
 #include <QTimer>
@@ -431,7 +433,7 @@ void MainWindow::connectAgentPanel(AgentPanel* panel) {
     connect(panel, &AgentPanel::startRequested, this, [this] { startAgentHere(); });
     connect(panel, &AgentPanel::worktreesRequested, git_, &GitIntegration::showWorktrees);
     connect(panel, &AgentPanel::resumeRequested, this, &MainWindow::resumeConversation);
-    connect(panel, &AgentPanel::claudeLimitsRequested, this, &MainWindow::copyClaudeStatusLine);
+    connect(panel, &AgentPanel::claudeLimitsRequested, this, &MainWindow::connectClaudeLimits);
     connect(panel, &AgentPanel::showRequested, this, [this](const AgentSession& agent) { showAgentTerminal(agent.terminal); });
     connect(panel, &AgentPanel::pendingRequested, this, [this](const AgentSession& agent) { goToAgent(agent, agent.turn()); });
     connect(panel, &AgentPanel::reviewRequested, this, &MainWindow::reviewAgent);
@@ -464,20 +466,56 @@ void MainWindow::startAgentHere(const QString& prompt) {
     }
 }
 
-void MainWindow::copyClaudeStatusLine() {
+void MainWindow::connectClaudeLimits() {
     const QString helper = McpBridge::helperPath();
     if (helper.isEmpty()) {
         return;
     }
-    const QString file = QDir(qEnvironmentVariable("CLAUDE_CONFIG_DIR", QDir::home().filePath(QStringLiteral(".claude")))).filePath(QStringLiteral("settings.json"));
-    QFile settings(file);
-    const QJsonObject current = settings.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(settings.readAll()).object().value("statusLine").toObject() : QJsonObject();
-    const QByteArray json = QJsonDocument(QJsonObject{{"statusLine", claudeStatusLine(helper, current)}}).toJson(QJsonDocument::Indented);
-    QApplication::clipboard()->setText(QString::fromUtf8(json));
-    QMessageBox::information(this, tr("Claude Code's Limits"),
-                             tr("Claude Code tells its status line how much of your plan is used. The setting that passes this on to the editor has been copied. "
-                                "Put it in %1, in place of \"statusLine\" if there is one. Your own status line keeps working.")
-                                 .arg(QDir::toNativeSeparators(file)));
+    const QString path = UsageFolders::ofThisComputer().claudeSettings;
+    QFile settings(path);
+    const QByteArray now = settings.open(QIODevice::ReadOnly) ? settings.readAll() : QByteArray();
+    settings.close();
+    if (passesClaudeLimits(now)) {
+        QMessageBox::information(this, tr("Claude Code's Limits"),
+                                 tr("Claude Code already passes its limits on to the editor. They arrive with its next answer, in any terminal."));
+        return;
+    }
+    QMessageBox box(QMessageBox::Question, tr("Claude Code's Limits"),
+                    tr("Claude Code tells its status line how much of your plan is used. The editor can add itself to that line in %1.\n\n"
+                       "Your own status line keeps working, and nothing else in the file changes.").arg(QDir::toNativeSeparators(path)),
+                    QMessageBox::Cancel, this);
+    box.setObjectName(QStringLiteral("claudeLimitsSetup"));
+    const QAbstractButton* connects = box.addButton(tr("Connect"), QMessageBox::AcceptRole);
+    const QAbstractButton* copies = box.addButton(tr("Copy the Setting"), QMessageBox::ActionRole);
+    box.exec();
+    if (box.clickedButton() == connects) {
+        writeClaudeSettings(path, helper);
+    } else if (box.clickedButton() == copies) {
+        const QJsonObject current = QJsonDocument::fromJson(now).object().value("statusLine").toObject();
+        QApplication::clipboard()->setText(QString::fromUtf8(QJsonDocument(QJsonObject{{"statusLine", claudeStatusLine(helper, current)}}).toJson(QJsonDocument::Indented)));
+    }
+}
+
+void MainWindow::writeClaudeSettings(const QString& path, const QString& helper) {
+    // 對話框開著時檔案可能被改過，所以重讀 / The file may have changed while the dialog was open, so it is read again.
+    QFile current(path);
+    if (current.exists() && !current.open(QIODevice::ReadOnly)) {
+        QMessageBox::warning(this, tr("Claude Code's Limits"), tr("%1 could not be read: %2").arg(QDir::toNativeSeparators(path), current.errorString()));
+        return;
+    }
+    const std::optional<QByteArray> connected = je::connectClaudeLimits(current.isOpen() ? current.readAll() : QByteArray(), helper);
+    current.close();
+    if (!connected) {
+        QMessageBox::warning(this, tr("Claude Code's Limits"), tr("%1 is not valid JSON, so nothing was changed.").arg(QDir::toNativeSeparators(path)));
+        return;
+    }
+    QSaveFile file(path);
+    if (!QDir().mkpath(QFileInfo(path).absolutePath()) || !file.open(QIODevice::WriteOnly) || file.write(*connected) != connected->size() || !file.commit()) {
+        QMessageBox::warning(this, tr("Claude Code's Limits"), tr("%1 could not be saved: %2").arg(QDir::toNativeSeparators(path), file.errorString()));
+        return;
+    }
+    statusBar()->showMessage(tr("Connected. The limits arrive with Claude Code's next answer."), kStatusMs);
+    agentLimits_->refresh();
 }
 
 void MainWindow::startAgent(const AgentRequest& request) {

@@ -77,15 +77,16 @@ void AgentLimitWatch::refresh() {
     });
     const bool force = std::exchange(forceRead_, false);
     watcher->setFuture(QtConcurrent::run(limitPool(), [reader = reader_, find = antigravity_.isEmpty(), force] {
-        return Reading{reader->read(force), reader->usesClaude(), find ? QStandardPaths::findExecutable(QStringLiteral("agy")) : QString()};
+        return Reading{reader->read(force), reader->usesClaude(), reader->isClaudeConnected(), find ? QStandardPaths::findExecutable(QStringLiteral("agy")) : QString()};
     }));
 }
 
 void AgentLimitWatch::take(const Reading& reading) {
     const QList<AgentQuota> quotas = currentQuotas(reading.limits, QDateTime::currentDateTimeUtc());
-    const bool isNew = quotas != quotas_ || usesClaude_ != reading.usesClaude || (!reading.antigravity.isEmpty() && antigravity_.isEmpty());
+    const bool isNew = quotas != quotas_ || usesClaude_ != reading.usesClaude || isClaudeConnected_ != reading.isClaudeConnected || (!reading.antigravity.isEmpty() && antigravity_.isEmpty());
     quotas_ = quotas;
     usesClaude_ = reading.usesClaude;
+    isClaudeConnected_ = reading.isClaudeConnected;
     if (antigravity_.isEmpty() && !reading.antigravity.isEmpty()) {
         antigravity_ = {reading.antigravity};
     }

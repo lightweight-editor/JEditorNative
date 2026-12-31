@@ -39,6 +39,8 @@ public:
     void refreshSoon();
     const QList<AgentQuota>& quotas() const { return quotas_; }
     bool usesClaude() const { return usesClaude_; }
+    /// Claude Code 會在每次回答後把額度交給編輯器 / Claude Code passes its limits on to the editor after each answer.
+    bool isClaudeConnected() const { return isClaudeConnected_; }
 
     /// 這台電腦上有 Antigravity CLI / The Antigravity CLI is on this computer.
     bool hasAntigravity() const { return !antigravity_.isEmpty(); }
@@ -56,6 +58,7 @@ private:
     struct Reading {
         QList<AgentLimit> limits;
         bool usesClaude = false;
+        bool isClaudeConnected = false;
         QString antigravity;
     };
     using Answer = std::function<void(bool succeeded, const QByteArray& output)>;
@@ -71,6 +74,7 @@ private:
     std::shared_ptr<AgentLimitReader> reader_;
     QList<AgentQuota> quotas_;
     bool usesClaude_ = false;
+    bool isClaudeConnected_ = false;
     bool reading_ = false;
     bool again_ = false;
     bool forceRead_ = false;

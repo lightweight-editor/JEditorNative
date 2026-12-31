@@ -522,7 +522,9 @@ The same file supplies the agents and worktrees of Search Everywhere. `lastAnswe
 after it has stopped, and it is never stored.
 
 **What is left of the plans.** `core/AgentLimits` reads the limits from files: the end of Codex's newest logs, the `cachedUsageUtilization` part of
-Claude Code's `.claude.json`, and what Claude Code's status line reported through `JEditorMcp --claude-limits` (`<config>/claude-limits.json`). For
+Claude Code's `.claude.json`, and what Claude Code's status line reported through `JEditorMcp --claude-limits` (`<config>/claude-limits.json`).
+`MainWindow::connectClaudeLimits` adds that command to the user's `settings.json` after asking; `connectClaudeLimits` in core replaces only the
+command's text, so the order and the format of the file stay. For
 each agent, pool and window the newest report counts, until its reset. Antigravity keeps nothing, so `core/AgentLimitWatch` runs its own
 `agy usage` once the user agreed (`agents/askAntigravity`), every 10 minutes at most, in a `ProcessTree` that ends what it leaves behind, and keeps
 the answer in `<config>/antigravity-limits.json` for the other windows. Each window has one watch, which reads every minute on a worker and skips

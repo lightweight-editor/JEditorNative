@@ -9,6 +9,7 @@
 #include <QString>
 
 #include <functional>
+#include <optional>
 
 namespace je {
 
@@ -63,6 +64,11 @@ bool recordClaudeLimits(const QString& file, const QByteArray& statusLine);
 /// 貼進 Claude Code 設定檔的 statusLine；原本的指令接在後面，照樣收到同一份資料。
 /// The statusLine for Claude Code's settings. The command that was there follows and still receives the same data.
 QJsonObject claudeStatusLine(const QString& helper, const QJsonObject& current);
+/// 這份 Claude Code 設定已經會把額度交給編輯器 / These settings of Claude Code already pass the limits on to the editor.
+bool passesClaudeLimits(const QByteArray& settings);
+/// 把編輯器接到設定檔的狀態列，其他內容一個字都不動。看不懂的檔案沒有答案
+/// Connects the editor to the status line in the settings and leaves every other character alone. No answer for a file that cannot be understood.
+std::optional<QByteArray> connectClaudeLimits(const QByteArray& settings, const QString& helper);
 
 /// 從這台電腦上的檔案讀出所有額度。會讀檔，只在工作執行緒用；沒有變過的檔案不再讀。
 /// Reads every limit from files on this computer. For a worker thread, since it reads files. Files that did not change are not read again.
@@ -73,6 +79,8 @@ public:
     QList<AgentLimit> read(bool force = false);
     /// 這台電腦用過 Claude Code / Claude Code has been used on this computer.
     bool usesClaude() const;
+    /// Claude Code 的狀態列已經接上編輯器 / Claude Code's status line is connected to the editor.
+    bool isClaudeConnected() const;
 
 private:
     struct Known {

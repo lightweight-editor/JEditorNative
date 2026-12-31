@@ -2313,6 +2313,40 @@ private slots:
                       .arg(now.toString(Qt::ISODateWithMs)).arg(now.addDays(2).toSecsSinceEpoch()).toUtf8() + '\n');
         auto* watch = w.window.findChild<je::AgentLimitWatch*>();
         watch->refresh();
+    void theStatusLineIsConnectedOnRequest() {
+        const QString settings = qEnvironmentVariable("CLAUDE_CONFIG_DIR") + "/settings.json";
+        const QByteArray own = R"({"model": "opus", "statusLine": {"type": "command", "command": "my-line"}})";
+        write(settings, own);
+        QVERIFY(QDir().mkpath(qEnvironmentVariable("CLAUDE_CONFIG_DIR") + "/projects"));
+        Window w;
+        auto* offer = w.find<QToolButton>("claudeLimits");
+        QTRY_VERIFY_WITH_TIMEOUT(offer->isVisible(), kTimeoutMs);
+        const auto answer = [&w](const QString& choice) {
+            QTimer::singleShot(0, &w.window, [choice] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                QVERIFY(box != nullptr);
+                for (QAbstractButton* button : box->buttons()) {
+                    if (button->text().remove(u'&') == choice) {
+                        button->click();
+                        return;
+                    }
+                }
+                box->reject();
+                QFAIL("no such button");
+            });
+        };
+        answer("Cancel");
+        offer->click();
+        QCOMPARE(read(settings), own);
+        answer("Connect");
+        offer->click();
+        const QByteArray now = read(settings);
+        QVERIFY2(je::passesClaudeLimits(now), now.constData());
+        QVERIFY(now.startsWith("{\"model\": \"opus\", \"statusLine\": {\"type\": \"command\", \"command\": \""));
+        QVERIFY(now.contains("--claude-limits --pass-on | my-line"));
+        QTRY_VERIFY_WITH_TIMEOUT(!offer->isVisible(), kTimeoutMs);
+    }
+
         QTRY_COMPARE_WITH_TIMEOUT(watch->quotas().size(), 2, kTimeoutMs);
         QVERIFY(!ask->isVisible());
         QList<double> left;
