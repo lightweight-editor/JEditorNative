@@ -31,6 +31,10 @@ constexpr int kHashLength = 16;
 constexpr qint64 kMaxNewFileBytes = 4LL * 1024 * 1024;
 constexpr int kMaxNewFiles = 20000;
 constexpr int kMaxCheckpoints = 200;
+constexpr qsizetype kMaxLabelChars = 80;
+/// 標籤編碼後放在檔名裡，中文一個字要三個位元組，檔名最多 255 個字元
+/// The label is encoded into a file name of at most 255 characters, and a Chinese character takes three bytes.
+constexpr qsizetype kMaxLabelBytes = 120;
 constexpr int kMaxListBytes = 64 * 1024 * 1024;
 /// 剛寫好、樹還沒記下的物件不能清掉 / Objects just written, whose tree is not recorded yet, must survive cleaning.
 constexpr qint64 kFreshSeconds = 3600;
@@ -193,13 +197,26 @@ QString pointName(const Checkpoint& point) {
     return name;
 }
 
+QString pointLabel(const QString& text) {
+    QString label = text.simplified().left(kMaxLabelChars);
+    while (label.toUtf8().size() > kMaxLabelBytes) {
+        label.chop(1);
+    }
+    // 不留下半個字 / No half of a character is left behind.
+    if (!label.isEmpty() && label.back().isHighSurrogate()) {
+        label.chop(1);
+    }
+    return label;
+}
+
 QString objectsFolder(const CheckpointStore& store) {
     return store.isPrivate ? store.git.gitDir + QStringLiteral("/objects") : store.folder + QStringLiteral("/objects");
 }
 
-/// 檢查點用到的所有物件；讀不到的樹（使用者的倉庫已清掉它的內容）不算 / Every object the checkpoints use. A tree that can
-/// no longer be read, because the user's repository dropped its contents, does not count.
-QSet<QByteArray> usedObjects(const CheckpointStore& store, const QList<Checkpoint>& points) {
+/// 檢查點用到的所有物件；讀不到的樹（使用者的倉庫已清掉它的內容）不算。沒能問完時沒有值，這時不能清掉任何東西
+/// Every object the checkpoints use. A tree that can no longer be read, because the user's repository dropped its contents, does not count.
+/// There is no value when not every tree could be asked about, and then nothing may be swept.
+std::optional<QSet<QByteArray>> usedObjects(const CheckpointStore& store, const QList<Checkpoint>& points) {
     QSet<QByteArray> used;
     for (const Checkpoint& point : points) {
         const QByteArray tree = point.tree.toLatin1();
@@ -208,6 +225,9 @@ QSet<QByteArray> usedObjects(const CheckpointStore& store, const QList<Checkpoin
         }
         used.insert(tree);
         const GitOutput listed = runGitWorker(store.git, {"ls-tree", "-r", "-t", "-z", "--full-tree", point.tree}, {}, kMaxListBytes);
+        if (!listed.exited) {
+            return std::nullopt;
+        }
         for (const QByteArray& entry : listed.data.split('\0')) {
             const QList<QByteArray> fields = entry.left(entry.indexOf('\t')).split(' ');
             if (fields.size() == 3) {
@@ -218,13 +238,17 @@ QSet<QByteArray> usedObjects(const CheckpointStore& store, const QList<Checkpoin
     return used;
 }
 
-void sweepObjects(const CheckpointStore& store, const QSet<QByteArray>& used, const QDateTime& now) {
+bool sweepObjects(const CheckpointStore& store, const QList<Checkpoint>& points, const QDateTime& now) {
+    const std::optional<QSet<QByteArray>> used = usedObjects(store, points);
+    if (!used) {
+        return false;
+    }
     constexpr int kFanOut = 2;
     QDirIterator files(objectsFolder(store), QDir::Files, QDirIterator::Subdirectories);
     while (files.hasNext()) {
         const QFileInfo file = files.nextFileInfo();
         const QString folder = file.dir().dirName();
-        if (folder.size() == kFanOut && !used.contains((folder + file.fileName()).toLatin1())
+        if (folder.size() == kFanOut && !used->contains((folder + file.fileName()).toLatin1())
             && file.lastModified(QTimeZone::UTC).secsTo(now) > kFreshSeconds) {
             // git 把物件設成唯讀，Windows 上要先解除 / git makes objects read-only, which Windows refuses to delete.
             QFile object(file.absoluteFilePath());
@@ -232,6 +256,7 @@ void sweepObjects(const CheckpointStore& store, const QSet<QByteArray>& used, co
             object.remove();
         }
     }
+    return true;
 }
 
 qint64 folderBytes(const QString& folder) {
@@ -413,7 +438,7 @@ std::optional<Checkpoint> recordCheckpoint(const CheckpointStore& store, const Q
     if (!existing.isEmpty()) {
         stamp = std::max(stamp, existing.first().time.toMSecsSinceEpoch() + 1);
     }
-    const Checkpoint point{tree, QDateTime::fromMSecsSinceEpoch(stamp, QTimeZone::UTC), kind, label.simplified().left(80)};
+    const Checkpoint point{tree, QDateTime::fromMSecsSinceEpoch(stamp, QTimeZone::UTC), kind, pointLabel(label)};
     QFile file(QDir(pointsFolder(store)).filePath(pointName(point)));
     return file.open(QIODevice::WriteOnly) ? std::optional(point) : std::nullopt;
 }
@@ -429,14 +454,17 @@ void pruneCheckpoints(const CheckpointStore& store, int maxDays, qint64 maxBytes
         });
     };
     drop([&](const Checkpoint& point, qsizetype index) { return point.time.daysTo(now) > maxDays || index >= kMaxCheckpoints; });
-    sweepObjects(store, usedObjects(store, points), now);
+    // 換專案或關視窗會取消問到一半的 git；沒問完就留到下次再清 / Switching the project or closing the window cancels git half way. Then the
+    // sweep waits for the next time.
+    if (!sweepObjects(store, points, now)) {
+        return;
+    }
     // 還是太大就反覆丟掉較舊的一半 / Still too large: drop the older half, again and again.
     while (points.size() > 1 && folderBytes(objectsFolder(store)) > maxBytes && !(store.git.cancelled && store.git.cancelled->load())) {
         const qsizetype half = points.size() / 2;
         const qsizetype before = points.size();
         drop([half](const Checkpoint&, qsizetype index) { return index >= half; });
-        sweepObjects(store, usedObjects(store, points), now.addSecs(kFreshSeconds + 1));
-        if (points.size() == before) {
+        if (!sweepObjects(store, points, now.addSecs(kFreshSeconds + 1)) || points.size() == before) {
             break;
         }
     }

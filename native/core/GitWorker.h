@@ -22,6 +22,10 @@ struct GitOutput {
     bool ok = false;
     QByteArray data;
     QString error;
+    /// git 自己執行到結束；被取消、逾時、輸出太多或沒能啟動時為假，這時什麼都不能當成「沒有」
+    /// Git ran to its own end. False when it was cancelled, timed out, printed too much or never started, and then nothing may be taken as
+    /// absent.
+    bool exited = false;
 };
 
 /// Git 子程序使用目錄時共用，移除工作樹時獨占。持有鎖的期間要保留這個指標。

@@ -394,6 +394,54 @@ private slots:
         QVERIFY(je::checkpoints(store).contains(*reviewed));
     }
 
+    // 換專案或關視窗會取消清理問到一半的 git，那時不能把還在用的內容當成沒人用
+    // Switching the project or closing the window cancels git in the middle of cleaning. Contents in use must not pass for unused then.
+    void cleaningThatIsCutShortRemovesNothing() {
+        TestRepo repo;
+        repo.init();
+        repo.write("new.txt", "kept\n");
+        const je::CheckpointStore store = open(repo);
+        const QDateTime now = QDateTime::currentDateTimeUtc();
+        const QString tree = snapshot(store);
+        QVERIFY(je::recordCheckpoint(store, tree, je::Checkpoint::Kind::Reviewed, {}, now));
+        const auto kept = [&] {
+            const QList<je::TreeChange> changes = je::compareTrees(store, je::headTree(store), tree, nullptr);
+            const auto* added = changeOf(changes, "new.txt");
+            return added != nullptr && content(store, added->newBlob) == std::optional<QByteArray>("kept\n");
+        };
+        QVERIFY(kept());
+        store.git.cancelled->store(true);
+        je::pruneCheckpoints(store, 5, 1, now.addSecs(7200));
+        store.git.cancelled->store(false);
+        QVERIFY(kept());
+        // 使用者的倉庫清掉了某棵樹，不會讓其他過期的內容永遠留著 / A tree that the user's repository dropped does not keep expired contents for ever.
+        repo.write("new.txt", "expired\n");
+        const QString old = snapshot(store);
+        const QByteArray expired = changeOf(je::compareTrees(store, tree, old, nullptr), "new.txt")->newBlob;
+        QVERIFY(content(store, expired).has_value());
+        QVERIFY(je::recordCheckpoint(store, QString(40, u'1'), je::Checkpoint::Kind::Automatic, {}, now.addSecs(1)));
+        je::pruneCheckpoints(store, 5, 1024 * 1024, now.addSecs(7200));
+        QVERIFY(!content(store, expired).has_value());
+        QVERIFY(kept());
+    }
+
+    // 標籤寫在檔名裡；還原時的標籤是檔案路徑，中文路徑很容易就太長
+    // The label is part of a file name. For a revert it is the file's path, and a Chinese path easily gets too long.
+    void longLabelsStillFitIntoAFileName() {
+        TestRepo repo;
+        repo.init();
+        const je::CheckpointStore store = open(repo);
+        const QString tree = snapshot(store);
+        const QString faces = u'a' + QStringLiteral("\U0001F642").repeated(60);
+        for (const QString& label : {QString(80, QChar(0x5B57)), faces, QString(200, u'x')}) {
+            const auto point = je::recordCheckpoint(store, tree, je::Checkpoint::Kind::BeforeRevert, label);
+            QVERIFY(point.has_value());
+            QCOMPARE(je::checkpoints(store).first(), *point);
+            QVERIFY(!point->label.isEmpty() && label.startsWith(point->label));
+            QVERIFY(!point->label.back().isHighSurrogate());
+        }
+    }
+
     void handoffRequiresACompleteSnapshot() {
         TestRepo repo;
         repo.init();

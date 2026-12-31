@@ -90,7 +90,7 @@ GitOutput runGitWorker(const GitContext& context, const QStringList& arguments, 
     if (!ok && error.isEmpty()) {
         error = output;
     }
-    return {ok, output, QString::fromUtf8(error).trimmed()};
+    return {ok, output, QString::fromUtf8(error).trimmed(), true};
 }
 
 GitSnapshot readGitSnapshot(const GitContext& context) {
