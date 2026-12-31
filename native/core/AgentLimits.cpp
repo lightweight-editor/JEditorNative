@@ -5,6 +5,7 @@
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QRegularExpression>
 #include <QSaveFile>
 
 #include <algorithm>
@@ -124,6 +125,27 @@ std::optional<JsonSpan> memberOf(const QByteArray& json, const JsonSpan& object,
         ++at;
     }
     return std::nullopt;
+}
+
+/// Claude Code 在 Windows 用 Git Bash 執行狀態列，沒有引號的反斜線會被吃掉。正斜線在 PowerShell 也通，只有 cmd 會當成選項
+/// Claude Code runs the status line through Git Bash on Windows, which swallows backslashes outside quotes. Forward slashes work in PowerShell
+/// as well, and only cmd takes them for options.
+QString readableByBash(QString command) {
+#ifdef Q_OS_WIN
+    static const QRegularExpression cmd(QStringLiteral(R"(^\s*"?(?:[^\s"]*[\\/])?cmd(?:\.exe)?\b)"), QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression path(QStringLiteral(R"((?<![\w"'])(?:[A-Za-z]:|~)\\[^\s"'|&;<>]*)"));
+    static const QRegularExpression separators(QStringLiteral(R"(\\+)"));
+    if (command.contains(cmd)) {
+        return command;
+    }
+    qsizetype from = 0;
+    for (QRegularExpressionMatch match = path.match(command); match.hasMatch(); match = path.match(command, from)) {
+        const QString readable = match.captured().replace(separators, QStringLiteral("/"));
+        command.replace(match.capturedStart(), match.capturedLength(), readable);
+        from = match.capturedStart() + readable.size();
+    }
+#endif
+    return command;
 }
 
 QByteArray jsonString(const QString& text) {
@@ -268,7 +290,7 @@ QJsonObject claudeStatusLine(const QString& helper, const QJsonObject& current) 
     }
     QJsonObject line = current;
     line.insert("type", "command");
-    line.insert("command", before.isEmpty() ? program + QStringLiteral(" --claude-limits") : program + QStringLiteral(" --claude-limits --pass-on | ") + before);
+    line.insert("command", before.isEmpty() ? program + QStringLiteral(" --claude-limits") : program + QStringLiteral(" --claude-limits --pass-on | ") + readableByBash(before));
     return line;
 }
 

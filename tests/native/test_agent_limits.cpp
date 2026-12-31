@@ -181,12 +181,19 @@ private slots:
                                "  \"statusLine\": {\"padding\": 2, \"type\": \"command\", \"command\" : \"pwsh -File C:\\\\me\\\\line.ps1 \\\"a, b}\\\"\" },\r\n  \"apple\": [1, {\"x\": 2}]\r\n}\r\n";
         QByteArray expected = own;
         expected.replace("\"pwsh -File", "\"C:/je/JEditorMcp.exe --claude-limits --pass-on | pwsh -File");
+#ifdef Q_OS_WIN
+        expected.replace("C:\\\\me\\\\line.ps1", "C:/me/line.ps1");
+#endif
         QVERIFY(!je::passesClaudeLimits(own));
         QCOMPARE(connected(own), expected);
         QVERIFY(je::passesClaudeLimits(expected));
         QCOMPARE(connected(expected), expected);
         const QJsonObject line = QJsonDocument::fromJson(expected).object().value("statusLine").toObject();
+#ifdef Q_OS_WIN
+        const QString command = helper + " --claude-limits --pass-on | pwsh -File C:/me/line.ps1 \"a, b}\"";
+#else
         const QString command = helper + " --claude-limits --pass-on | pwsh -File C:\\me\\line.ps1 \"a, b}\"";
+#endif
         QCOMPARE(line.value("command").toString(), command);
         // 沒有狀態列、沒有檔案，或寫著空的 / Without a status line, without a file, or with an empty one.
         for (const QByteArray& settings : QList<QByteArray>{"{\"model\": \"opus\"}", "", "{}", "{\"statusLine\": null, \"model\": \"opus\"}", "{\"statusLine\": {}}"}) {
@@ -200,6 +207,23 @@ private slots:
             QVERIFY(!je::connectClaudeLimits(broken, helper));
         }
         QCOMPARE(je::UsageFolders::of({}, "C:/home").claudeSettings, QString("C:/home/.claude/settings.json"));
+    }
+
+    void theUsersCommandWorksInGitBashToo() {
+#ifndef Q_OS_WIN
+        QSKIP("only Windows paths need it");
+#else
+        const auto behind = [](const QString& command) {
+            return je::claudeStatusLine("C:/je/JEditorMcp.exe", {{"type", "command"}, {"command", command}}).value("command").toString().section(" | ", 1);
+        };
+        const QString pwsh = "pwsh -NoProfile -File C:\\Users\\me\\.claude\\line.ps1";
+        QCOMPARE(behind(pwsh), QString("pwsh -NoProfile -File C:/Users/me/.claude/line.ps1"));
+        QCOMPARE(behind("C:\\\\a\\\\b.exe ~\\x.json"), QString("C:/a/b.exe ~/x.json"));
+        // 引號裡的本來就通；其他的反斜線有別的意思；cmd 要反斜線 / Inside quotes they work already, others mean something else, and cmd needs them.
+        for (const QString& same : {QString("pwsh -File \"C:\\My Files\\line.ps1\""), QString("sed 's/\\s//'"), QString("jq -r .model\\.id"), QString("cmd /c C:\\me\\line.bat"), QString("~/.claude/line.sh")}) {
+            QCOMPARE(behind(same), same);
+        }
+#endif
     }
 
     void claudeCanConfirmTheSameQuotaAfterItWentStale() {

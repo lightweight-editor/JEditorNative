@@ -61,8 +61,9 @@ bool saveLimits(const QString& file, const QList<AgentLimit>& limits);
 inline constexpr char kClaudeLimitsFile[] = "claude-limits.json";
 inline constexpr char kAntigravityLimitsFile[] = "antigravity-limits.json";
 bool recordClaudeLimits(const QString& file, const QByteArray& statusLine);
-/// 貼進 Claude Code 設定檔的 statusLine；原本的指令接在後面，照樣收到同一份資料。
-/// The statusLine for Claude Code's settings. The command that was there follows and still receives the same data.
+/// 貼進 Claude Code 設定檔的 statusLine；原本的指令接在後面，照樣收到同一份資料。Windows 路徑改寫成 Git Bash 也讀得懂的。
+/// The statusLine for Claude Code's settings. The command that was there follows and still receives the same data. Its Windows paths are
+/// written so that Git Bash can read them too.
 QJsonObject claudeStatusLine(const QString& helper, const QJsonObject& current);
 /// 這份 Claude Code 設定已經會把額度交給編輯器 / These settings of Claude Code already pass the limits on to the editor.
 bool passesClaudeLimits(const QByteArray& settings);
