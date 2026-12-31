@@ -20,7 +20,7 @@ const editions = {
 const labels = {
     "zh-TW": {
         Tour: "功能導覽", Reels: "Reels", Feed: "動態消息", Stories: "限時動態", locale: "語言", contents: "章節",
-        Commands: "指令速查", commandNote: "繁體中文影片 · Windows 預設快捷鍵",
+        Commands: "指令速查", commandNote: "繁體中文影片 · Windows 開發版預設快捷鍵",
         commandSearch: "搜尋指令、快捷鍵、入口或時間",
         searchHint: "找功能、按鍵或時間", commandHint: "找指令、按鍵、入口或時間",
         search: "搜尋功能、快捷鍵或時間", clear: "清除搜尋", empty: "找不到相符的段落，請換個關鍵字。",
@@ -35,7 +35,7 @@ const labels = {
     },
     en: {
         Tour: "Feature tour", Reels: "Reels", Feed: "Feed", Stories: "Stories", locale: "Language", contents: "Chapters",
-        Commands: "Commands", commandNote: "Traditional Chinese video · Windows default shortcuts",
+        Commands: "Commands", commandNote: "Traditional Chinese video · Windows defaults (dev build)",
         commandSearch: "Search commands, keys, paths or times",
         searchHint: "Feature, key or time", commandHint: "Command, key or time",
         search: "Search features, shortcuts or times", clear: "Clear search", empty: "No scenes found. Try another keyword.",
@@ -51,7 +51,7 @@ const labels = {
     },
     "zh-CN": {
         Tour: "功能介绍", Reels: "Reels", Feed: "动态消息", Stories: "快拍", locale: "语言", contents: "章节",
-        Commands: "指令速查", commandNote: "繁体中文视频 · Windows 默认快捷键",
+        Commands: "指令速查", commandNote: "繁体中文视频 · Windows 开发版默认快捷键",
         commandSearch: "搜索指令、快捷键、入口或时间",
         searchHint: "找功能、按键或时间", commandHint: "找指令、按键、入口或时间",
         search: "搜索功能、快捷键或时间", clear: "清除搜索", empty: "找不到匹配的片段，请换个关键词。",

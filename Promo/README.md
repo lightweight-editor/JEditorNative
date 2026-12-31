@@ -44,7 +44,7 @@
 
 [開啟速查](index.html?film=Commands) · [播放繁中影片](Commands/JEditor-Native-Commands-zh-TW.mp4) · [三語指令表](Commands/JEditor-Native-Commands-zh-TW.md) · [封面](Commands/JEditor-Native-Commands-zh-TW.jpg) · [字幕](Commands/JEditor-Native-Commands-zh-TW.srt)
 
-只想知道怎麼跳回上一則審查提示？從 [00:08](index.html?film=Commands&t=00:08) 看 `Shift+H`。想用數字快速跳到書籤？從 [03:36](index.html?film=Commands&t=03:36) 看設定與跳轉。
+影片示範 Windows 開發版。從 [00:08](index.html?film=Commands&t=00:08) 看如何用 `Shift+H` 跳回上一則審查提示。如果你安裝的版本還沒有這個快捷鍵，選取標有 ⚠ 的檔案，再點差異上方的提示即可。想用數字快速跳到書籤？從 [03:36](index.html?film=Commands&t=03:36) 看設定與跳轉。
 
 影片長 12 分 48 秒，分成 96 段。每段用一個例子說明相關的指令、入口與 Windows 預設按鍵。暫停就能對照操作。指令表收錄 506 筆主視窗動作和 16 組審查、開發板操作。同一功能可能有多個入口。按 `Ctrl+F` 可用繁中、英文、簡中名稱或快捷鍵查找。
 
