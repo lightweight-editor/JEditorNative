@@ -16,6 +16,7 @@
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QSet>
 
 #include <algorithm>
@@ -57,19 +58,54 @@ bool walk(const QString& root, const std::atomic_bool& cancelled, const std::fun
     return true;
 }
 
-/// 裝套件、建置或測試時會再產生的 / Made again by installing packages, building or testing.
-bool canBeMadeAgain(const QString& path) {
-    static const QSet<QString> names{QStringLiteral("node_modules"), QStringLiteral(".venv"), QStringLiteral("venv"), QStringLiteral("env"), QStringLiteral("__pycache__"),
-                                     QStringLiteral("build"), QStringLiteral("dist"), QStringLiteral("out"), QStringLiteral("target"), QStringLiteral("bin"), QStringLiteral("obj"),
-                                     QStringLiteral(".tox"), QStringLiteral(".nox"), QStringLiteral(".mypy_cache"), QStringLiteral(".pytest_cache"), QStringLiteral(".ruff_cache"),
-                                     QStringLiteral(".cache"), QStringLiteral(".gradle"), QStringLiteral(".next"), QStringLiteral(".nuxt"), QStringLiteral(".turbo"),
-                                     QStringLiteral(".parcel-cache"), QStringLiteral("coverage"), QStringLiteral("htmlcov"), QStringLiteral(".coverage"),
-                                     QStringLiteral(".ds_store"), QStringLiteral("thumbs.db")};
+/// 名字本身就說明是工具產生的 / The name alone tells that a tool made it.
+bool isToolOutput(const QString& name, bool folder) {
+    static const QSet<QString> folders{QStringLiteral("node_modules"), QStringLiteral(".venv"), QStringLiteral("venv"), QStringLiteral("__pycache__"),
+                                       QStringLiteral(".tox"), QStringLiteral(".nox"), QStringLiteral(".mypy_cache"), QStringLiteral(".pytest_cache"),
+                                       QStringLiteral(".ruff_cache"), QStringLiteral(".cache"), QStringLiteral(".gradle"), QStringLiteral(".next"),
+                                       QStringLiteral(".nuxt"), QStringLiteral(".turbo"), QStringLiteral(".parcel-cache"), QStringLiteral("htmlcov")};
+    static const QSet<QString> files{QStringLiteral(".coverage"), QStringLiteral(".ds_store"), QStringLiteral("thumbs.db")};
     static const QStringList endings{QStringLiteral(".pyc"), QStringLiteral(".egg-info"), QStringLiteral(".tsbuildinfo")};
+    return (folder ? folders : files).contains(name) || std::any_of(endings.cbegin(), endings.cend(), [&name](const QString& ending) { return name.endsWith(ending); });
+}
+
+/// 這些名字也常是使用者自己的資料夾，要有證據才算建置產物：旁邊有會產生它的專案檔，或裡面有虛擬環境的設定
+/// People use these names for folders of their own too. They count as build output only with evidence: the project file that makes them lies
+/// beside them, or a virtual environment's settings lie inside.
+bool isBuildFolder(const QDir& root, const QString& path) {
+    static const QStringList native{QStringLiteral("CMakeLists.txt"), QStringLiteral("Makefile"), QStringLiteral("meson.build")};
+    static const QStringList web{QStringLiteral("package.json")};
+    static const QStringList python{QStringLiteral("pyproject.toml"), QStringLiteral("setup.py")};
+    static const QStringList dotnet{QStringLiteral("*.csproj"), QStringLiteral("*.fsproj"), QStringLiteral("*.vbproj"), QStringLiteral("*.vcxproj")};
+    static const QHash<QString, QStringList> makers{
+        {QStringLiteral("build"), native + web + python + QStringList{QStringLiteral("build.gradle"), QStringLiteral("build.gradle.kts")}},
+        {QStringLiteral("dist"), web + python},
+        {QStringLiteral("out"), web + QStringList{QStringLiteral("CMakeLists.txt")}},
+        {QStringLiteral("target"), {QStringLiteral("Cargo.toml"), QStringLiteral("pom.xml"), QStringLiteral("build.sbt")}},
+        {QStringLiteral("bin"), dotnet},
+        {QStringLiteral("obj"), dotnet},
+        {QStringLiteral("coverage"), web}};
+    const QFileInfo folder(root.filePath(QDir::cleanPath(path)));
+    const QString name = folder.fileName().toLower();
+    if (name == QLatin1String("env")) {
+        return QFileInfo::exists(folder.filePath() + QStringLiteral("/pyvenv.cfg"));
+    }
+    const auto maker = makers.constFind(name);
+    return maker != makers.cend() && !folder.dir().entryList(*maker, QDir::Files | QDir::Hidden).isEmpty();
+}
+
+/// 裝套件、建置或測試時會再產生的；資料夾以 / 結尾。名字含糊的只在整個資料夾都被忽略時才算
+/// Made again by installing packages, building or testing. A folder ends in '/'. One with an ambiguous name counts only when all of it is
+/// ignored.
+bool canBeMadeAgain(const QDir& root, const QString& path) {
+    const bool folder = path.endsWith(u'/');
     const QStringList parts = path.toLower().split(u'/', Qt::SkipEmptyParts);
-    return std::any_of(parts.cbegin(), parts.cend(), [](const QString& part) {
-        return names.contains(part) || std::any_of(endings.cbegin(), endings.cend(), [&part](const QString& ending) { return part.endsWith(ending); });
-    });
+    for (qsizetype i = 0; i < parts.size(); ++i) {
+        if (isToolOutput(parts[i], folder || i + 1 < parts.size())) {
+            return true;
+        }
+    }
+    return folder && isBuildFolder(root, path);
 }
 
 bool isSameFile(const QString& a, const QString& b) {
@@ -120,7 +156,7 @@ bool inspectIgnored(const GitContext& git, const QString& path, const QString& m
     const QDir main(mainPath);
     for (const QString& name : QString::fromUtf8(ignored.data).split(QChar(u'\0'), Qt::SkipEmptyParts)) {
         const QFileInfo entry(here.filePath(QDir::cleanPath(name)));
-        if (canBeMadeAgain(name) || isLink(entry)) {
+        if (canBeMadeAgain(here, name) || isLink(entry)) {
             continue;
         }
         const QFileInfo original(main.filePath(name));

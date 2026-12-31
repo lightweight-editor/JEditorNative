@@ -182,6 +182,7 @@ private slots:
         work.init();
         work.add("topic");
         work.commit("topic", "a.py");
+        work.commit("topic", "CMakeLists.txt");
         work.merge("topic");
         work.write("topic", ".env", "TOKEN=1");
         work.write("topic", "build/out.o", "object");
@@ -193,6 +194,33 @@ private slots:
         const je::WorktreeVerdict verdict = work.judge("topic");
         QCOMPARE(verdict.state, State::Finished);
         QCOMPARE(verdict.onlyHere, (QStringList{".env", "notes/"}));
+    }
+
+    // env、bin、out 也可能是使用者自己的檔案或資料夾，沒有證據就要列出來 / env, bin and out can be files and folders of the user's own. Without evidence
+    // they are listed.
+    void ambiguousNamesNeedEvidence() {
+        const WithWorktrees work;
+        work.init();
+        work.repo.write(".git/info/exclude", "env\nbin/\nout/\n");
+        const auto fill = [&work](const QString& branch) {
+            work.write(branch, "bin/tool.py", "written by hand");
+            work.write(branch, "build/notes.txt", "written by hand");
+            work.write(branch, "out/results.csv", "took a week");
+        };
+        work.add("own");
+        work.commit("own", "a.py");
+        work.merge("own");
+        fill("own");
+        work.write("own", "env", "PASSWORD=1");
+        QCOMPARE(work.judge("own").onlyHere, (QStringList{"env", "bin/", "build/", "out/"}));
+
+        work.add("built");
+        work.commit("built", "CMakeLists.txt");
+        work.commit("built", "app.csproj");
+        work.merge("built");
+        fill("built");
+        work.write("built", "env/pyvenv.cfg", "home = C:/Python");
+        QCOMPARE(work.judge("built").onlyHere, QStringList());
     }
 
     void linkedFoldersSurviveARemoval() {

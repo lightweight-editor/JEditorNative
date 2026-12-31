@@ -219,7 +219,8 @@ comments in the text, mostly parts of a template, are left out, and so is what g
 
 The others are listed too, in grey, with the reason why they stay. Below a finished worktree you see the files that Git ignores and that
 exist nowhere else, such as a changed `.env` or a folder with notes. Such a worktree is not ticked, so look at the files first. Folders that
-are made again, such as `.venv`, `node_modules` and `build`, are not mentioned.
+are made again, such as `.venv` and `node_modules`, are not mentioned. Names that may be your own, such as `build`, `out`, `bin` and `env`, are left
+out only with a matching project file beside them (`pyvenv.cfg` inside `env`).
 
 Choose **Refresh** to check the worktrees, merges, open windows, running agents and ignored files. The refreshed list starts with
 all boxes clear. If removal stopped, check the **State** column on that row. Point at the text for the full message.
