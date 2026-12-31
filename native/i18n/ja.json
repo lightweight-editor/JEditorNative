@@ -784,6 +784,7 @@
   "Claude API": "Claude API",
   "Claude can edit files after you approve": "承認すると Claude がファイルを編集できます",
   "Claude Code already passes its limits on to the editor. They arrive with its next answer, in any terminal.": "Claude Code はすでに上限をエディターに渡しています。どのターミナルでも、次に回答したときに更新されます。",
+  "Claude Code passes its limits on through another copy of the editor, which stops working when that copy is moved or deleted:\n%1\n\nUse this copy instead? Nothing else in %2 changes.": "Claude Code は現在、別の場所にあるエディターを通じて使用枠を渡しています。そのエディターを移動または削除すると機能しなくなります：\n%1\n\nこのエディターに切り替えますか？%2 のほかの内容は変わりません。",
   "Claude Code tells its status line how much of your plan is used. The editor can add itself to that line in %1.\n\nYour own status line keeps working, and nothing else in the file changes.": "Claude Code はプランの使用量をステータスラインに伝えます。エディターは %1 のステータスライン設定に自身を追加できます。\n\nあなたのステータスラインはそのまま動作し、ファイルのほかの内容は変わりません。",
   "Claude Code's Limits": "Claude Code の上限",
   "Claude declined this request.": "Claude はこのリクエストを辞退しました。",

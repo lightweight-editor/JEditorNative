@@ -224,3 +224,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261231-25 | 2026-12-31 | 正確讀到 Codex 的用量與額度，一鍵接上 Claude Code 的額度 | #done #agents #fix #i18n |
 | U-20261231-26 | 2026-12-31 | 修正一週審查找到的 14 個問題 | #done #review #git #lsp #mcp #fix #i18n |
 | U-20261231-27 | 2026-12-31 | 預設就列在 Windows 的「開啟檔案」裡 | #done #windows #i18n |
+| U-20261231-28 | 2026-12-31 | 編輯器搬走後，可以重新接上 Claude Code 的額度 | #done #agents #fix #i18n |

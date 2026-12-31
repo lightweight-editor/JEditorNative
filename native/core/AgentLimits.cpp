@@ -279,23 +279,45 @@ bool recordClaudeLimits(const QString& file, const QByteArray& statusLine) {
     return !changed || saveLimits(file, limits);
 }
 
+static QString statusLineCommand(const QByteArray& settings) {
+    return QJsonDocument::fromJson(settings).object().value("statusLine").toObject().value("command").toString();
+}
+
+static QRegularExpressionMatch helperIn(const QString& command) {
+    static const QRegularExpression helper(QStringLiteral(R"j((?|"([^"]+)"|'([^']+)'|([^\s"'|&;<>]+))(?=\s+--claude-limits\b))j"));
+    return helper.match(command);
+}
+
 QJsonObject claudeStatusLine(const QString& helper, const QJsonObject& current) {
     // 路徑用正斜線：Claude Code 在 Windows 透過 Git Bash 執行，反斜線會被吃掉
     // Forward slashes, since Claude Code runs this through Git Bash on Windows, which would swallow backslashes.
     const QString path = QDir::fromNativeSeparators(helper);
     const QString program = path.contains(u' ') ? u'"' + path + u'"' : path;
-    const QString before = current.value("command").toString();
-    if (before.contains(QLatin1StringView(kPassesLimits))) {
-        return current;
-    }
+    QString before = current.value("command").toString();
     QJsonObject line = current;
+    if (before.contains(QLatin1StringView(kPassesLimits))) {
+        if (const QRegularExpressionMatch old = helperIn(before); old.hasMatch()) {
+            line.insert("command", before.replace(old.capturedStart(), old.capturedLength(), program));
+        }
+        return line;
+    }
     line.insert("type", "command");
     line.insert("command", before.isEmpty() ? program + QStringLiteral(" --claude-limits") : program + QStringLiteral(" --claude-limits --pass-on | ") + readableByBash(before));
     return line;
 }
 
 bool passesClaudeLimits(const QByteArray& settings) {
-    return QJsonDocument::fromJson(settings).object().value("statusLine").toObject().value("command").toString().contains(QLatin1StringView(kPassesLimits));
+    return statusLineCommand(settings).contains(QLatin1StringView(kPassesLimits));
+}
+
+QString claudeLimitsHelper(const QByteArray& settings) {
+    return helperIn(statusLineCommand(settings)).captured(1);
+}
+
+bool receivesClaudeLimits(const QByteArray& settings) {
+    // 使用者自己改寫的路徑（~、環境變數）不去猜 / A path the user wrote another way (~, a variable) is not guessed at.
+    const QFileInfo helper(claudeLimitsHelper(settings));
+    return passesClaudeLimits(settings) && (!helper.isAbsolute() || helper.exists());
 }
 
 std::optional<QByteArray> connectClaudeLimits(const QByteArray& settings, const QString& helper) {
@@ -323,7 +345,7 @@ std::optional<QByteArray> connectClaudeLimits(const QByteArray& settings, const 
 
 bool AgentLimitReader::isClaudeConnected() const {
     QFile settings(folders_.claudeSettings);
-    return settings.size() <= kMaxStateBytes && settings.open(QIODevice::ReadOnly) && passesClaudeLimits(settings.readAll());
+    return settings.size() <= kMaxStateBytes && settings.open(QIODevice::ReadOnly) && receivesClaudeLimits(settings.readAll());
 }
 
 bool AgentLimitReader::usesClaude() const {

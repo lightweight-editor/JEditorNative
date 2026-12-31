@@ -784,6 +784,7 @@
   "Claude API": "Claude API",
   "Claude can edit files after you approve": "经你批准后，Claude 可以修改文件",
   "Claude Code already passes its limits on to the editor. They arrive with its next answer, in any terminal.": "Claude Code 已经会把额度交给编辑器。它在任何终端下一次回答时就会更新。",
+  "Claude Code passes its limits on through another copy of the editor, which stops working when that copy is moved or deleted:\n%1\n\nUse this copy instead? Nothing else in %2 changes.": "Claude Code 目前通过另一份编辑器交出额度，那一份移走或删除后就会失效：\n%1\n\n要改用这一份吗？%2 的其他内容不会改变。",
   "Claude Code tells its status line how much of your plan is used. The editor can add itself to that line in %1.\n\nYour own status line keeps working, and nothing else in the file changes.": "Claude Code 会把方案用了多少告诉它的状态栏。编辑器可以把自己加进 %1 的状态栏设置。\n\n你自己的状态栏照常工作，文件的其他内容不会变。",
   "Claude Code's Limits": "Claude Code 的额度",
   "Claude declined this request.": "Claude 拒绝了此请求。",

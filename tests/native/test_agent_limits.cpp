@@ -209,6 +209,35 @@ private slots:
         QCOMPARE(je::UsageFolders::of({}, "C:/home").claudeSettings, QString("C:/home/.claude/settings.json"));
     }
 
+    void aStatusLineOfAnotherCopyIsConnectedAgain() {
+        QTemporaryDir folder;
+        const auto settings = [](const QString& helper) {
+            const QString command = helper + " --claude-limits --pass-on | pwsh -File C:/me/line.ps1";
+            return QJsonDocument(QJsonObject{{"model", "opus"}, {"statusLine", QJsonObject{{"command", command}, {"type", "command"}}}}).toJson();
+        };
+        const QString spaced = folder.filePath("an editor/JEditorMcp.exe");
+        const QString plain = "C:/je/JEditorMcp.exe";
+        for (const QString& quoted : {u'"' + spaced + u'"', u'\'' + spaced + u'\''}) {
+            QCOMPARE(je::claudeLimitsHelper(settings(quoted)), spaced);
+            QCOMPARE(je::connectClaudeLimits(settings(quoted), plain).value_or("refused"), settings(plain));
+        }
+        QCOMPARE(je::claudeLimitsHelper(settings(plain)), plain);
+        QCOMPARE(je::connectClaudeLimits(settings(plain), spaced).value_or("refused"), settings(u'"' + spaced + u'"'));
+
+        // 編輯器搬走或刪掉後就收不到了 / Nothing arrives any more once the editor was moved or deleted.
+        const QByteArray connected = settings(u'"' + spaced + u'"');
+        QVERIFY(je::passesClaudeLimits(connected) && !je::receivesClaudeLimits(connected));
+        QVERIFY(QDir().mkpath(QFileInfo(spaced).path()));
+        QFile helper(spaced);
+        QVERIFY(helper.open(QIODevice::WriteOnly));
+        helper.close();
+        QVERIFY(je::receivesClaudeLimits(connected));
+        // 看不出在哪裡的不猜 / One whose place cannot be told is not guessed at.
+        QVERIFY(je::receivesClaudeLimits(settings("~/je/JEditorMcp.exe")));
+        QVERIFY(!je::receivesClaudeLimits("{}"));
+        QVERIFY(je::claudeLimitsHelper("{}").isEmpty());
+    }
+
     void theUsersCommandWorksInGitBashToo() {
 #ifndef Q_OS_WIN
         QSKIP("only Windows paths need it");

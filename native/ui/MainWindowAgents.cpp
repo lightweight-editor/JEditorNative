@@ -475,15 +475,19 @@ void MainWindow::connectClaudeLimits() {
     QFile settings(path);
     const QByteArray now = settings.open(QIODevice::ReadOnly) ? settings.readAll() : QByteArray();
     settings.close();
-    if (passesClaudeLimits(now)) {
+    const QFileInfo connected(claudeLimitsHelper(now));
+    const bool isElsewhere = connected.isAbsolute() && connected != QFileInfo(helper);
+    if (receivesClaudeLimits(now) && !isElsewhere) {
         QMessageBox::information(this, tr("Claude Code's Limits"),
                                  tr("Claude Code already passes its limits on to the editor. They arrive with its next answer, in any terminal."));
         return;
     }
-    QMessageBox box(QMessageBox::Question, tr("Claude Code's Limits"),
-                    tr("Claude Code tells its status line how much of your plan is used. The editor can add itself to that line in %1.\n\n"
-                       "Your own status line keeps working, and nothing else in the file changes.").arg(QDir::toNativeSeparators(path)),
-                    QMessageBox::Cancel, this);
+    const QString question = isElsewhere
+            ? tr("Claude Code passes its limits on through another copy of the editor, which stops working when that copy is moved or deleted:\n%1\n\n"
+                 "Use this copy instead? Nothing else in %2 changes.").arg(QDir::toNativeSeparators(connected.filePath()), QDir::toNativeSeparators(path))
+            : tr("Claude Code tells its status line how much of your plan is used. The editor can add itself to that line in %1.\n\n"
+                 "Your own status line keeps working, and nothing else in the file changes.").arg(QDir::toNativeSeparators(path));
+    QMessageBox box(QMessageBox::Question, tr("Claude Code's Limits"), question, QMessageBox::Cancel, this);
     box.setObjectName(QStringLiteral("claudeLimitsSetup"));
     const QAbstractButton* connects = box.addButton(tr("Connect"), QMessageBox::AcceptRole);
     const QAbstractButton* copies = box.addButton(tr("Copy the Setting"), QMessageBox::ActionRole);

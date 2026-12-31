@@ -2345,6 +2345,20 @@ private slots:
         QVERIFY(now.startsWith("{\"model\": \"opus\", \"statusLine\": {\"type\": \"command\", \"command\": \""));
         QVERIFY(now.contains("--claude-limits --pass-on | my-line"));
         QTRY_VERIFY_WITH_TIMEOUT(!offer->isVisible(), kTimeoutMs);
+
+        // 接上的那一份被刪掉後，按鈕會回來，再按一次就換成這一份
+        // Once the copy it was connected to is deleted, the button returns and connects this copy in its place.
+        const QString helper = je::claudeLimitsHelper(now);
+        QByteArray gone = now;
+        gone.replace(helper.toUtf8(), (qEnvironmentVariable("CLAUDE_CONFIG_DIR") + "/gone/JEditorMcp.exe").toUtf8());
+        QVERIFY(!helper.isEmpty() && gone != now);
+        write(settings, gone);
+        w.window.findChild<je::AgentLimitWatch*>()->refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(offer->isVisible(), kTimeoutMs);
+        answer("Connect");
+        offer->click();
+        QCOMPARE(read(settings), now);
+        QTRY_VERIFY_WITH_TIMEOUT(!offer->isVisible(), kTimeoutMs);
     }
 
     void limitsAreShownUntilTheyReset() {

@@ -67,8 +67,15 @@ bool recordClaudeLimits(const QString& file, const QByteArray& statusLine);
 QJsonObject claudeStatusLine(const QString& helper, const QJsonObject& current);
 /// 這份 Claude Code 設定已經會把額度交給編輯器 / These settings of Claude Code already pass the limits on to the editor.
 bool passesClaudeLimits(const QByteArray& settings);
-/// 把編輯器接到設定檔的狀態列，其他內容一個字都不動。看不懂的檔案沒有答案
-/// Connects the editor to the status line in the settings and leaves every other character alone. No answer for a file that cannot be understood.
+/// 狀態列用來交出額度的輔助程式；沒接上或看不出來時是空的。
+/// The helper that the status line passes the limits on with; empty when it is not connected or cannot be told.
+QString claudeLimitsHelper(const QByteArray& settings);
+/// 已經接上，而且那個輔助程式還在。編輯器搬走或刪掉後要重新接上。
+/// Connected, and the helper is still there. After the editor was moved or deleted it has to be connected again.
+bool receivesClaudeLimits(const QByteArray& settings);
+/// 把編輯器接到設定檔的狀態列，其他內容一個字都不動。已經接在別的輔助程式時換成這一個。看不懂的檔案沒有答案
+/// Connects the editor to the status line in the settings and leaves every other character alone. A status line that uses another helper
+/// changes to this one. No answer for a file that cannot be understood.
 std::optional<QByteArray> connectClaudeLimits(const QByteArray& settings, const QString& helper);
 
 /// 從這台電腦上的檔案讀出所有額度。會讀檔，只在工作執行緒用；沒有變過的檔案不再讀。
