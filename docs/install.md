@@ -30,19 +30,22 @@ If you move the editor, start it from the new location and enable the option aga
 
 ### Open md, html and other files with JEditor Native
 
-1. In **Settings › General**, select **Show JEditor Native in “Open with” and Default apps** and click **Apply**.
-2. To open a file once, right-click it in File Explorer and choose **JEditor Native** under **Open with**.
-3. To open a type on a double-click, click **Choose Default Apps…** and pick **JEditor Native** for `.md`, `.html` or any other type in Windows Settings.
+The first time you start the editor, it adds itself to Windows' **Open with** menu and **Default apps**, and a notification tells you so.
+
+- To open a file once, right-click it in File Explorer and choose **JEditor Native** under **Open with**.
+- To open a type on a double-click, click **Choose Default Apps…** in **Settings › General** and pick **JEditor Native** for `.md`, `.html` or any other type in Windows Settings.
+- To take the editor off the list, clear **Show JEditor Native in “Open with” and Default apps** in **Settings › General** and click **Apply**. It stays off until you select it again.
 
 File types that already have a default app keep it, because Windows only accepts a default that you pick yourself. A type with no
 default app may open in JEditor Native on a double-click right away.
 
 The list covers every extension of the enabled language plugins, such as `.py`, `.md`, `.html`, `.json`, `.yml` and `.ts`,
 plus `.txt`, `.log`, `.diff`, `.patch` and `.env`. `.bat` and `.cmd` are left out so that a double-click still runs them.
-After you install a language plugin, open the settings and click **Apply** again to update the list.
+After you install a language plugin, the list is updated the next time the editor starts.
 
-This also applies to your Windows account only. If you move the editor, enable the option again from the new location. Before
-deleting the editor, clear the option and click **Apply**.
+This also applies to your Windows account only. If you move the editor, start it once from the new location. With several copies,
+the one that is listed stays listed; select the option in another copy to switch. Before deleting the editor, clear the option and
+click **Apply**. The editor does not add itself when it runs from source or with `JEDITOR_CONFIG_DIR` set.
 
 ### Test the top-level menu on Windows 11
 

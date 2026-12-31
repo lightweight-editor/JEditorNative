@@ -17,6 +17,8 @@ public:
 
     /// 登記的是這一份程式 / The registration belongs to this copy of the program.
     bool isEnabled() const;
+    /// 登記屬於別處另一份還存在的程式 / The registration belongs to a copy elsewhere that still exists.
+    bool belongsToAnotherCopy() const;
     /// 已登記的副檔名，不含點，依字母排序 / The registered extensions without the dot, sorted.
     QStringList extensions() const;
     /// 取代之前的登記，包括另一份程式留下的 / Replaces an earlier registration, another copy's included.
@@ -24,6 +26,8 @@ public:
     /// 只移除屬於這一份程式的登記 / Removes the registration only when it belongs to this copy.
     bool disable() const;
 
+    /// 在「預設應用程式」裡的說明 / The description in Default apps.
+    static QString description();
     /// Windows 設定裡這個程式的預設應用程式頁面 / This program's page under Default apps in Windows Settings.
     static QUrl defaultAppsPage();
 

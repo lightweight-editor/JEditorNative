@@ -2,6 +2,8 @@
 #include "ui/ExplorerExtension.h"
 #include "ui/ExplorerMenu.h"
 #include "ui/FileAssociations.h"
+#include "ui/NotificationCenter.h"
+#include "ui/OpenWithDefault.h"
 #include "ui/SettingsDialog.h"
 
 #include <QCheckBox>
@@ -17,6 +19,11 @@
 #include <qt_windows.h>
 
 namespace {
+
+constexpr int kChildMs = 90000;
+constexpr int kStartMs = 30000;
+// 比啟動後的等待長一點 / A little longer than the wait after a start.
+constexpr int kStaysOffMs = 4000;
 
 /// 這個行程的 HKCU 只指向測試專用的機碼，真正的檔案總管不受影響。只能在子行程裡用。
 /// Points this process's HKCU at a key of its own, so the real File Explorer stays untouched. For child processes only.
@@ -104,8 +111,8 @@ private slots:
         QVERIFY(QDir().mkpath(QFileInfo(path).path()));
         QVERIFY(QFile::copy(QCoreApplication::applicationFilePath(), path));
         QProcess child;
-        child.start(path, {"isolatedSettings", "isolatedOpenWith"});
-        QVERIFY(child.waitForFinished());
+        child.start(path, {"isolatedSettings", "isolatedOpenWith", "isolatedStart"});
+        QVERIFY(child.waitForFinished(kChildMs));
         const QByteArray output = child.readAllStandardOutput() + child.readAllStandardError();
         QVERIFY2(child.exitStatus() == QProcess::NormalExit && child.exitCode() == 0, output.constData());
     }
@@ -168,12 +175,14 @@ private slots:
         const IsolatedRegistry registry;
         QVERIFY(registry.ready());
         const je::FileAssociations associations(exe);
+        je::open_with::setWanted(true);
         je::GeneralSettingsPage page;
         auto* box = page.findChild<QCheckBox*>("openWith");
         auto* choose = page.findChild<QPushButton*>("defaultApps");
         QVERIFY(box && choose && !box->isChecked() && !choose->isEnabled());
         page.apply();
-        QVERIFY(!associations.isEnabled());
+        // 沒改勾選就不算拒絕 / Applying without touching the box does not count as a refusal.
+        QVERIFY(!associations.isEnabled() && je::open_with::isWanted());
         box->click();
         QVERIFY(!associations.isEnabled() && !choose->isEnabled());
         page.apply();
@@ -189,6 +198,60 @@ private slots:
         page.apply();
         QVERIFY(!associations.isEnabled() && !choose->isEnabled());
         QVERIFY(associations.extensions().isEmpty());
+        QVERIFY(!je::open_with::isWanted());
+        box->click();
+        page.apply();
+        QVERIFY(associations.isEnabled() && je::open_with::isWanted());
+    }
+
+    void isolatedStart() {
+        const QString exe = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
+        QWidget window;
+        je::NotificationCenter center(&window);
+        if (!je::ExplorerMenu(exe).isAvailable()) {
+            return;
+        }
+        const IsolatedRegistry registry;
+        QVERIFY(registry.ready());
+        const je::FileAssociations associations(exe);
+        je::open_with::setWanted(true);
+        je::open_with::start(&window);
+        QVERIFY(!associations.isEnabled());
+        QTRY_COMPARE_WITH_TIMEOUT(center.log().entries().size(), 1, kStartMs);
+        QVERIFY(associations.isEnabled() && associations.extensions().contains("md"));
+        // 從通知關掉後，下次啟動不會加回去 / Turned off from the notification, it stays off at the next start.
+        center.runAction(center.log().entries().constFirst().id, 1);
+        QVERIFY(!associations.isEnabled() && !je::open_with::isWanted());
+        je::open_with::start(&window);
+        QTest::qWait(kStaysOffMs);
+        QVERIFY(!associations.isEnabled());
+        QCOMPARE(center.log().entries().size(), 1);
+    }
+
+    void theFirstStartRegistersUnlessAnotherCopyDoes() {
+        const QString base = QStringLiteral("Software\\JEditorNativeTest-") + QUuid::createUuid().toString();
+        const auto cleanup = qScopeGuard([&] { RegDeleteTreeW(HKEY_CURRENT_USER, base.toStdWString().c_str()); });
+        QTemporaryDir folder;
+        const QString installed = folder.filePath("installed/JEditorNative.exe");
+        QVERIFY(QDir().mkpath(QFileInfo(installed).path()));
+        QVERIFY(QFile::copy(QCoreApplication::applicationFilePath(), installed));
+        const je::FileAssociations first(installed, base);
+        QVERIFY(je::open_with::registerIfNeeded(first, {"html", "md"}, "說明"));
+        QVERIFY(first.isEnabled());
+        // 只有第一次要通知；之後只補上新的類型 / Only the first time is announced; later starts just add new types.
+        QVERIFY(!je::open_with::registerIfNeeded(first, {"html", "md"}, "說明"));
+        QVERIFY(!je::open_with::registerIfNeeded(first, {"html", "kt", "md"}, "說明"));
+        QCOMPARE(first.extensions(), QStringList({"html", "kt", "md"}));
+
+        const je::FileAssociations other(folder.filePath("dist/JEditorNative.exe"), base);
+        QVERIFY(!first.belongsToAnotherCopy() && other.belongsToAnotherCopy());
+        QVERIFY(!je::open_with::registerIfNeeded(other, {"md"}, "說明"));
+        QVERIFY(first.isEnabled() && !other.isEnabled());
+        // 原本的程式搬走或刪掉後，由現在這一份接手 / Once the old copy is moved or deleted, the current one takes over.
+        QVERIFY(QFile::remove(installed));
+        QVERIFY(je::open_with::registerIfNeeded(other, {"md"}, "說明"));
+        QVERIFY(other.isEnabled());
+        QCOMPARE(other.extensions(), QStringList("md"));
     }
 
     void registeredTypesShareTheListWithOtherPrograms() {

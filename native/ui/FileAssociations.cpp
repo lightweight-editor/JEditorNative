@@ -2,7 +2,9 @@
 
 #include "ui/WindowsRegistry.h"
 
+#include <QCoreApplication>
 #include <QDir>
+#include <QFileInfo>
 #include <QScopeGuard>
 #include <shlobj.h>
 
@@ -75,6 +77,11 @@ bool FileAssociations::isEnabled() const {
     const auto name = QString::fromLatin1(kApplicationName).toStdWString();
     return isOwner() && readText(HKEY_CURRENT_USER, command.c_str(), nullptr).compare(openCommand(executable_), Qt::CaseInsensitive) == 0
            && !readText(HKEY_CURRENT_USER, key(QLatin1StringView(kRegisteredKey)).c_str(), name.c_str()).isEmpty();
+}
+
+bool FileAssociations::belongsToAnotherCopy() const {
+    const QString owner = readText(HKEY_CURRENT_USER, key(QLatin1StringView(kProgIdKey)).c_str(), kOwner);
+    return !owner.isEmpty() && owner.compare(executable_, Qt::CaseInsensitive) != 0 && QFileInfo::exists(owner);
 }
 
 QStringList FileAssociations::extensions() const {
@@ -171,6 +178,10 @@ bool FileAssociations::removeAll() const {
               && isGone(RegDeleteTreeW(HKEY_CURRENT_USER, key(QLatin1StringView(kProgIdKey)).c_str()));
     removeIfEmpty(key(QLatin1StringView(kProductKey)));
     return success;
+}
+
+QString FileAssociations::description() {
+    return QCoreApplication::translate("je::GeneralSettingsPage", "Review, debug and take over the code that AI writes");
 }
 
 QUrl FileAssociations::defaultAppsPage() {

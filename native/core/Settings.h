@@ -18,6 +18,8 @@ inline constexpr char kWindowState[] = "window/state";
 inline constexpr char kAgentsOpen[] = "window/agentsOpen";
 /// 可以執行 agy usage 問 Antigravity 的額度 / May run agy usage to ask Antigravity for its limits.
 inline constexpr char kAskAntigravity[] = "agents/askAntigravity";
+/// 列在 Windows 的「開啟檔案」裡，預設開 / Listed under Windows' "Open with"; on by default.
+inline constexpr char kOpenWith[] = "windows/openWith";
 inline constexpr char kLastProject[] = "project/last";
 inline constexpr char kOpenFiles[] = "project/openFiles";
 inline constexpr char kRecentFiles[] = "project/recentFiles";

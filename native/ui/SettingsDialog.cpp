@@ -13,6 +13,7 @@
 #include "ui/ExplorerExtension.h"
 #include "ui/ExplorerMenu.h"
 #include "ui/FileAssociations.h"
+#include "ui/OpenWithDefault.h"
 #include <QApplication>
 #include <QDesktopServices>
 #include <QOperatingSystemVersion>
@@ -422,8 +423,10 @@ void GeneralSettingsPage::applyOpenWith() {
     if (wanted == initialOpenWith_ && (!wanted || associations.extensions() == extensions)) {
         return;
     }
-    const bool success = wanted ? associations.enable(extensions, tr("Review, debug and take over the code that AI writes"))
+    const bool success = wanted ? associations.enable(extensions, FileAssociations::description())
                                 : associations.disable();
+    // 記住選擇，關掉之後下次啟動才不會又加回去 / The choice is kept, so that turning it off lasts beyond the next start.
+    open_with::setWanted(wanted);
     initialOpenWith_ = associations.isEnabled();
     openWith_->setChecked(initialOpenWith_);
     defaultApps_->setEnabled(initialOpenWith_);

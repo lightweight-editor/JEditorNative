@@ -75,8 +75,10 @@ The same page uses `ui/FileAssociations` to list the editor under Windows' "Open
 `JEditorNative.File`, `HKCU\Software\JEditorNative\Capabilities` with its entry in `RegisteredApplications`, and an
 `OpenWithProgids` value for each extension from `openableExtensions` (enabled language plugins plus plain text, without batch
 files). It never writes a default: Windows accepts only the user's own choice, so a button opens
-`ms-settings:defaultapps`. A type without a default can still resolve to the editor. Applying the page
-again brings the list up to date with the language plugins.
+`ms-settings:defaultapps`. A type without a default can still resolve to the editor.
+This is on by default: three seconds after a start, `ui/OpenWithDefault` registers on a worker thread, brings the list up to date
+with the language plugins and posts a notification the first time. It does nothing when `windows/openWith` is false (the user turned
+it off), when another copy that still exists owns the registration, when `JEDITOR_CONFIG_DIR` is set, or in an unattended run.
 The optional Windows 11 test MSIX in `native/explorer` registers an `IExplorerCommand` for files.
 Windows hosts the COM DLL in a surrogate process. It checks the same per-user registration and passes
 one file path directly to the editor. Windows builds use the `explorer_msix` target before packaging.

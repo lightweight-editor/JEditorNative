@@ -14,6 +14,9 @@
 #include "ui/Theme.h"
 #include "ui/TrayIcon.h"
 #include "ui/WindowChrome.h"
+#ifdef Q_OS_WIN
+#include "ui/OpenWithDefault.h"
+#endif
 
 #include <QAction>
 #include <QMenu>
@@ -208,7 +211,15 @@ void showWindow(MainWindow& window, const LaunchRequest& request) {
             }
             QCoreApplication::exit(0);
         });
+        return;
     }
+#ifdef Q_OS_WIN
+    // 另指設定資料夾時多半是可攜式安裝或測試，不改這個 Windows 帳號
+    // With a settings folder of its own this is mostly a portable installation or a test, which leaves the Windows account alone.
+    if (!qEnvironmentVariableIsSet("JEDITOR_CONFIG_DIR")) {
+        open_with::start(&window);
+    }
+#endif
 }
 
 }  // namespace
