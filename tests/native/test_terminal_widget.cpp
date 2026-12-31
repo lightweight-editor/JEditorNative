@@ -124,6 +124,29 @@ private slots:
         QCOMPARE(done.first().first().toInt(), kInputConfirmed);
     }
 
+    /// 接續多個代理時一次開好幾個分頁，被蓋住的也要馬上執行 / Continuing several agents opens several tabs at once, and the covered ones have to run at once too.
+    void terminalsOpenedTogetherAllStart() {
+        QTemporaryDir project;
+        je::TerminalPanel panel;
+        panel.resize(900, 300);
+        panel.show();
+        const auto env = QProcessEnvironment::systemEnvironment();
+        QList<je::TerminalWidget*> terminals;
+        for (const char* name : {"first", "second", "third"}) {
+            terminals.append(panel.openCommand(interactive(), project.path(), env, name));
+        }
+        QCOMPARE(panel.currentTerminal(), terminals.last());
+        for (je::TerminalWidget* terminal : std::as_const(terminals)) {
+            QTRY_VERIFY_WITH_TIMEOUT(terminal->processId() > 0, kTimeoutMs);
+        }
+        for (je::TerminalWidget* terminal : std::as_const(terminals)) {
+            QSignalSpy done(terminal, &je::TerminalWidget::finished);
+            terminal->sendText(QStringLiteral("snow-雪\r"));
+            QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, kTimeoutMs);
+            QCOMPARE(done.first().first().toInt(), kInputConfirmed);
+        }
+    }
+
     /// 拖進來的檔案變成路徑，檔案留在原處；網址不收 / Dropped files turn into their path and stay where they are; web addresses are not taken.
     void droppedFilesArriveAsPaths() {
         QTemporaryDir project;

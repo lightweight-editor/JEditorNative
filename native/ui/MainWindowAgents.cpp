@@ -392,7 +392,7 @@ AgentHandoffDialog* MainWindow::handoffDialog() {
             }
         });
         connect(handoff_, &AgentHandoffDialog::locationRequested, this,
-                [this](const QString& path, int line) { openLocation(path, {line, 1}); });
+                [this](const QString& path, int line) { openLocation(path, {line - 1, 0}); });
         connect(handoff_, &AgentHandoffDialog::compareRequested, git_, &GitIntegration::showWorktrees);
         connect(handoff_, &AgentHandoffDialog::testsRequested, this, [this] { showToolPanel(tests_); });
         connect(handoff_, &AgentHandoffDialog::reviewRequested, this, [this](const HandoffReceipt& receipt) {

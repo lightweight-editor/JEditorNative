@@ -23,6 +23,7 @@
 #include "ui/AgentPanel.h"
 #include "ui/AgentUsageView.h"
 #include "ui/AgentWatch.h"
+#include "ui/CodeEditor.h"
 #include "ui/MainWindow.h"
 #include "ui/NotificationCenter.h"
 #include "ui/ReviewPanel.h"
@@ -349,6 +350,22 @@ private slots:
         }
         QFile::remove(QDir(je::configDirectory()).filePath("agent-usage.json"));
         QFile::remove(QDir(je::configDirectory()).filePath(je::kClaudeLimitsFile));
+    }
+
+    // 對話框裡的行號從 1 開始，編輯器從 0 開始 / Lines count from 1 in the dialog and from 0 in the editor.
+    void aCommentsPlaceOpensAtItsLine() {
+        Window w;
+        const QString path = w.root + "/place.txt";
+        write(path, "one\ntwo\nthree\nfour\n");
+        const je::CodeEditor* editor = w.window.openFile(path);
+        QVERIFY(editor != nullptr);
+        w.find<QToolButton>("agentHandoff")->click();
+        auto* draft = w.window.findChild<je::AgentHandoffDialog*>();
+        QVERIFY(draft != nullptr);
+        emit draft->locationRequested(path, 3);
+        QCOMPARE(editor->textCursor().blockNumber(), 2);
+        QCOMPARE(editor->textCursor().positionInBlock(), 0);
+        draft->reject();
     }
 
     void scopeAgreementChangesOnlyThePreviewUntilSaved() {
@@ -2296,23 +2313,6 @@ private slots:
         QVERIFY(w.find<QToolButton>("claudeLimits")->isVisible());
     }
 
-    void limitsAreShownUntilTheyReset() {
-        const QDateTime now = QDateTime::currentDateTimeUtc();
-        const QByteArray status = QStringLiteral(R"({"rate_limits":{"five_hour":{"used_percentage":91.2,"resets_at":%1},"seven_day":{"used_percentage":40,"resets_at":%2}}})")
-                                      .arg(now.addSecs(3600).toSecsSinceEpoch()).arg(now.addSecs(-60).toSecsSinceEpoch()).toUtf8();
-        write(qEnvironmentVariable("CLAUDE_CONFIG_DIR") + "/projects/p/s1.jsonl", claudeReply("a", "C:/x", "claude-opus-5-6", 5));
-        Window w;
-        auto* strip = w.window.findChild<je::AgentLimitStrip*>();
-        auto* ask = w.find<QToolButton>("claudeLimits");
-        QTRY_VERIFY_WITH_TIMEOUT(ask->isVisible(), kTimeoutMs);
-        QVERIFY(strip->isHidden());
-        QVERIFY(je::recordClaudeLimits(QDir(je::configDirectory()).filePath(je::kClaudeLimitsFile), status));
-        // Codex 同時也有，兩個一起顯示 / Codex has some as well, and both are shown at once.
-        write(qEnvironmentVariable("CODEX_HOME") + "/sessions/2026/12/25/rollout-1.jsonl",
-              QStringLiteral(R"j({"timestamp":"%1","type":"event_msg","payload":{"type":"token_count","rate_limits":{"limit_name":null,"primary":{"used_percent":25,"window_minutes":10080,"resets_at":%2}}}})j")
-                      .arg(now.toString(Qt::ISODateWithMs)).arg(now.addDays(2).toSecsSinceEpoch()).toUtf8() + '\n');
-        auto* watch = w.window.findChild<je::AgentLimitWatch*>();
-        watch->refresh();
     void theStatusLineIsConnectedOnRequest() {
         const QString settings = qEnvironmentVariable("CLAUDE_CONFIG_DIR") + "/settings.json";
         const QByteArray own = R"({"model": "opus", "statusLine": {"type": "command", "command": "my-line"}})";
@@ -2347,6 +2347,23 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!offer->isVisible(), kTimeoutMs);
     }
 
+    void limitsAreShownUntilTheyReset() {
+        const QDateTime now = QDateTime::currentDateTimeUtc();
+        const QByteArray status = QStringLiteral(R"({"rate_limits":{"five_hour":{"used_percentage":91.2,"resets_at":%1},"seven_day":{"used_percentage":40,"resets_at":%2}}})")
+                                      .arg(now.addSecs(3600).toSecsSinceEpoch()).arg(now.addSecs(-60).toSecsSinceEpoch()).toUtf8();
+        write(qEnvironmentVariable("CLAUDE_CONFIG_DIR") + "/projects/p/s1.jsonl", claudeReply("a", "C:/x", "claude-opus-5-6", 5));
+        Window w;
+        auto* strip = w.window.findChild<je::AgentLimitStrip*>();
+        auto* ask = w.find<QToolButton>("claudeLimits");
+        QTRY_VERIFY_WITH_TIMEOUT(ask->isVisible(), kTimeoutMs);
+        QVERIFY(strip->isHidden());
+        QVERIFY(je::recordClaudeLimits(QDir(je::configDirectory()).filePath(je::kClaudeLimitsFile), status));
+        // Codex 同時也有，兩個一起顯示 / Codex has some as well, and both are shown at once.
+        write(qEnvironmentVariable("CODEX_HOME") + "/sessions/2026/12/25/rollout-1.jsonl",
+              QStringLiteral(R"j({"timestamp":"%1","type":"event_msg","payload":{"type":"token_count","rate_limits":{"limit_name":null,"primary":{"used_percent":25,"window_minutes":10080,"resets_at":%2}}}})j")
+                      .arg(now.toString(Qt::ISODateWithMs)).arg(now.addDays(2).toSecsSinceEpoch()).toUtf8() + '\n');
+        auto* watch = w.window.findChild<je::AgentLimitWatch*>();
+        watch->refresh();
         QTRY_COMPARE_WITH_TIMEOUT(watch->quotas().size(), 2, kTimeoutMs);
         QVERIFY(!ask->isVisible());
         QList<double> left;

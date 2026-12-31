@@ -336,6 +336,11 @@ QString TerminalPanel::nextShellTitle(const QString& base) const {
 
 void TerminalPanel::addTerminal(QWidget* page, TerminalWidget* terminal, const QString& title, bool closeOnExit) {
     terminal->setProperty(kCloseOnExitProperty, closeOnExit);
+    // 一次開好幾個時，前一個還沒啟動就會被蓋住，要點開分頁才會動，所以先讓它啟動
+    // When several are opened at once, the one before would be covered before it started and would wait until its tab is selected.
+    if (TerminalWidget* covered = currentTerminal()) {
+        covered->startPending();
+    }
     const int index = tabs_->addTab(page, title);
     tabs_->setCurrentIndex(index);
     updateEmptyState();

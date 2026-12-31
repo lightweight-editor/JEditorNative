@@ -37,6 +37,9 @@ public:
     /// terminal gets the right size.
     void start(const std::optional<QStringList>& command, const QString& workingDirectory,
                const QProcessEnvironment& environment);
+    /// 看得見才知道大小，所以 start 之後要等到顯示才真的啟動；快被別的分頁蓋住時可以提早呼叫
+    /// The size is known only while it is visible, so after start the program waits until then. Can be called early, before another tab covers it.
+    void startPending();
     bool isRunning() const;
     qint64 processId() const;
     /// 把文字當成鍵盤輸入送給程式（Python Console 執行選取的程式碼用）/ Send text to the program as typed input.
@@ -102,7 +105,6 @@ private:
         QColor background;
     };
 
-    void startPending();
     void onScreenChanged(const std::shared_ptr<const VtScreen>& screen, DirtyRegion dirty);
     void onFinished(int exitCode);
     void appendMessage(const QString& text);
