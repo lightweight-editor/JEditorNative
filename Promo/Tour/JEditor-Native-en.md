@@ -1,6 +1,6 @@
 # JEditor Native · Feature tour
 
-[Watch the video](JEditor-Native-en.mp4) · [All videos](../README.md) · [Download JEditor Native](https://github.com/lightweight-editor/JEditorNative/releases/latest)
+[All videos](../README.md) · [Download JEditor Native](https://github.com/lightweight-editor/JEditorNative/releases/latest)
 
 The video uses on-screen explanations and instrumental music. The shortcuts below use the default Windows keymap.
 

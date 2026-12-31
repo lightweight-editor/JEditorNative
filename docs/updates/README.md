@@ -219,3 +219,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261231-20 | 2026-12-31 | 減少審查 Python 測試檔時比對關鍵字的 CPU 時間 | #done #review #python #perf |
 | U-20261231-21 | 2026-12-31 | 同名測試少了一項，提示會列出完整的巢狀類別名稱 | #done #review #python #fix |
 | U-20261231-22 | 2026-12-31 | 標明指令速查示範 Windows 開發版 | #done #docs #video |
+| U-20261231-23 | 2026-12-31 | 影片移出倉庫，只留在本機 | #done #docs #video |

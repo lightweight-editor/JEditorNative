@@ -24,6 +24,12 @@ compilation-report.xml
 /src/jeditor_native/JEditorMcp
 /src/jeditor_native/JEditorShare
 
+# 影片只放在本機，不進倉庫 / Videos stay on the computer, outside the repository
+*.mp4
+*.mov
+*.webm
+*.mkv
+
 # Python
 __pycache__/
 *.pyc

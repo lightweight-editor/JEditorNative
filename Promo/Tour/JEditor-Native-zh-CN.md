@@ -1,6 +1,6 @@
 # JEditor Native · 完整功能介绍
 
-[观看视频](JEditor-Native-zh-CN.mp4) · [全部视频](../README.md) · [下载 JEditor Native](https://github.com/lightweight-editor/JEditorNative/releases/latest)
+[全部视频](../README.md) · [下载 JEditor Native](https://github.com/lightweight-editor/JEditorNative/releases/latest)
 
 视频以画面文字解说，配有纯音乐。下表列出 Windows 的默认快捷键。
 

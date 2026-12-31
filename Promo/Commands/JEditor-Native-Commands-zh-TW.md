@@ -1,6 +1,6 @@
 # JEditor Native · 指令速查
 
-[播放繁中影片](JEditor-Native-Commands-zh-TW.mp4) · [字幕](JEditor-Native-Commands-zh-TW.srt) · [封面](JEditor-Native-Commands-zh-TW.jpg) · [離線查指令](../index.html?film=Commands) · [影片與貼文](../README.md)
+[字幕](JEditor-Native-Commands-zh-TW.srt) · [封面](JEditor-Native-Commands-zh-TW.jpg) · [離線查指令](../index.html?film=Commands) · [影片與貼文](../README.md)
 
 想知道某個指令在哪裡，在這一頁按 Ctrl+F，輸入繁體中文、簡體中文、英文名稱或按鍵。把整個 Promo 資料夾存到電腦後，可用上方的「離線查指令」開啟速查影片，搜尋後直接跳到對應片段。
 
