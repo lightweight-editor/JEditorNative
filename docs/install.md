@@ -28,6 +28,22 @@ Packaged builds need no Python, Qt or compiler. Download the file for your syste
 The command applies to your Windows account. Double-clicking a file still opens it in the same default app.
 If you move the editor, start it from the new location and enable the option again. Before deleting the editor, clear the option and click **Apply**.
 
+### Open md, html and other files with JEditor Native
+
+1. In **Settings › General**, select **Show JEditor Native in “Open with” and Default apps** and click **Apply**.
+2. To open a file once, right-click it in File Explorer and choose **JEditor Native** under **Open with**.
+3. To open a type on a double-click, click **Choose Default Apps…** and pick **JEditor Native** for `.md`, `.html` or any other type in Windows Settings.
+
+File types that already have a default app keep it, because Windows only accepts a default that you pick yourself. A type with no
+default app may open in JEditor Native on a double-click right away.
+
+The list covers every extension of the enabled language plugins, such as `.py`, `.md`, `.html`, `.json`, `.yml` and `.ts`,
+plus `.txt`, `.log`, `.diff`, `.patch` and `.env`. `.bat` and `.cmd` are left out so that a double-click still runs them.
+After you install a language plugin, open the settings and click **Apply** again to update the list.
+
+This also applies to your Windows account only. If you move the editor, enable the option again from the new location. Before
+deleting the editor, clear the option and click **Apply**.
+
 ### Test the top-level menu on Windows 11
 
 The Windows x64 ZIP includes an [unsigned test package](https://learn.microsoft.com/en-us/windows/msix/package/unsigned-package)

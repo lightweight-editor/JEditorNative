@@ -4,6 +4,7 @@
 
 #include <QFileInfo>
 #include <QJsonArray>
+#include <QRegularExpression>
 
 namespace je {
 
@@ -81,6 +82,33 @@ QList<LanguageDefinition> parseLanguages(const PluginInfo& plugin) {
             result.append(language);
         }
     }
+    return result;
+}
+
+QStringList openableExtensions(const QList<LanguageDefinition>& languages) {
+    // 沒有對應語言，但開發時常看的文字檔 / Text files with no language of their own that developers often read.
+    QStringList result{"txt", "log", "diff", "patch", "env"};
+    // Windows 按兩下是執行批次檔，設成用編輯器開會讓它們不再執行
+    // Windows runs batch files on a double-click; making the editor their default would stop that.
+    static const QStringList executed{"bat", "cmd"};
+    static const QRegularExpression valid(QRegularExpression::anchoredPattern(QStringLiteral("[\\w+-]+")));
+    const auto add = [&result](const QString& extension) {
+        if (valid.match(extension).hasMatch() && !executed.contains(extension) && !result.contains(extension)) {
+            result.append(extension);
+        }
+    };
+    for (const LanguageDefinition& language : languages) {
+        for (const QString& extension : language.extensions) {
+            add(extension);
+        }
+        // 系統把 .editorconfig 這種檔名整個當成副檔名 / The system takes a whole name such as .editorconfig for an extension.
+        for (const QString& filename : language.filenames) {
+            if (filename.startsWith(u'.')) {
+                add(filename.sliced(1));
+            }
+        }
+    }
+    result.sort();
     return result;
 }
 

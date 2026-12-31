@@ -71,6 +71,12 @@ reopens the project's files with their caret, scroll and folds.
 On Windows, **Settings › General** uses `ui/ExplorerMenu` to register the running `JEditorNative.exe` under
 `HKCU\Software\Classes\*\shell\JEditorNative`. File Explorer passes one quoted file path to the same startup flow.
 The checkbox reads the registered command. Only the copy that owns it can remove it.
+The same page uses `ui/FileAssociations` to list the editor under Windows' "Open with" and Default apps. It writes the ProgID
+`JEditorNative.File`, `HKCU\Software\JEditorNative\Capabilities` with its entry in `RegisteredApplications`, and an
+`OpenWithProgids` value for each extension from `openableExtensions` (enabled language plugins plus plain text, without batch
+files). It never writes a default: Windows accepts only the user's own choice, so a button opens
+`ms-settings:defaultapps`. A type without a default can still resolve to the editor. Applying the page
+again brings the list up to date with the language plugins.
 The optional Windows 11 test MSIX in `native/explorer` registers an `IExplorerCommand` for files.
 Windows hosts the COM DLL in a surrogate process. It checks the same per-user registration and passes
 one file path directly to the editor. Windows builds use the `explorer_msix` target before packaging.

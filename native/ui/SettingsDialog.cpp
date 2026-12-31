@@ -4,6 +4,7 @@
 #include "core/InlineDebugValues.h"
 #include "core/JsonTranslator.h"
 #include "core/KeymapShortcuts.h"
+#include "core/LanguageRegistry.h"
 #include "core/PluginRegistry.h"
 #include "core/PriceUpdates.h"
 #include "core/Settings.h"
@@ -11,7 +12,9 @@
 #ifdef Q_OS_WIN
 #include "ui/ExplorerExtension.h"
 #include "ui/ExplorerMenu.h"
+#include "ui/FileAssociations.h"
 #include <QApplication>
+#include <QDesktopServices>
 #include <QOperatingSystemVersion>
 #include <QPointer>
 #endif
@@ -383,11 +386,52 @@ GeneralSettingsPage::GeneralSettingsPage(QWidget* parent)
             connect(explorerMenu_, &QCheckBox::toggled, note, &QLabel::setVisible);
             layout->addRow(QString(), note);
         }
+        addOpenWith(layout);
     }
 #endif
 }
 
 #ifdef Q_OS_WIN
+void GeneralSettingsPage::addOpenWith(QFormLayout* layout) {
+    initialOpenWith_ = FileAssociations(QCoreApplication::applicationFilePath()).isEnabled();
+    openWith_ = new QCheckBox(tr("Show JEditor Native in “Open with” and Default apps"), this);
+    openWith_->setObjectName(QStringLiteral("openWith"));
+    openWith_->setChecked(initialOpenWith_);
+    layout->addRow(QString(), openWith_);
+    // Windows 只讓使用者自己選預設程式，所以這裡只帶使用者過去
+    // Windows lets only the user pick a default app, so this just takes them there.
+    defaultApps_ = new QPushButton(tr("Choose Default Apps…"), this);
+    defaultApps_->setObjectName(QStringLiteral("defaultApps"));
+    defaultApps_->setToolTip(tr("Opens Windows Settings. Apply the option above first."));
+    defaultApps_->setEnabled(initialOpenWith_);
+    connect(defaultApps_, &QPushButton::clicked, this, [] { QDesktopServices::openUrl(FileAssociations::defaultAppsPage()); });
+    auto* row = new QHBoxLayout;
+    row->addWidget(defaultApps_);
+    row->addStretch();
+    layout->addRow(QString(), row);
+}
+
+void GeneralSettingsPage::applyOpenWith() {
+    if (!openWith_) {
+        return;
+    }
+    const FileAssociations associations(QCoreApplication::applicationFilePath());
+    const bool wanted = openWith_->isChecked();
+    // 裝了新的語言外掛後，已登記的清單也要跟上 / The registered list follows language plugins installed since.
+    const QStringList extensions = openableExtensions(LanguageRegistry::instance().languages());
+    if (wanted == initialOpenWith_ && (!wanted || associations.extensions() == extensions)) {
+        return;
+    }
+    const bool success = wanted ? associations.enable(extensions, tr("Review, debug and take over the code that AI writes"))
+                                : associations.disable();
+    initialOpenWith_ = associations.isEnabled();
+    openWith_->setChecked(initialOpenWith_);
+    defaultApps_->setEnabled(initialOpenWith_);
+    if (!success) {
+        QMessageBox::warning(this, title(), tr("Could not update the file types in Windows."));
+    }
+}
+
 static void installExplorerExtension() {
     using Result = ExplorerExtension::Result;
     static QPointer<QFutureWatcher<Result>> pending;
@@ -445,6 +489,7 @@ void GeneralSettingsPage::apply() {
             installExplorerExtension();
         }
     }
+    applyOpenWith();
 #endif
     if (language != initialLanguage_) {
         initialLanguage_ = language;

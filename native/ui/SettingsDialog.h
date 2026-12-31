@@ -14,9 +14,11 @@
 class QAction;
 class QCheckBox;
 class QComboBox;
+class QFormLayout;
 class QKeySequenceEdit;
 class QLineEdit;
 class QListWidget;
+class QPushButton;
 class QSpinBox;
 class QStackedWidget;
 class QTreeWidget;
@@ -68,6 +70,10 @@ public:
     void apply() override;
 
 private:
+#ifdef Q_OS_WIN
+    void addOpenWith(QFormLayout* layout);
+    void applyOpenWith();
+#endif
     QComboBox* language_;
     QComboBox* openMode_;
     QSpinBox* tabLimit_;
@@ -79,6 +85,9 @@ private:
 #ifdef Q_OS_WIN
     QCheckBox* explorerMenu_ = nullptr;
     bool initialExplorerMenu_ = false;
+    QCheckBox* openWith_ = nullptr;
+    QPushButton* defaultApps_ = nullptr;
+    bool initialOpenWith_ = false;
 #endif
     QString initialLanguage_;
 };

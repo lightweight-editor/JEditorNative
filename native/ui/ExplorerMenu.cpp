@@ -1,9 +1,10 @@
 #include "ui/ExplorerMenu.h"
 
+#include "ui/WindowsRegistry.h"
+
 #include <QDir>
 #include <QFileInfo>
 #include <QScopeGuard>
-#include <qt_windows.h>
 #include <shlobj.h>
 
 #include <string>
@@ -13,28 +14,11 @@ namespace je {
 
 namespace {
 
+using registry::openCommand;
+using registry::readText;
+using registry::writeText;
+
 constexpr wchar_t kOwner[] = L"JEditorNativeOwner";
-
-QString commandFor(const QString& executable) {
-    return u'"' + executable + QStringLiteral("\" \"%1\"");
-}
-
-QString readText(HKEY key, const wchar_t* subkey, const wchar_t* name) {
-    DWORD bytes = 0;
-    if (RegGetValueW(key, subkey, name, RRF_RT_REG_SZ, nullptr, nullptr, &bytes) != ERROR_SUCCESS || bytes < sizeof(wchar_t)) {
-        return {};
-    }
-    std::wstring value(bytes / sizeof(wchar_t) + 1, L'\0');
-    if (RegGetValueW(key, subkey, name, RRF_RT_REG_SZ, nullptr, value.data(), &bytes) != ERROR_SUCCESS) {
-        return {};
-    }
-    return QString::fromWCharArray(value.data());
-}
-
-bool writeText(HKEY key, const wchar_t* subkey, const wchar_t* name, const QString& value) {
-    const auto bytes = static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t));
-    return RegSetKeyValueW(key, subkey, name, REG_SZ, value.utf16(), bytes) == ERROR_SUCCESS;
-}
 
 bool install(const std::wstring& path, const QString& executable, const QString& label) {
     HKEY key = nullptr;
@@ -45,7 +29,7 @@ bool install(const std::wstring& path, const QString& executable, const QString&
     const auto close = qScopeGuard([key] { RegCloseKey(key); });
     const QString previous = readText(key, nullptr, kOwner);
     const bool created = disposition == REG_CREATED_NEW_KEY;
-    const bool canReplaceCommand = !previous.isEmpty() && readText(key, L"command", nullptr) == commandFor(previous);
+    const bool canReplaceCommand = !previous.isEmpty() && readText(key, L"command", nullptr) == openCommand(previous);
     if (!created && !canReplaceCommand) {
         return false;
     }
@@ -56,7 +40,7 @@ bool install(const std::wstring& path, const QString& executable, const QString&
                          && writeText(key, nullptr, L"Icon", u'"' + executable + u'"')
                          && writeText(key, nullptr, L"MultiSelectModel", QStringLiteral("Single"))
                          && writeText(key, nullptr, kOwner, executable)
-                         && writeText(key, L"command", nullptr, commandFor(executable));
+                         && writeText(key, L"command", nullptr, openCommand(executable));
     if (!success && created) {
         RegDeleteTreeW(HKEY_CURRENT_USER, path.c_str());
     } else if (!success) {
@@ -83,7 +67,7 @@ bool ExplorerMenu::isEnabled() const {
     const auto path = (shellKey_ + QStringLiteral("\\JEditorNative")).toStdWString();
     const QString owner = readText(HKEY_CURRENT_USER, path.c_str(), kOwner);
     return !owner.isEmpty() && owner.compare(executable_, Qt::CaseInsensitive) == 0
-           && readText(HKEY_CURRENT_USER, (path + L"\\command").c_str(), nullptr) == commandFor(owner);
+           && readText(HKEY_CURRENT_USER, (path + L"\\command").c_str(), nullptr) == openCommand(owner);
 }
 
 bool ExplorerMenu::setEnabled(bool enabled, const QString& label) const {

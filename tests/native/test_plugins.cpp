@@ -115,6 +115,23 @@ private slots:
         }
     }
 
+    void openableExtensionsFollowTheLanguages() {
+        const QStringList extensions = je::openableExtensions(je::LanguageRegistry::instance().languages());
+        for (const char* wanted : {"md", "html", "htm", "py", "json", "toml", "yml", "ts", "css", "txt", "log", "gitignore", "editorconfig"}) {
+            QVERIFY2(extensions.contains(QLatin1StringView(wanted)), wanted);
+        }
+        // 批次檔按兩下要能執行 / Batch files have to keep running on a double-click.
+        QVERIFY(!extensions.contains("bat") && !extensions.contains("cmd"));
+        // 只有點開頭的檔名才等於副檔名 / Only a name that starts with a dot counts as an extension.
+        QVERIFY(!extensions.contains("requirements.txt") && !extensions.contains("eslintrc.json"));
+        QVERIFY(std::is_sorted(extensions.cbegin(), extensions.cend()));
+
+        je::LanguageDefinition plugin;
+        plugin.extensions = {"kt", "d.ts", "a\\b", "", "md"};
+        plugin.filenames = {".ktlint", "build.gradle"};
+        QCOMPARE(je::openableExtensions({plugin}), QStringList({"diff", "env", "kt", "ktlint", "log", "md", "patch", "txt"}));
+    }
+
     void markdownHeadingsAndFencesSpanLines() {
         const auto rules = builtInRules("markdown");
         QVERIFY(rules != nullptr);

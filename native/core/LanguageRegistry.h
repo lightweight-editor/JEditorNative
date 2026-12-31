@@ -52,6 +52,11 @@ struct LanguageDefinition {
 /// 從一個外掛的 languages 陣列讀出語言定義 / Read the language definitions of one plugin's languages array.
 QList<LanguageDefinition> parseLanguages(const PluginInfo& plugin);
 
+/// 可以向系統登記由編輯器開啟的副檔名：這些語言的檔案，加上一般文字檔。小寫、不含點、已排序。
+/// The extensions the editor can offer to open for the system: these languages' files plus plain text. Lower case, without the
+/// dot, sorted.
+QStringList openableExtensions(const QList<LanguageDefinition>& languages);
+
 /// 由所有啟用的外掛建成的語言表：依副檔名或檔名找語言，供上色、註解與語言伺服器使用。
 /// The language table built from every enabled plugin: finds a language by extension or file name
 /// for highlighting, comments and language servers.

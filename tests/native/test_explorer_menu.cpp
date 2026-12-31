@@ -1,18 +1,47 @@
 #include "core/LaunchRequest.h"
 #include "ui/ExplorerExtension.h"
 #include "ui/ExplorerMenu.h"
+#include "ui/FileAssociations.h"
 #include "ui/SettingsDialog.h"
 
 #include <QCheckBox>
 #include <QFutureWatcher>
 #include <QOperatingSystemVersion>
 #include <QProcess>
+#include <QPushButton>
 #include <QScopeGuard>
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QUuid>
 #include <QtTest>
 #include <qt_windows.h>
+
+namespace {
+
+/// 這個行程的 HKCU 只指向測試專用的機碼，真正的檔案總管不受影響。只能在子行程裡用。
+/// Points this process's HKCU at a key of its own, so the real File Explorer stays untouched. For child processes only.
+class IsolatedRegistry {
+public:
+    IsolatedRegistry() {
+        ready_ = RegCreateKeyExW(HKEY_CURRENT_USER, root_.c_str(), 0, nullptr, 0, KEY_ALL_ACCESS, nullptr, &key_, nullptr) == ERROR_SUCCESS
+                 && RegOverridePredefKey(HKEY_CURRENT_USER, key_) == ERROR_SUCCESS;
+    }
+    ~IsolatedRegistry() {
+        RegOverridePredefKey(HKEY_CURRENT_USER, nullptr);
+        RegCloseKey(key_);
+        RegDeleteTreeW(HKEY_CURRENT_USER, root_.c_str());
+    }
+    Q_DISABLE_COPY_MOVE(IsolatedRegistry)
+    bool ready() const { return ready_; }
+    HKEY key() const { return key_; }
+
+private:
+    std::wstring root_ = (QStringLiteral("Software\\JEditorNativeTest-") + QUuid::createUuid().toString()).toStdWString();
+    HKEY key_ = nullptr;
+    bool ready_ = false;
+};
+
+}  // namespace
 
 class TestExplorerMenu : public QObject {
     Q_OBJECT
@@ -75,7 +104,7 @@ private slots:
         QVERIFY(QDir().mkpath(QFileInfo(path).path()));
         QVERIFY(QFile::copy(QCoreApplication::applicationFilePath(), path));
         QProcess child;
-        child.start(path, {"isolatedSettings"});
+        child.start(path, {"isolatedSettings", "isolatedOpenWith"});
         QVERIFY(child.waitForFinished());
         const QByteArray output = child.readAllStandardOutput() + child.readAllStandardError();
         QVERIFY2(child.exitStatus() == QProcess::NormalExit && child.exitCode() == 0, output.constData());
@@ -88,17 +117,9 @@ private slots:
             QVERIFY(!page.findChild<QCheckBox*>("explorerMenu"));
             return;
         }
-        // 子行程的 HKCU 只指向這個測試專用的機碼。
-        // Redirect HKCU only in the child process so the real Explorer menu stays untouched.
-        const auto root = (QStringLiteral("Software\\JEditorNativeTest-") + QUuid::createUuid().toString()).toStdWString();
-        HKEY key = nullptr;
-        QCOMPARE(RegCreateKeyExW(HKEY_CURRENT_USER, root.c_str(), 0, nullptr, 0, KEY_ALL_ACCESS, nullptr, &key, nullptr), ERROR_SUCCESS);
-        const auto cleanup = qScopeGuard([&] {
-            RegOverridePredefKey(HKEY_CURRENT_USER, nullptr);
-            RegCloseKey(key);
-            RegDeleteTreeW(HKEY_CURRENT_USER, root.c_str());
-        });
-        QCOMPARE(RegOverridePredefKey(HKEY_CURRENT_USER, key), ERROR_SUCCESS);
+        const IsolatedRegistry registry;
+        QVERIFY(registry.ready());
+        const HKEY key = registry.key();
         const je::ExplorerMenu menu(exe);
         je::GeneralSettingsPage page;
         auto* box = page.findChild<QCheckBox*>("explorerMenu");
@@ -135,6 +156,93 @@ private slots:
         QVERIFY(!menu.isEnabled());
         QTRY_COMPARE(jobs(), before);
         QCOMPARE(RegGetValueW(key, L"Software\\Classes\\*\\shell\\JEditorNative", nullptr, RRF_RT_REG_SZ, nullptr, nullptr, nullptr), ERROR_FILE_NOT_FOUND);
+    }
+
+    void isolatedOpenWith() {
+        const QString exe = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
+        if (!je::ExplorerMenu(exe).isAvailable()) {
+            je::GeneralSettingsPage page;
+            QVERIFY(!page.findChild<QCheckBox*>("openWith"));
+            return;
+        }
+        const IsolatedRegistry registry;
+        QVERIFY(registry.ready());
+        const je::FileAssociations associations(exe);
+        je::GeneralSettingsPage page;
+        auto* box = page.findChild<QCheckBox*>("openWith");
+        auto* choose = page.findChild<QPushButton*>("defaultApps");
+        QVERIFY(box && choose && !box->isChecked() && !choose->isEnabled());
+        page.apply();
+        QVERIFY(!associations.isEnabled());
+        box->click();
+        QVERIFY(!associations.isEnabled() && !choose->isEnabled());
+        page.apply();
+        QVERIFY(associations.isEnabled() && choose->isEnabled());
+        const QStringList all = associations.extensions();
+        QVERIFY(all.contains("md") && all.contains("html") && all.contains("py") && !all.contains("bat"));
+        // 語言外掛增加後再套用，清單會補上 / Applying again after the languages changed brings the list up to date.
+        QVERIFY(associations.enable({"md"}, "old"));
+        page.apply();
+        QCOMPARE(associations.extensions(), all);
+        QVERIFY(je::GeneralSettingsPage().findChild<QCheckBox*>("openWith")->isChecked());
+        box->click();
+        page.apply();
+        QVERIFY(!associations.isEnabled() && !choose->isEnabled());
+        QVERIFY(associations.extensions().isEmpty());
+    }
+
+    void registeredTypesShareTheListWithOtherPrograms() {
+        const QString base = QStringLiteral("Software\\JEditorNativeTest-") + QUuid::createUuid().toString();
+        const auto cleanup = qScopeGuard([&] { RegDeleteTreeW(HKEY_CURRENT_USER, base.toStdWString().c_str()); });
+        const auto exists = [&base](const QString& key) {
+            HKEY opened = nullptr;
+            const bool found = RegOpenKeyExW(HKEY_CURRENT_USER, (base + key).toStdWString().c_str(), 0, KEY_READ, &opened) == ERROR_SUCCESS;
+            RegCloseKey(opened);
+            return found;
+        };
+        const auto text = [&base](const QString& key, const QString& name) {
+            wchar_t value[MAX_PATH] = L"";
+            DWORD bytes = sizeof(value);
+            const auto status = RegGetValueW(HKEY_CURRENT_USER, (base + key).toStdWString().c_str(), name.toStdWString().c_str(), RRF_RT_REG_SZ,
+                                             nullptr, value, &bytes);
+            return status == ERROR_SUCCESS ? QString::fromWCharArray(value) : QStringLiteral("(missing)");
+        };
+        const auto other = (base + "\\Classes\\.md\\OpenWithProgids").toStdWString();
+        QCOMPARE(RegSetKeyValueW(HKEY_CURRENT_USER, other.c_str(), L"Other.md", REG_SZ, L"", sizeof(wchar_t)), ERROR_SUCCESS);
+
+        const je::FileAssociations old("C:/編輯器 A/JEditorNative.exe", base);
+        QVERIFY(!old.isEnabled());
+        QVERIFY(old.enable({"html", "md"}, "說明"));
+        QVERIFY(old.isEnabled());
+        QCOMPARE(old.extensions(), QStringList({"html", "md"}));
+        QCOMPARE(text("\\Classes\\JEditorNative.File\\shell\\open\\command", {}), QString("\"C:\\編輯器 A\\JEditorNative.exe\" \"%1\""));
+        QCOMPARE(text("\\RegisteredApplications", "JEditor Native"), base + "\\JEditorNative\\Capabilities");
+        QCOMPARE(text("\\JEditorNative\\Capabilities", "ApplicationName"), QString("JEditor Native"));
+        QCOMPARE(text("\\JEditorNative\\Capabilities\\FileAssociations", ".md"), QString("JEditorNative.File"));
+        QCOMPARE(text("\\Classes\\.md\\OpenWithProgids", "JEditorNative.File"), QString());
+        // 不碰目前的預設程式 / The current default is left alone.
+        QCOMPARE(text("\\Classes\\.md", {}), QString("(missing)"));
+
+        // 換了位置的那一份接手，並移除不再支援的類型 / A copy elsewhere takes over and drops a type that is no longer supported.
+        const je::FileAssociations moved("D:/B/JEditorNative.exe", base);
+        QVERIFY(moved.enable({"md", "py"}, "說明"));
+        QVERIFY(moved.isEnabled() && !old.isEnabled());
+        QCOMPARE(moved.extensions(), QStringList({"md", "py"}));
+        QVERIFY(!exists("\\Classes\\.html"));
+        QVERIFY(old.disable());
+        QVERIFY(moved.isEnabled());
+
+        QVERIFY(moved.disable());
+        QVERIFY(!moved.isEnabled());
+        QVERIFY(!exists("\\Classes\\.py") && !exists("\\Classes\\JEditorNative.File") && !exists("\\JEditorNative"));
+        QCOMPARE(text("\\RegisteredApplications", "JEditor Native"), QString("(missing)"));
+        QCOMPARE(text("\\Classes\\.md\\OpenWithProgids", "JEditorNative.File"), QString("(missing)"));
+        QCOMPARE(text("\\Classes\\.md\\OpenWithProgids", "Other.md"), QString());
+    }
+
+    void defaultAppsPageNamesTheProgram() {
+        QCOMPARE(je::FileAssociations::defaultAppsPage().toString(QUrl::FullyEncoded),
+                 QString("ms-settings:defaultapps?registeredAppUser=JEditor%20Native"));
     }
 
     void aMovedCopyOwnsItsCommand() {
