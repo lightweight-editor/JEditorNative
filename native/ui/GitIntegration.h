@@ -12,7 +12,6 @@
 
 #include <functional>
 
-class QDockWidget;
 class QMainWindow;
 class QMenu;
 class QMenuBar;
@@ -34,6 +33,7 @@ struct WorktreeStart;
 struct Coordination;
 struct IntegrationReport;
 class ShelfPanel;
+class ToolDock;
 
 /// 主視窗的 Git 功能：Commit 工具視窗、Git 選單、狀態列上的分支、編輯器的變更標記。
 /// The main window's Git features: the Commit tool window, the Git menu, the branch in the status
@@ -67,7 +67,7 @@ public:
         IntegrationDraftHooks draft = {};
     };
 
-    GitIntegration(QMainWindow* window, QDockWidget* tabifyWith, Hooks hooks);
+    GitIntegration(QMainWindow* window, Hooks hooks);
 
     void createMenu(QMenuBar* menuBar);
     QMenu* menu() const { return menu_; }
@@ -114,7 +114,7 @@ public:
 
 private:
     GitWorktreesDialog* openWorktrees();
-    void createDock(QDockWidget* tabifyWith);
+    void createDock();
     void showBranches();
     void showBranchList(const QList<GitBranch>& branches);
     void moveSelectedLines();
@@ -145,7 +145,7 @@ private:
     CommitPanel* commitPanel_ = nullptr;
     ShelfPanel* shelfPanel_ = nullptr;
     QTabWidget* commitTabs_ = nullptr;
-    QDockWidget* commitDock_ = nullptr;
+    ToolDock* commitDock_ = nullptr;
     QToolButton* branchButton_;
     QMenu* menu_ = nullptr;
     GitExtras* extras_ = nullptr;

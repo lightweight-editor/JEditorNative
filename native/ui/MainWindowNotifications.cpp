@@ -12,10 +12,8 @@
 #include "ui/UpdateChecker.h"
 
 #include <QAction>
-#include <QDockWidget>
 #include <QMenu>
 #include <QStatusBar>
-#include <QTabWidget>
 
 namespace je {
 
@@ -45,14 +43,13 @@ void MainWindow::addNotificationBell() {
 void MainWindow::toggleNotifications() {
     auto* panel = findChild<NotificationsPanel*>();
     if (panel == nullptr) {
-        panel = new NotificationsPanel(NotificationCenter::of(this), bottomTabs_);
+        panel = new NotificationsPanel(NotificationCenter::of(this), this);
         toolWindows_->addPanel(QStringLiteral("notifications"), panel, tr("Notifications"));
-    }
-    if (toolWindows_->isShowing(panel)) {
+    } else if (toolWindows_->isShowing(panel)) {
         toolWindows_->conceal(panel);
         return;
     }
-    showBottomPanel(panel);
+    showToolPanel(panel);
 }
 
 }  // namespace je

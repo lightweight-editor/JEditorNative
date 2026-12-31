@@ -12,6 +12,7 @@
 #include "ui/ProjectView.h"
 #include "ui/QuickOpenDialog.h"
 #include "ui/SettingsDialog.h"
+#include "ui/ToolDock.h"
 #include "ui/ToolWindows.h"
 
 #include <QApplication>
@@ -193,7 +194,9 @@ void MainWindow::toggleAllToolWindows() {
         }
     } else {
         for (QDockWidget* dock : std::as_const(hiddenDocks_)) {
-            dock->show();
+            if (dock->widget()) {
+                dock->show();
+            }
         }
         hiddenDocks_.clear();
     }
@@ -288,6 +291,7 @@ void MainWindow::showTabMenu(const QPoint& position) {
     menu.addAction(tr("Copy Path/Reference…"), this, [this, editor] { copyPathPopup(editor->filePath()); });
     menu.addAction(tr("Select in Project"), this, [this, editor] {
         projectDock_->show();
+        projectDock_->raise();
         projectTree_->selectPath(editor->filePath());
     });
     menu.addAction(tr("Reveal in Explorer"), this, [editor] { ProjectView::revealInFileManager(editor->filePath()); });

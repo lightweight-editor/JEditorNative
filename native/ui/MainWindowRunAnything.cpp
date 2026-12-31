@@ -216,7 +216,7 @@ void MainWindow::launchExternalCommand(const QString& text) {
             statusBar()->showMessage(result.error, kStatusMessageMs);
             appendLog(result.error);
         } else {
-            showBottomPanel(run_);
+            showToolPanel(run_);
             RunOptions options;
             options.displayCommand = text;
             run_->run(text, result.command, std::move(options));

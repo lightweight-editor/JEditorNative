@@ -142,12 +142,12 @@ void MainWindow::createPluginCommands() {
     hooks.projectRoot = [this] { return projectRoot_; };
     hooks.discoveredPython = [] { return PythonDiscovery::instance().interpreters().value(0); };
     hooks.runInPanel = [this](const QString& title, const RunCommand& command) {
-        showBottomPanel(run_);
+        showToolPanel(run_);
         run_->run(title, command);
     };
     hooks.runInTerminal = [this](const QStringList& command, const QString& directory, const QProcessEnvironment& environment,
                                  const QString& title) {
-        showBottomPanel(terminal_);
+        showToolPanel(terminal_);
         terminal_->openCommand(command, directory, environment, title);
     };
     hooks.log = [this](const QString& text) { appendLog(text); };

@@ -214,7 +214,7 @@ void MainWindow::addPerformanceActions(QMenu* runMenu, QMenu* tools) {
     QAction* charts = addAction(tools, tr("Charts"), {}, [this] {
         auto* panel = findChild<ChartPanel*>();
         if (!panel) {
-            panel = new ChartPanel(bottomTabs_);
+            panel = new ChartPanel(this);
             toolWindows_->addPanel(QStringLiteral("charts"), panel, tr("Charts"));
             connect(fileIndex_, &FileIndex::projectChanged, panel, &ChartPanel::clear);
             connect(panel, &ChartPanel::editorRequested, this, [this, panel] {
@@ -232,7 +232,7 @@ void MainWindow::addPerformanceActions(QMenu* runMenu, QMenu* tools) {
             });
         }
         chartEditor(panel, currentEditor(), false);
-        showBottomPanel(panel);
+        showToolPanel(panel);
     });
     toolWindows_->link(QStringLiteral("charts"), charts);
     if (!runMenu) {
@@ -247,7 +247,7 @@ void MainWindow::addPerformanceActions(QMenu* runMenu, QMenu* tools) {
         if (auto* existing = findChild<ProfilePanel*>()) {
             const auto error = existing->capacityError();
             if (!error.isEmpty()) {
-                showBottomPanel(existing);
+                showToolPanel(existing);
                 statusBar()->showMessage(error, kStatusMs);
                 return;
             }
@@ -263,7 +263,7 @@ void MainWindow::addPerformanceActions(QMenu* runMenu, QMenu* tools) {
     addProfilerMenu(runMenu);
     addAction(runMenu, tr("Benchmark…"), {}, [start] { start(ProfileSession::Mode::Benchmark); });
     toolWindows_->link(QStringLiteral("profiler"),
-                       addAction(runMenu, tr("Show Profiler"), {}, [this] { showBottomPanel(profilePanel(this, toolWindows_, fileIndex_)); }),
+                       addAction(runMenu, tr("Show Profiler"), {}, [this] { showToolPanel(profilePanel(this, toolWindows_, fileIndex_)); }),
                        tr("Profiler"));
 }
 
@@ -286,7 +286,7 @@ void MainWindow::measurePython(const RunConfig& config, int iterations) {
             if (!panel->run(config, command, root, mode, iterations, kind)) {
                 statusBar()->showMessage(panel->capacityError(), kStatusMs);
             }
-            showBottomPanel(panel);
+            showToolPanel(panel);
         };
         const auto profiler = savedProfiler();
         const auto package = profilerPackage(profiler);

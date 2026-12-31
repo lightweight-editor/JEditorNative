@@ -118,7 +118,7 @@ void MainWindow::addExtraWindowActions() {
         addAppearanceMenu(&menu, this);
         menu.exec(QCursor::pos());
     });
-    toolWindows_->link(QStringLiteral("tests"), addAction(view, tr("Tests"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_8), [this] { showBottomPanel(tests_); }));
+    toolWindows_->link(QStringLiteral("tests"), addAction(view, tr("Tests"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_8), [this] { showToolPanel(tests_); }));
     addAction(view, tr("Project Structure…"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_S),
               [this] { showSettings(ProjectStructurePage::tr("Project Structure")); });
     addAction(view, tr("Next Project Window"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_BracketRight),

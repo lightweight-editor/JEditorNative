@@ -42,7 +42,7 @@ void MainWindow::createRefactoring() {
     hooks.showUsages = [this](const QString& title, const QList<LspLocation>& locations) { showUsages(title, locations); };
     hooks.showInspection = [this](const ProblemsByFile& problems, const QStringList& notes) {
         problems_->setInspectionResults(problems, notes);
-        showBottomPanel(problems_);
+        showToolPanel(problems_);
     };
     refactor_ = new RefactorIntegration(this, hooks);
     connect(refactor_, &RefactorIntegration::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
@@ -53,7 +53,7 @@ void MainWindow::createRefactoring() {
     connect(refactor_, &RefactorIntegration::inspectionRunning, this, [this](bool running) {
         problems_->setInspectionRunning(running);
         if (running) {
-            showBottomPanel(problems_);
+            showToolPanel(problems_);
         }
     });
     connect(problems_, &ProblemsPanel::notebookLocationActivated, this, [this](const QString& path, int cell, int line, int column) {

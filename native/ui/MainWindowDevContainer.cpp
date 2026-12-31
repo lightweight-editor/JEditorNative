@@ -68,7 +68,7 @@ void MainWindow::addDevContainerActions(QMenu* tools) {
     connect(devContainer_, &DevContainerSession::message, this, [this](const QString& text) {
         statusBar()->showMessage(text, kStatusMs);
         if (devContainer_->isOpening()) {
-            showBottomPanel(run_);
+            showToolPanel(run_);
         }
     });
 }
@@ -110,7 +110,7 @@ void MainWindow::openContainerTerminal() {
         statusBar()->showMessage(tr("Open the project in its Dev Container first"), kStatusMs);
         return;
     }
-    showBottomPanel(terminal_);
+    showToolPanel(terminal_);
     terminal_->openCommand(command, projectRoot_, environment, tr("Dev Container"));
 }
 

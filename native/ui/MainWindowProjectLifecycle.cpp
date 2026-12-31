@@ -37,6 +37,7 @@
 #include "ui/TestsPanel.h"
 #include "ui/Theme.h"
 #include "ui/WelcomePage.h"
+#include "ui/ToolDock.h"
 #include "ui/ToolWindows.h"
 
 #include <QCoreApplication>
@@ -141,7 +142,7 @@ void MainWindow::createProjectLifecycle() {
             editor->gutter()->update();
         }
     });
-    connect(coveragePanel_, &CoveragePanel::reportReady, this, [this] { showBottomPanel(coveragePanel_); });
+    connect(coveragePanel_, &CoveragePanel::reportReady, this, [this] { showToolPanel(coveragePanel_); });
     connect(coveragePanel_, &CoveragePanel::reportFailed, this, [this](const QString& detail) {
         appendLog(detail);
         statusBar()->showMessage(detail, kStatusMessageMs);
@@ -162,7 +163,7 @@ void MainWindow::addCoverageActions(QMenu* runMenu) {
     addAction(runMenu, tr("Show Code Coverage Data"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_F6), [this] {
         showCoverage_ = !showCoverage_ && !coverageMarks_.isEmpty();
         if (showCoverage_) {
-            showBottomPanel(coveragePanel_);
+            showToolPanel(coveragePanel_);
         }
         for (auto* editor : tabs_->findChildren<CodeEditor*>()) {
             editor->gutter()->update();
@@ -412,7 +413,7 @@ void MainWindow::checkCoverage(const RunConfig& config, const RunCommand& comman
 }
 
 void MainWindow::startCoverageRun(const RunConfig& config, const RunCommand& command) {
-    showBottomPanel(run_);
+    showToolPanel(run_);
     std::function<void()> rerun;
     if (command.remote) {
         rerun = [this, config] { runWithCoverage(config); };
@@ -457,7 +458,7 @@ void MainWindow::startPackageInstall(const QStringList& command, const QString& 
                                         .type = failed ? NotificationType::Error : NotificationType::Information,
                                         .title = failed ? tr("Installing %1 failed. See the Log panel for details.").arg(package)
                                                         : tr("%1 installed").arg(package),
-                                        .actions = failed ? QList<NotificationAction>{{tr("Show Log"), [this] { showBottomPanel(log_); }}}
+                                        .actions = failed ? QList<NotificationAction>{{tr("Show Log"), [this] { showToolPanel(log_); }}}
                                                           : QList<NotificationAction>{}});
         if (!failed) {
             done();

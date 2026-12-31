@@ -79,7 +79,7 @@ void MainWindow::addContextActions(QMenu* tools) {
     auto* tasks = addAction(menu, tr("Tasks and Time Tracking"), {}, [this] {
         auto* panel = findChild<TasksPanel*>();
         if (!panel) {
-            panel = new TasksPanel(fileIndex_, [this] { return currentPlace(); }, bottomTabs_);
+            panel = new TasksPanel(fileIndex_, [this] { return currentPlace(); }, this);
             toolWindows_->addPanel(QStringLiteral("tasks"), panel, tr("Tasks and Time Tracking"));
             connect(panel, &TasksPanel::locationRequested, this,
                     [this](const QString& path, int line, int column) { openLocation(path, {line, column}); });
@@ -93,11 +93,11 @@ void MainWindow::addContextActions(QMenu* tools) {
                 timer->setVisible(!elapsed.isEmpty());
             });
             connect(timer, &QToolButton::clicked, panel, [this, panel] {
-                showBottomPanel(panel);
+                showToolPanel(panel);
                 panel->selectRunningTask();
             });
         }
-        showBottomPanel(panel);
+        showToolPanel(panel);
     });
     toolWindows_->link(QStringLiteral("tasks"), tasks);
     addAction(menu, tr("Open Task…"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_N), [this] { openTask(); });

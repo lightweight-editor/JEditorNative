@@ -82,6 +82,7 @@ class LocalHistory;
 class ProblemsPanel;
 class TerminalWidget;
 class EditingTools;
+class ToolDock;
 class ToolWindows;
 struct WorkContext;
 struct IssueTask;
@@ -113,8 +114,8 @@ class RunPanel;
 class SearchPanel;
 class TerminalPanel;
 
-/// 主視窗：專案樹、編輯器分頁、下方工具面板與選單。
-/// The main window: project tree, editor tabs, bottom tool panels and menus.
+/// 主視窗：專案樹、編輯器分頁、停駐面板與選單。
+/// The main window: project tree, editor tabs, dockable tool panels and menus.
 class MainWindow : public QMainWindow {
     Q_OBJECT
 
@@ -202,7 +203,7 @@ private:
     /// 對目前分頁的編輯器或它的 LSP 呼叫一個方法 / Call a method on the current tab's editor or its LSP link.
     std::function<void()> onEditor(void (CodeEditor::*method)());
     std::function<void()> onLsp(void (EditorLsp::*method)());
-    void showBottomPanel(QWidget* panel);
+    void showToolPanel(QWidget* panel);
     /// 把停駐窗登記到圖示列，並疊到各自的位置 / Register the docks with the stripes and stack each in its place.
     void registerToolDocks();
     void hideToolPanel();
@@ -210,7 +211,7 @@ private:
     void toggleToolTab();
     void liftToolTab(QWidget* panel);
     void dockToolTab(QWidget* panel, bool reveal);
-    void restoreToolTabs();
+    void restoreDefaultLayout();
     void showQuickToolActions();
     void toggleTerminal();
     void openPythonConsole();
@@ -407,9 +408,7 @@ private:
     QList<QDockWidget*> hiddenDocks_;
     QHash<CodeEditor*, quint64> tabActivation_;
     quint64 activationCounter_ = 0;
-    QDockWidget* projectDock_ = nullptr;
-    QDockWidget* bottomDock_ = nullptr;
-    QTabWidget* bottomTabs_ = nullptr;
+    ToolDock* projectDock_ = nullptr;
     LspManager* lsp_ = nullptr;
     FileIndex* fileIndex_ = nullptr;
     /// 問過要不要排除大資料夾的專案 / The project whose large folders have been asked about.
@@ -591,7 +590,7 @@ private:
     void attachDebugger();
     void showGutterMenu(CodeEditor* editor, int line, const QPoint& globalPos);
     TestsPanel* tests_ = nullptr;
-    QDockWidget* structureDock_ = nullptr;
+    ToolDock* structureDock_ = nullptr;
     TodoPanel* todo_ = nullptr;
 
     // 編輯工具：編碼、書籤、文字轉換、即時範本、巨集等（MainWindowEdit.cpp）
@@ -611,7 +610,8 @@ private:
     void measurePython(const RunConfig& config, int iterations);
     void addLayoutActions(QMenu* view);
     void jumpToLastToolWindow();
-    void toggleMaximizeToolWindow();
+    QDockWidget* lastToolWindow() const;
+    void toggleMaximizeToolWindow(QDockWidget* dock = nullptr);
     void executeInPythonConsole();
     void showRemoteHosts();
     void showDiagram();

@@ -271,7 +271,7 @@ void MainWindow::openRemoteTerminal() {
         // 互動式的連線：第一次連線時可以在這裡確認主機金鑰，之後同步與上傳才能在背景進行
         // An interactive connection: the host key can be confirmed here the first time, which background sync and upload need.
         const QString remote = QStringLiteral("cd %1 && exec \"${SHELL:-/bin/sh}\" -l").arg(shellQuoted(host.root));
-        showBottomPanel(terminal_);
+        showToolPanel(terminal_);
         terminal_->openCommand({ssh, QStringLiteral("-t"), QStringLiteral("-p"), QString::number(host.port), QStringLiteral("--"),
                                 host.address, remote},
                                projectRoot_, QProcessEnvironment::systemEnvironment(), tr("Remote: %1").arg(host.address));

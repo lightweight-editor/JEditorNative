@@ -25,17 +25,6 @@ namespace {
 
 constexpr int kStatusMessageMs = 4000;
 
-void movePage(QTabWidget* source, int from, QTabWidget* target, int to) {
-    QWidget* page = source->widget(from);
-    const QString title = source->tabText(from);
-    const auto icon = source->tabIcon(from);
-    const QString tip = source->tabToolTip(from);
-    source->removeTab(from);
-    const int index = target->insertTab(to, page, icon, title);
-    target->setTabToolTip(index, tip);
-    target->setCurrentIndex(index);
-}
-
 struct ToolCommand {
     QString label;
     QString keys;
@@ -83,17 +72,16 @@ void MainWindow::registerToolDocks() {
     for (const Entry& entry : kDocks) {
         if (auto* dock = findChild<QDockWidget*>(QLatin1StringView(entry.dock), Qt::FindDirectChildrenOnly)) {
             toolWindows_->addDock(QLatin1StringView(entry.id), dock);
-            // 同一側的疊在一起，一次只顯示一個 / Those of one side are stacked, and one shows at a time.
-            QDockWidget* front = dockWidgetArea(dock) == Qt::RightDockWidgetArea ? toolWindows_->dock(ToolSide::Right) : projectDock_;
-            if (dock != front) {
-                tabifyDockWidget(front, dock);
+            if (dock != projectDock_ && dockWidgetArea(dock) == Qt::LeftDockWidgetArea) {
+                tabifyDockWidget(projectDock_, dock);
                 dock->hide();
             }
         }
     }
+    connect(toolWindows_, &ToolWindows::editorTabRequested, this, &MainWindow::showToolPanel);
     connect(toolWindows_, &ToolWindows::optionsRequested, this, [this](QMenu* menu, QWidget* panel) {
         menu->addAction(tr("Open as Editor Tab"), this, [this, panel] { liftToolTab(panel); });
-        menu->addAction(tr("Maximize Tool Window"), this, [this] { toggleMaximizeToolWindow(); });
+        menu->addAction(tr("Maximize Tool Window"), this, [this, panel] { toggleMaximizeToolWindow(toolWindows_->homeOf(panel)); });
         menu->addAction(tr("Quick Actions…"), this, [this] { showQuickToolActions(); });
     });
     // 執行中與有錯誤時在圖示上點一個小圓點 / A dot on the icon marks a running program or errors.
@@ -141,13 +129,15 @@ void MainWindow::toggleToolTab() {
 }
 
 void MainWindow::liftToolTab(QWidget* page) {
-    QTabWidget* home = toolWindows_->homeOf(page);
+    QDockWidget* home = toolWindows_->homeOf(page);
     if (home == nullptr) {
         return;
     }
     // 搬移原本的元件，終端機、偵錯工作與目前選取都保留 / Move the live widget, keeping its terminal, debug sessions and selection.
-    toolWindows_->conceal(page);
-    movePage(home, home->indexOf(page), tabs_, tabs_->count());
+    home->hide();
+    home->setWidget(nullptr);
+    home->toggleViewAction()->setEnabled(false);
+    tabs_->setCurrentIndex(tabs_->addTab(page, home->windowIcon(), home->windowTitle()));
     page->setFocus(Qt::ShortcutFocusReason);
 }
 
@@ -159,14 +149,20 @@ void MainWindow::dockToolTab(QWidget* panel, bool reveal) {
     tabs_->removeTab(index);
     toolWindows_->takeBack(panel);
     if (reveal) {
-        showBottomPanel(panel);
+        showToolPanel(panel);
         panel->setFocus(Qt::ShortcutFocusReason);
     }
 }
 
-void MainWindow::restoreToolTabs() {
+void MainWindow::restoreDefaultLayout() {
+    layoutBeforeMaximize_.clear();
     for (int index = tabs_->count() - 1; index >= 0; --index) {
         dockToolTab(tabs_->widget(index), false);
+    }
+    restoreState(defaultLayout_);
+    toolWindows_->resetLateDocks();
+    if (!projectRoot_.isEmpty()) {
+        showAgentPanel();
     }
 }
 
@@ -180,14 +176,10 @@ void MainWindow::showQuickToolActions() {
     QList<ToolCommand> commands;
     if (lifted) {
         commands.append({tr("Return to Tool Window"), QStringLiteral("Alt+Shift+Enter"), [this, panel] { dockToolTab(panel, true); }});
-        commands.append({tr("Restore Default Layout"), QStringLiteral("Shift+F12"), [this] {
-            restoreToolTabs();
-            layoutBeforeMaximize_.clear();
-            restoreState(defaultLayout_);
-        }});
+        commands.append({tr("Restore Default Layout"), QStringLiteral("Shift+F12"), [this] { restoreDefaultLayout(); }});
     } else {
         commands.append({tr("Open as Editor Tab"), QStringLiteral("Alt+Shift+Enter"), [this, panel] { liftToolTab(panel); }});
-        commands.append({tr("Maximize Tool Window"), QStringLiteral("Ctrl+Shift+'"), [this] { toggleMaximizeToolWindow(); }});
+        commands.append({tr("Maximize Tool Window"), QStringLiteral("Ctrl+Shift+'"), [this, panel] { toggleMaximizeToolWindow(toolWindows_->homeOf(panel)); }});
         commands.append({tr("Hide Tool Window"), {}, [this, panel] { toolWindows_->conceal(panel); }});
     }
     appendButtons(commands, panel);

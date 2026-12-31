@@ -34,6 +34,7 @@
 #include <QClipboard>
 #include <QCursor>
 #include <QDir>
+#include <QDockWidget>
 #include <QFile>
 #include <QJsonDocument>
 #include <QFutureWatcher>
@@ -160,7 +161,7 @@ bool MainWindow::showAgentTerminal(const QString& name) {
     if (terminal == nullptr) {
         return false;
     }
-    showBottomPanel(terminal_);
+    showToolPanel(terminal_);
     terminal_->showTerminal(terminal);
     terminal->setFocus();
     const auto& all = agents_->everywhere();
@@ -315,7 +316,7 @@ void MainWindow::offerToAgent(const QString& text, TerminalWidget* terminal, con
             pasteRefused(this, text);
             return;
         }
-        showBottomPanel(terminal_);
+        showToolPanel(terminal_);
         terminal_->showTerminal(target);
         target->setFocus();
         statusBar()->showMessage(tr("The text is in the terminal. Add to it if you like, then press Enter to send it."), kStatusMs);
@@ -353,12 +354,12 @@ void MainWindow::recordAgentProgress(const QJsonObject& arguments, std::function
 void MainWindow::showAgentPanel() {
     auto* panel = findChild<AgentPanel*>();
     if (panel == nullptr) {
-        panel = new AgentPanel(agents_, agentWatch_, agentLimits_, configDirectory(), bottomTabs_);
+        panel = new AgentPanel(agents_, agentWatch_, agentLimits_, configDirectory(), this);
         toolWindows_->addPanel(QLatin1StringView(kAgentsTool), panel, tr("Agents"));
         panel->setProject(projectRoot_);
         connectAgentPanel(panel);
     }
-    showBottomPanel(panel);
+    showToolPanel(panel);
 }
 
 void MainWindow::openAgentPanelAtStart() {
@@ -373,8 +374,8 @@ void MainWindow::rememberAgentPanel() const {
         return;
     }
     const auto* panel = findChild<AgentPanel*>();
-    const bool isTab = panel != nullptr && toolWindows_->homeOf(panel) == nullptr;
-    openSettings()->setValue(settings_keys::kAgentsOpen, isTab || (panel != nullptr && toolWindows_->isShowing(panel)));
+    const auto* dock = toolWindows_->homeOf(panel);
+    openSettings()->setValue(settings_keys::kAgentsOpen, panel && (!dock || !dock->isHidden()));
 }
 
 AgentHandoffDialog* MainWindow::handoffDialog() {
@@ -391,7 +392,7 @@ AgentHandoffDialog* MainWindow::handoffDialog() {
         connect(handoff_, &AgentHandoffDialog::locationRequested, this,
                 [this](const QString& path, int line) { openLocation(path, {line, 1}); });
         connect(handoff_, &AgentHandoffDialog::compareRequested, git_, &GitIntegration::showWorktrees);
-        connect(handoff_, &AgentHandoffDialog::testsRequested, this, [this] { showBottomPanel(tests_); });
+        connect(handoff_, &AgentHandoffDialog::testsRequested, this, [this] { showToolPanel(tests_); });
         connect(handoff_, &AgentHandoffDialog::reviewRequested, this, [this](const HandoffReceipt& receipt) {
             auto* panel = reviewPanel();
             panel->reviewHandoff(receipt.number, *receipt.point, receipt.activeComments(), receipt.confirmedTree, receipt.confirmedAt, receipt.scope);
@@ -480,7 +481,7 @@ void MainWindow::copyClaudeStatusLine() {
 }
 
 void MainWindow::startAgent(const AgentRequest& request) {
-    showBottomPanel(terminal_);
+    showToolPanel(terminal_);
     runAgentSetup(request, 0);
 }
 
@@ -540,7 +541,7 @@ void MainWindow::launchAgent(const AgentRequest& request) {
         }
         terminal_->openCommand(found.program + agentArguments(request.command, request.prompt, found.hooks), request.folder.isEmpty() ? projectRoot_ : request.folder,
                                isElsewhere ? environmentFor(request.folder) : terminal_->environment(), name);
-        showBottomPanel(terminal_);
+        showToolPanel(terminal_);
     });
     watcher->setFuture(QtConcurrent::run([program = QProcess::splitCommand(request.command).value(0), environment = terminal_->environment(), root = projectRoot_,
                                           folder = QDir(configDirectory()).filePath(QStringLiteral("agent-hooks")), helper = McpBridge::helperPath()] {

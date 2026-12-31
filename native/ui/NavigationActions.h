@@ -15,7 +15,6 @@
 #include <memory>
 
 class QAction;
-class QDockWidget;
 class QMainWindow;
 class QMenu;
 class QTimer;
@@ -30,6 +29,7 @@ class HierarchyPanel;
 class BookmarksPanel;
 class QuickOpenDialog;
 class SymbolIndex;
+class ToolDock;
 struct PythonRelations;
 struct RelationRequest;
 
@@ -153,7 +153,7 @@ private:
     SymbolIndex* symbols_;
     HierarchyPanel* hierarchy_ = nullptr;
     BookmarksPanel* bookmarksPanel_ = nullptr;
-    QDockWidget* bookmarksDock_ = nullptr;
+    ToolDock* bookmarksDock_ = nullptr;
     QHash<QChar, NavigationPoint> mnemonics_;
     QStringList expansionCandidates_;
     int expansionIndex_ = -1;

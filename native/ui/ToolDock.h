@@ -54,10 +54,8 @@ class ToolDock final : public QDockWidget {
 
 public:
     ToolDock(const QString& title, QWidget* parent);
+    QAction* menuAction();
 
-    /// 共用區顯示目前頁面的名稱；空字串則用視窗標題 / A shared area shows its current page's name; empty means the
-    /// window title.
-    void setHeading(const QString& heading);
     /// 在收起鈕左邊加一個按鈕 / Add a button to the left of the hide button.
     QToolButton* addTitleButton(IconId icon, const QString& toolTip);
     QToolButton* optionsButton() const { return options_; }
@@ -71,11 +69,11 @@ private:
     void updateTitle();
     void updateMetrics();
 
+    QAction* menuAction_ = nullptr;
     QWidget* bar_ = nullptr;
     QLabel* title_ = nullptr;
     QToolButton* options_ = nullptr;
     QToolButton* hide_ = nullptr;
-    QString heading_;
 };
 
 }  // namespace je

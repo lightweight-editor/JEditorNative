@@ -6,6 +6,7 @@
 #include "ui/UiMetrics.h"
 #include "ui/WindowChrome.h"
 
+#include <QAction>
 #include <QBoxLayout>
 #include <QEvent>
 #include <QPainter>
@@ -112,6 +113,23 @@ ToolDock::ToolDock(const QString& title, QWidget* parent) : QDockWidget(title, p
     });
 }
 
+QAction* ToolDock::menuAction() {
+    if (!menuAction_) {
+        // Qt 的開關會關掉被其他分頁蓋住的工具。快捷鍵應先把它帶到前面。
+        // Qt's toggle closes a covered tab. A shortcut should bring it to the front first.
+        menuAction_ = new QAction(windowTitle(), this);
+        menuAction_->setCheckable(true);
+        connect(this, &QDockWidget::visibilityChanged, menuAction_, &QAction::setChecked);
+        connect(menuAction_, &QAction::triggered, this, [this](bool showTool) {
+            setVisible(showTool);
+            if (showTool) {
+                raise();
+            }
+        });
+    }
+    return menuAction_;
+}
+
 void ToolDock::createTitleBar() {
     bar_ = new QWidget(this);
     auto* row = new QHBoxLayout(bar_);
@@ -126,6 +144,14 @@ void ToolDock::createTitleBar() {
     title_->setFont(weight);
     row->addWidget(title_, 1);
     setTitleBarWidget(bar_);
+    auto* detach = addTitleButton(IconId::External, tr("Float Tool Window"));
+    detach->setObjectName(QStringLiteral("floatTool"));
+    connect(detach, &QToolButton::clicked, this, [this] { setFloating(!isFloating()); });
+    connect(this, &QDockWidget::topLevelChanged, detach, [detach](bool floating) {
+        detach->setIcon(icon(floating ? IconId::Restore : IconId::External, IconTone::Muted));
+        detach->setToolTip(floating ? tr("Dock Tool Window") : tr("Float Tool Window"));
+        detach->setAccessibleName(detach->toolTip());
+    });
     options_ = addTitleButton(IconId::More, tr("Options"));
     options_->hide();
     hide_ = addTitleButton(IconId::Minus, tr("Hide") + QStringLiteral("  Shift+Esc"));
@@ -147,13 +173,8 @@ QToolButton* ToolDock::addTitleButton(IconId id, const QString& toolTip) {
     return button;
 }
 
-void ToolDock::setHeading(const QString& heading) {
-    heading_ = heading;
-    updateTitle();
-}
-
 void ToolDock::updateTitle() {
-    title_->setText(heading_.isEmpty() ? windowTitle() : heading_);
+    title_->setText(windowTitle());
     title_->setToolTip(title_->text());
 }
 

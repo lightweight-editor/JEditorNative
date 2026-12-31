@@ -126,6 +126,7 @@ QPlainTextEdit* createLogView(QWidget* parent) {
 MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent), lsp_(new LspManager(this)), fileIndex_(new FileIndex(this)) {
     setObjectName("MainWindow");
+    setDockNestingEnabled(true);
     shareInterpreterWithServers();
     // 第一次用到 menuBar() 之前就要換成自己的 / This must be in place before anything calls menuBar().
     setMenuBar(new MainMenuBar(this));
@@ -169,12 +170,14 @@ MainWindow::MainWindow(QWidget* parent)
     registerToolDocks();
     createMenus();
     createStatusBar();
+    toolWindows_->captureDefaults();
+    defaultLayout_ = saveState();
     connect(lsp_, &LspManager::log, this, &MainWindow::appendLog);
     watchClipboard();
     // 系統匣圖示與系統通知（TrayIcon.cpp）/ The system tray icon and system notifications (TrayIcon.cpp).
     TrayIcon::attach(this, {run_, tests_, debugSession_, debugPanel_,
                             [this] { return QFileInfo(projectRoot_).fileName(); },
-                            [this](QWidget* panel) { showBottomPanel(panel); },
+                            [this](QWidget* panel) { showToolPanel(panel); },
                             [this](const QString& root) { requestOpenProject(root); },
                             agents_, [this] { showAgents(); }});
 }
@@ -210,7 +213,7 @@ void MainWindow::createDocks() {
         useRemoteLanguageServer();
     });
     connect(projectTree_, &ProjectView::terminalRequested, this, [this](const QString& directory) {
-        showBottomPanel(terminal_);
+        showToolPanel(terminal_);
         terminal_->openShell(directory, activatedEnvironment(QProcessEnvironment::systemEnvironment(), projectRoot_,
                                                              [](const QString& path) { return QFileInfo(path).isFile(); }));
     });
@@ -227,13 +230,11 @@ void MainWindow::createDocks() {
     search_ = new SearchPanel(fileIndex_, this);
     connect(search_, &SearchPanel::written, this, &MainWindow::recordOwnChanges);
     usages_ = new UsagePanel(fileIndex_, [this] { return editors(); }, this);
-    connect(usages_, &UsagePanel::resultsReady, this, [this] { showBottomPanel(usages_); });
+    connect(usages_, &UsagePanel::resultsReady, this, [this] { showToolPanel(usages_); });
     connect(usages_, &UsagePanel::message, this, showMessage);
     createDebugPanel();
     createTestsPanel();
     log_ = createLogView(this);
-    bottomTabs_ = toolWindows_->tabs(ToolSide::Bottom);
-    bottomDock_ = toolWindows_->dock(ToolSide::Bottom);
     toolWindows_->addPanel(QStringLiteral("problems"), problems_, tr("Problems"));
     toolWindows_->addPanel(QStringLiteral("run"), run_, tr("Run"));
     toolWindows_->addPanel(QStringLiteral("find"), search_, tr("Find"));
@@ -245,7 +246,7 @@ void MainWindow::createDocks() {
     toolWindows_->addPanel(QStringLiteral("terminal"), terminal_, tr("Terminal"));
     toolWindows_->addPanel(QStringLiteral("log"), log_, tr("Log"));
     resizeDocks({projectDock_}, {scaled(kProjectTreeWidth)}, Qt::Horizontal);
-    resizeDocks({bottomDock_}, {scaled(kBottomPanelHeight)}, Qt::Vertical);
+    resizeDocks({toolWindows_->homeOf(run_)}, {scaled(kBottomPanelHeight)}, Qt::Vertical);
 
     const auto open = [this](const QString& path, int line, int column) { openLocation(path, {line, column}); };
     connect(problems_, &ProblemsPanel::locationActivated, this, open);
@@ -283,7 +284,7 @@ void MainWindow::createGitDock() {
     draft.owner = [this](const ChangeRef& ref) { return handoff_ ? handoff_->integrationOwner(ref) : QString(); };
     draft.project = [this] { return projectRoot_; };
     draft.impact = [this](const ChangeRef& ref) { return handoff_ ? handoff_->integrationImpact(ref) : tr("Unassigned"); };
-    git_ = new GitIntegration(this, projectDock_,
+    git_ = new GitIntegration(this,
                               {[this] { return currentEditor(); }, [this] { return editors(); },
                                [this](const QString& path) { openFile(path); },
                                [this](std::function<void()> resume) { return saveAll(std::move(resume)); },
@@ -420,11 +421,11 @@ void MainWindow::createEditMenu() {
     addAction(edit, tr("Find Next"), QKeySequence(Qt::Key_F3), [this] { findBar_->findNext(false); });
     addAction(edit, tr("Find Previous"), QKeySequence(Qt::SHIFT | Qt::Key_F3), [this] { findBar_->findNext(true); });
     addAction(edit, tr("Find in Files…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F), [this] {
-        showBottomPanel(search_);
+        showToolPanel(search_);
         search_->focusSearch(currentEditor() != nullptr ? currentEditor()->textCursor().selectedText() : QString());
     });
     addAction(edit, tr("Replace in Files…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R), [this] {
-        showBottomPanel(search_);
+        showToolPanel(search_);
         search_->focusReplace(currentEditor() != nullptr ? currentEditor()->textCursor().selectedText() : QString());
     });
     addStructuralSearchActions(edit);
@@ -519,7 +520,7 @@ void MainWindow::createRunMenu() {
     QAction* showServices = addAction(runMenu, tr("Services"), QKeySequence(Qt::ALT | Qt::Key_8), [this] {
         auto* services = findChild<ServicesPanel*>();
         if (!services) {
-            services = new ServicesPanel(run_, tests_, bottomTabs_);
+            services = new ServicesPanel(run_, tests_, this);
             toolWindows_->addPanel(QStringLiteral("services"), services, tr("Services"));
             connect(services, &ServicesPanel::runRequested, this, &MainWindow::runConfig);
             connect(services, &ServicesPanel::editRequested, this, &MainWindow::editRunConfigs);
@@ -528,7 +529,7 @@ void MainWindow::createRunMenu() {
             services->setProject(projectRoot_);
             services->setConfigs(runConfigs_);
         }
-        showBottomPanel(services);
+        showToolPanel(services);
         services->setFocus();
     });
     toolWindows_->link(QStringLiteral("services"), showServices);
@@ -553,16 +554,16 @@ void MainWindow::createRunMenu() {
 
 void MainWindow::createViewMenu() {
     QMenu* view = menuBar()->addMenu(tr("&View"));
-    QAction* projectToggle = projectDock_->toggleViewAction();
+    QAction* projectToggle = projectDock_->menuAction();
     projectToggle->setShortcut(QKeySequence(Qt::ALT | Qt::Key_1));
     view->addAction(projectToggle);
-    toolWindows_->link(QStringLiteral("find"), addAction(view, tr("Find"), QKeySequence(Qt::ALT | Qt::Key_3), [this] { showBottomPanel(search_); }));
-    toolWindows_->link(QStringLiteral("run"), addAction(view, tr("Run"), QKeySequence(Qt::ALT | Qt::Key_4), [this] { showBottomPanel(run_); }));
-    toolWindows_->link(QStringLiteral("debug"), addAction(view, tr("Debug"), QKeySequence(Qt::ALT | Qt::Key_5), [this] { showBottomPanel(debugPanel_); }));
+    toolWindows_->link(QStringLiteral("find"), addAction(view, tr("Find"), QKeySequence(Qt::ALT | Qt::Key_3), [this] { showToolPanel(search_); }));
+    toolWindows_->link(QStringLiteral("run"), addAction(view, tr("Run"), QKeySequence(Qt::ALT | Qt::Key_4), [this] { showToolPanel(run_); }));
+    toolWindows_->link(QStringLiteral("debug"), addAction(view, tr("Debug"), QKeySequence(Qt::ALT | Qt::Key_5), [this] { showToolPanel(debugPanel_); }));
     toolWindows_->link(QStringLiteral("problems"),
-                       addAction(view, tr("Problems"), QKeySequence(Qt::ALT | Qt::Key_6), [this] { showBottomPanel(problems_); }));
-    toolWindows_->link(QStringLiteral("usages"), addAction(view, tr("Usages"), QKeySequence(), [this] { showBottomPanel(usages_); }));
-    toolWindows_->link(QStringLiteral("log"), addAction(view, tr("Log"), QKeySequence(), [this] { showBottomPanel(log_); }));
+                       addAction(view, tr("Problems"), QKeySequence(Qt::ALT | Qt::Key_6), [this] { showToolPanel(problems_); }));
+    toolWindows_->link(QStringLiteral("usages"), addAction(view, tr("Usages"), QKeySequence(), [this] { showToolPanel(usages_); }));
+    toolWindows_->link(QStringLiteral("log"), addAction(view, tr("Log"), QKeySequence(), [this] { showToolPanel(log_); }));
     toolWindows_->link(QStringLiteral("terminal"),
                        addAction(view, tr("Terminal"), QKeySequence(Qt::ALT | Qt::Key_F12), [this] { toggleTerminal(); }));
     addAction(view, tr("Python Console"), QKeySequence(), [this] { openPythonConsole(); });
@@ -665,8 +666,7 @@ void MainWindow::updateMemoryLabel() {
     watcher->setFuture(QtConcurrent::run(&sampleMemory));
 }
 
-void MainWindow::showBottomPanel(QWidget* panel) {
-    // 不在工具視窗的共用區，就是移到編輯器分頁了 / Not in a shared tool area means it is open as an editor tab.
+void MainWindow::showToolPanel(QWidget* panel) {
     if (!toolWindows_->reveal(panel)) {
         tabs_->setCurrentWidget(panel);
         panel->setFocus();
@@ -677,7 +677,7 @@ void MainWindow::toggleTerminal() {
     // 像 PyCharm 的 Alt+F12：終端機有焦點時收起來回到編輯器，否則打開並聚焦
     // Like PyCharm's Alt+F12: hide the terminal and return to the editor when it has focus,
     // otherwise show and focus it.
-    const bool terminalFocused = terminal_->isAncestorOf(focusWidget());
+    const bool terminalFocused = terminal_->isAncestorOf(QApplication::focusWidget());
     if (toolWindows_->isShowing(terminal_) && terminalFocused) {
         toolWindows_->conceal(terminal_);
         if (CodeEditor* editor = currentEditor()) {
@@ -685,7 +685,7 @@ void MainWindow::toggleTerminal() {
         }
         return;
     }
-    showBottomPanel(terminal_);
+    showToolPanel(terminal_);
     terminal_->focusTerminal();
 }
 
@@ -698,7 +698,7 @@ void MainWindow::openPythonConsole() {
         offerPythonSetup(tr("Python Console"));
         return;
     }
-    showBottomPanel(terminal_);
+    showToolPanel(terminal_);
     const QString directory = projectRoot_.isEmpty() ? QDir::currentPath() : projectRoot_;
     const auto isFile = [](const QString& path) { return QFileInfo(path).isFile(); };
     const QProcessEnvironment environment =
@@ -1391,11 +1391,10 @@ void MainWindow::restoreLayout() {
             // 工具面板跟著視窗大小走，小螢幕與高縮放下編輯區才不會被擠掉
             // Tool panels follow the window size, so the editor keeps its room on small or scaled screens.
             resizeDocks({projectDock_}, {static_cast<int>(size.width() * kFirstRunProjectShare)}, Qt::Horizontal);
-            resizeDocks({bottomDock_}, {static_cast<int>(size.height() * kFirstRunBottomShare)}, Qt::Vertical);
+            resizeDocks({toolWindows_->homeOf(run_)}, {static_cast<int>(size.height() * kFirstRunBottomShare)}, Qt::Vertical);
         }
     }
     restoreState(settings->value(settings_keys::kWindowState).toByteArray());
-    toolWindows_->settleRestoredLayout();
     recentFiles_ = settings->value(settings_keys::kRecentFiles).toStringList();
 }
 

@@ -81,10 +81,10 @@ void MainWindow::addHttpClientActions(QMenu* tools) {
         // 第一次執行或查看紀錄時才建立 / Created on the first run or history request.
         auto* panel = findChild<HttpClientPanel*>();
         if (panel == nullptr) {
-            panel = new HttpClientPanel(bottomTabs_);
+            panel = new HttpClientPanel(this);
             toolWindows_->addPanel(QStringLiteral("http"), panel, tr("HTTP Client"));
         }
-        showBottomPanel(panel);
+        showToolPanel(panel);
         return panel;
     };
     hooks.openFile = [this](const QString& path) { openFile(path); };

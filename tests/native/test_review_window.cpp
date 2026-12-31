@@ -13,6 +13,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QDialog>
+#include <QDockWidget>
 #include <QElapsedTimer>
 #include <QLabel>
 #include <QListWidget>
@@ -116,6 +117,8 @@ private slots:
         open->trigger();
         auto* panel = window.findChild<je::ReviewPanel*>();
         QVERIFY(panel != nullptr);
+        auto* dock = window.findChild<QDockWidget*>("ReviewDock");
+        QVERIFY(dock && dock->widget() == panel && dock->isVisible());
         QElapsedTimer timer;
         timer.start();
         // 伺服器對同一行可能有不只一則 / A server may have more than one thing to say about a line.

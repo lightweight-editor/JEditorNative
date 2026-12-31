@@ -259,7 +259,7 @@ private slots:
         auto* commit = window.findChild<QDockWidget*>("CommitDock");
         QVERIFY(side && commit);
         QTRY_VERIFY(side->isVisible());
-        auto* dock = window.findChild<QDockWidget*>("ToolsDock");
+        auto* dock = window.findChild<QDockWidget*>("RunDock");
         QVERIFY(dock);
         dock->show();
         QCoreApplication::processEvents();
@@ -286,19 +286,24 @@ private slots:
         auto* toggle = byShortcut("Alt+Shift+Return");
         auto* services = byShortcut("Alt+8");
         auto* quick = byShortcut("Ctrl+Alt+Return");
-        QVERIFY(toggle && services && quick);
-        auto* dock = window.findChild<QDockWidget*>("ToolsDock");
-        auto* tools = qobject_cast<QTabWidget*>(dock->widget());
+        auto* maximize = byShortcut("Ctrl+Shift+'");
+        QVERIFY(toggle && services && quick && maximize);
         auto* tabs = window.findChild<QTabWidget*>("EditorTabs");
-        QVERIFY(tools && tabs);
+        QVERIFY(tabs);
+        QVERIFY(!window.findChild<je::ServicesPanel*>());
         services->trigger();
-        QPointer<QWidget> original = tools->currentWidget();
-        const int slot = tools->currentIndex();
-        const int count = tools->count();
+        auto* dock = window.findChild<QDockWidget*>("ServicesDock");
+        QVERIFY(dock && dock->isVisible());
+        QPointer<QWidget> original = window.findChild<je::ServicesPanel*>();
+        QVERIFY(original && dock->widget() == original);
         QCOMPARE(tabs->count(), 0);
+        maximize->trigger();
         toggle->trigger();
         QCOMPARE(tabs->currentWidget(), original.data());
-        QCOMPARE(tools->count(), count - 1);
+        maximize->trigger();
+        QCoreApplication::processEvents();
+        QVERIFY(!dock->widget());
+        QVERIFY(!dock->toggleViewAction()->isEnabled());
         QVERIFY(!dock->isVisible());
         services->trigger();
         QCOMPARE(window.findChildren<je::ServicesPanel*>().size(), 1);
@@ -312,15 +317,14 @@ private slots:
         popup->reject();
         emit tabs->tabCloseRequested(tabs->currentIndex());
         QVERIFY(original);
-        QCOMPARE(tools->count(), count);
-        QCOMPARE(tools->currentWidget(), original.data());
-        QCOMPARE(tools->currentIndex(), slot);
+        QVERIFY(dock->toggleViewAction()->isEnabled());
+        QCOMPARE(dock->widget(), original.data());
         QVERIFY(dock->isVisible());
         QCOMPARE(tabs->count(), 0);
         toggle->trigger();
         QCOMPARE(tabs->currentWidget(), original.data());
         toggle->trigger();
-        QCOMPARE(tools->currentWidget(), original.data());
+        QCOMPARE(dock->widget(), original.data());
     }
 
     void editorKeepsNewLineShortcutWhenToolsHaveQuickActions() {
@@ -419,7 +423,7 @@ private slots:
         je::MainWindow window;
         window.startWith(project.path());
         window.show();
-        auto* panel = window.findChild<QDockWidget*>("ToolsDock");
+        auto* panel = window.findChild<QDockWidget*>("RunDock");
         auto* shortcuts = window.findChild<QWidget*>("WorkspaceShortcuts");
         QVERIFY(panel && shortcuts);
         auto* rail = window.findChild<QToolBar*>("ActivityBar");
@@ -452,7 +456,7 @@ private slots:
         je::MainWindow restored;
         restored.startWith(project.path());
         restored.show();
-        QVERIFY(restored.findChild<QDockWidget*>("ToolsDock")->isVisible());
+        QVERIFY(restored.findChild<QDockWidget*>("RunDock")->isVisible());
         QVERIFY(QDir::setCurrent(original));
     }
 

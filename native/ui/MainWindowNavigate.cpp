@@ -14,6 +14,7 @@
 #include "ui/ProjectView.h"
 #include "ui/SearchPanel.h"
 #include "ui/TerminalPanel.h"
+#include "ui/ToolDock.h"
 #include "ui/ToolWindows.h"
 
 #include <QDockWidget>
@@ -64,7 +65,7 @@ void MainWindow::createNavigationActions() {
         if (!toolWindows_->owns(panel)) {
             toolWindows_->addPanel(QStringLiteral("hierarchy"), panel, tr("Hierarchy"));
         }
-        showBottomPanel(panel);
+        showToolPanel(panel);
     };
     hooks.selectInProject = [this](const QString& path) {
         projectDock_->show();
@@ -73,7 +74,7 @@ void MainWindow::createNavigationActions() {
         projectTree_->setFocus();
     };
     hooks.openTerminalAt = [this](const QString& directory) {
-        showBottomPanel(terminal_);
+        showToolPanel(terminal_);
         const auto isFile = [](const QString& path) { return QFileInfo(path).isFile(); };
         terminal_->openShell(directory, activatedEnvironment(QProcessEnvironment::systemEnvironment(), projectRoot_, isFile));
     };

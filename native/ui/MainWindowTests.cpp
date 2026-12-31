@@ -62,7 +62,7 @@ void MainWindow::debugTest(const RunCommand& command) {
         if (!sharedDebug_->isActive()) {
             return false;
         }
-        showBottomPanel(debugPanel_);
+        showToolPanel(debugPanel_);
         statusBar()->showMessage(sharedDebug_->clientControls() ? tr("A client is debugging. Take over or finish that session first.")
                                                                 : tr("Finish your current debug session first."), kMessageMs);
         return true;
@@ -110,7 +110,7 @@ void MainWindow::runTests(const QString& path) {
 }
 
 void MainWindow::runPytest(const QString& title, const RunCommand& command) {
-    showBottomPanel(tests_);
+    showToolPanel(tests_);
     tests_->run(title, command);
 }
 
@@ -121,7 +121,7 @@ void MainWindow::addTestActions(QMenu* runMenu) {
     }, [this](const QString& path) { return reviewedPath(path); });
     connect(tests_, &TestsPanel::debugLineRequested, this, [this](const RunCommand& command, const QString& path, int line) {
         if (sharedDebug_->isActive()) {
-            showBottomPanel(debugPanel_);
+            showToolPanel(debugPanel_);
             statusBar()->showMessage(sharedDebug_->clientControls() ? tr("A client is debugging. Take over or finish that session first.")
                                                                     : tr("Finish your current debug session first."), kMessageMs);
             return;

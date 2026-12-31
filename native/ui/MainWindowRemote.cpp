@@ -57,7 +57,7 @@ void MainWindow::showRemoteHosts() {
             return editor && editor->document()->isModified();
         };
         hooks.isOpen = [this](const QString& path) { return editorForPath(path) != nullptr; };
-        panel = new RemoteHostsPanel(std::move(hooks), bottomTabs_);
+        panel = new RemoteHostsPanel(std::move(hooks), this);
         toolWindows_->addPanel(QStringLiteral("remoteHosts"), panel, tr("Remote Hosts"));
         connect(panel, &RemoteHostsPanel::configureRequested, this, [this] {
             showSettings(RemoteInterpretersPage::tr("Remote Interpreters"));
@@ -71,19 +71,19 @@ void MainWindow::showRemoteHosts() {
             options.displayCommand = host.destination() + QStringLiteral("   ") + host.python + u' ' + host.root + u'/' + path;
             options.rerun = [this, guard = QPointer<RemoteHostsPanel>(panel), host, path] {
                 if (guard) {
-                    showBottomPanel(guard);
+                    showToolPanel(guard);
                     guard->rerun(host, path);
                 }
             };
             options.openLocation = [this, host](const QString& file, int line, int column) {
                 openRemoteLocation(this, fileIndex_, host, file, {line, column});
             };
-            showBottomPanel(run_);
+            showToolPanel(run_);
             run_->run(tr("Remote %1 / %2").arg(host.name, path), command, std::move(options));
         });
     }
     panel->refreshProfiles(projectRoot_);
-    showBottomPanel(panel);
+    showToolPanel(panel);
 }
 
 }  // namespace je

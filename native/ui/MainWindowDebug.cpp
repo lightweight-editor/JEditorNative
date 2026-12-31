@@ -214,7 +214,7 @@ void MainWindow::createDebugActions(QMenu* runMenu) {
         }
     });
     QAction* evaluate = addAction(runMenu, tr("Evaluate Expression…"), QKeySequence(Qt::ALT | Qt::Key_F8), [this] {
-        showBottomPanel(debugPanel_);
+        showToolPanel(debugPanel_);
         debugPanel_->focusConsole(currentEditor() != nullptr ? currentEditor()->textCursor().selectedText() : QString());
     });
     // 工具列的停止鍵不帶快捷鍵：Ctrl+F2 已經是 Run 選單的停止，會一起停掉除錯
@@ -320,7 +320,7 @@ void MainWindow::updateDebugControl() {
     takeOverButton_->setVisible(client);
     // 剛接手：把停下來的地方帶到眼前 / Just taken over: bring the place where it stopped into view.
     if (std::exchange(clientDebugs_, client) && !client && debugSession_->isActive()) {
-        showBottomPanel(debugPanel_);
+        showToolPanel(debugPanel_);
         if (!executionPath_.isEmpty()) {
             showExecutionLine(QString(executionPath_), executionLine_);
         }
@@ -338,7 +338,7 @@ void MainWindow::startDebugging(DebugLaunch launch, bool byClient) {
     lastDebugLaunch_ = launch.isJavaScript() ? DebugLaunch{} : launch;
     debugPanel_->clearConsole();
     if (!byClient) {
-        showBottomPanel(debugPanel_);
+        showToolPanel(debugPanel_);
     }
     const QString target = launch.adapter == DebugLaunch::Adapter::Chrome ? QStringLiteral("Chrome")
         : launch.module.isEmpty() ? QFileInfo(launch.program).fileName() : launch.module;

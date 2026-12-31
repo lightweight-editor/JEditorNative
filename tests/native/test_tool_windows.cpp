@@ -69,7 +69,7 @@ void closeMenu(je::MainMenuBar* menu) {
 
 }  // namespace
 
-/// 圖示列、共用區、收合的主選單與編輯器上方的尋找列 / The stripes, the shared areas, the folding menu and the find bar
+/// 圖示列、停駐窗、收合的主選單與編輯器上方的尋找列 / The stripes, the docks, the folding menu and the find bar
 /// above the editor.
 class TestToolWindows : public QObject {
     Q_OBJECT
@@ -149,7 +149,7 @@ private slots:
         button->click();
         QVERIFY(panel != nullptr && tools.isShowing(panel));
         // 通知預設在右側 / Notifications start on the right.
-        QCOMPARE(tools.homeOf(panel), tools.tabs(je::ToolSide::Right));
+        QCOMPARE(window.dockWidgetArea(tools.homeOf(panel)), Qt::RightDockWidgetArea);
     }
 
     void bothSidesCanBeOpenAndAPageCanLeaveAndReturn() {
@@ -162,14 +162,81 @@ private slots:
         window.show();
         QVERIFY(tools.reveal(run) && tools.reveal(chat));
         QVERIFY(tools.isShowing(run) && tools.isShowing(chat));
+        auto* dock = tools.homeOf(run);
+        QVERIFY(dock && dock != tools.homeOf(chat));
         QTabWidget editor;
+        tools.conceal(run);
+        dock->setWidget(nullptr);
         editor.addTab(run, "Run");
         QVERIFY(tools.owns(run));
         QVERIFY(!tools.reveal(run));
-        // 空掉的共用區不留在畫面上 / The emptied area does not stay on screen.
-        QVERIFY(tools.dock(je::ToolSide::Bottom)->isHidden());
+        QVERIFY(dock->isHidden());
+        QVERIFY(tools.isShowing(chat));
+        editor.removeTab(0);
         tools.takeBack(run);
         QVERIFY(tools.reveal(run));
+    }
+
+    void panelsOnTheSameSideCanSplitFloatAndCloseIndependently() {
+        QMainWindow window;
+        window.setCentralWidget(new QWidget);
+        window.resize(1100, 700);
+        je::ToolWindows tools(&window);
+        auto* run = new QLineEdit("keep me");
+        auto* log = new QLabel("log");
+        tools.addPanel("run", run, "Run");
+        tools.addPanel("log", log, "Log");
+        window.show();
+        auto* first = tools.homeOf(run);
+        auto* second = tools.homeOf(log);
+        QVERIFY(first && second && first != second);
+        QVERIFY(tools.reveal(run) && tools.reveal(log));
+        QTRY_VERIFY(window.tabifiedDockWidgets(first).contains(second));
+        QTRY_VERIFY(tools.isShowing(log) && !tools.isShowing(run));
+        window.findChild<QToolButton*>("tool.run")->click();
+        QTRY_VERIFY(tools.isShowing(run) && !tools.isShowing(log));
+        QVERIFY(!second->isHidden());
+        window.addDockWidget(Qt::BottomDockWidgetArea, second, Qt::Horizontal);
+        QTRY_VERIFY(tools.isShowing(run) && tools.isShowing(log));
+        QVERIFY(!first->geometry().intersects(second->geometry()));
+        auto* detach = first->findChild<QToolButton*>("floatTool");
+        QVERIFY(detach);
+        detach->click();
+        QTRY_VERIFY(first->isFloating());
+        QVERIFY(second->close());
+        QVERIFY(tools.isShowing(run));
+        detach->click();
+        QTRY_VERIFY(!first->isFloating());
+        QCOMPARE(window.dockWidgetArea(first), Qt::BottomDockWidgetArea);
+        QCOMPARE(run->text(), QString("keep me"));
+        QVERIFY(second->isHidden());
+    }
+
+    void aLatePanelRestoresItsPositionAndResetsWithTheOthers() {
+        QMainWindow source;
+        je::ToolWindows tools(&source);
+        auto* services = new QLabel("services");
+        tools.addPanel("services", services, "Services");
+        source.addDockWidget(Qt::TopDockWidgetArea, tools.homeOf(services));
+        source.show();
+        QVERIFY(tools.reveal(services));
+
+        QMainWindow restored;
+        je::ToolWindows other(&restored);
+        other.captureDefaults();
+        const auto initial = restored.saveState();
+        QVERIFY(restored.restoreState(source.saveState()));
+        restored.show();
+        auto* copy = new QLabel("services");
+        other.addPanel("services", copy, "Services");
+        QVERIFY(other.reveal(copy));
+        auto* dock = other.homeOf(copy);
+        QCOMPARE(restored.dockWidgetArea(dock), Qt::TopDockWidgetArea);
+        dock->setFloating(true);
+        QVERIFY(restored.restoreState(initial));
+        other.resetLateDocks();
+        QVERIFY(!dock->isFloating() && dock->isHidden());
+        QCOMPARE(restored.dockWidgetArea(dock), Qt::BottomDockWidgetArea);
     }
 
     void aWidePageDoesNotStretchTheWindow() {
@@ -184,13 +251,14 @@ private slots:
         tools.reveal(wide);
         QCoreApplication::processEvents();
         QCOMPARE(window.width(), 1000);
-        QVERIFY(tools.dock(je::ToolSide::Right)->width() < 600);
+        QVERIFY(tools.homeOf(wide)->width() < 600);
     }
 
     void nothingFloatsOverTheWindowsCorner() {
         je::MainWindow window;
         window.startWith(QString());
         window.show();
+        QCoreApplication::processEvents();
         // 還沒加進任何版面的面板會浮在 (0, 0) / A panel that joined no layout yet would float at (0, 0).
         for (const QWidget* child : window.findChildren<QWidget*>(Qt::FindDirectChildrenOnly)) {
             const bool placed = child == window.menuBar() || child == window.centralWidget() || child == window.statusBar()
@@ -232,7 +300,7 @@ private slots:
         QVERIFY(window.findChild<QToolBar*>("ActivityBar")->isVisible());
     }
 
-    void aLayoutWithStackedDocksKeepsTheOneInFront() {
+    void restoringAStackKeepsAllTabsAndTheFrontSelection() {
         {
             // 舊版把這三個停駐窗疊成分頁，關閉時「專案」在最上層 / The older version stacked these docks as tabs, with Project in
             // front when it closed.
@@ -258,9 +326,22 @@ private slots:
         window.startWith(project_.path());
         window.show();
         QCoreApplication::processEvents();
-        QTRY_VERIFY(window.findChild<QDockWidget*>("ProjectDock")->isVisible());
-        QVERIFY(window.findChild<QDockWidget*>("CommitDock")->isHidden());
-        QVERIFY(window.findChild<QDockWidget*>("StructureDock")->isHidden());
+        auto* project = window.findChild<QDockWidget*>("ProjectDock");
+        auto* commit = window.findChild<QDockWidget*>("CommitDock");
+        auto* structure = window.findChild<QDockWidget*>("StructureDock");
+        QVERIFY(project && commit && structure);
+        QTRY_VERIFY(!project->visibleRegion().isEmpty());
+        QVERIFY(window.tabifiedDockWidgets(project).contains(commit));
+        QVERIFY(window.tabifiedDockWidgets(project).contains(structure));
+        QVERIFY(!commit->isHidden() && !structure->isHidden());
+        window.findChild<QToolButton*>("tool.commit")->click();
+        QTRY_VERIFY(!commit->visibleRegion().isEmpty());
+        QVERIFY(!project->isHidden());
+        auto* projectAction = window.findChild<je::ToolDock*>("ProjectDock")->menuAction();
+        QCOMPARE(projectAction->shortcut(), QKeySequence("Alt+1"));
+        projectAction->trigger();
+        QTRY_VERIFY(!project->visibleRegion().isEmpty());
+        QVERIFY(!commit->isHidden());
     }
 
     void aStatusMessageIsNotDrawnOverTheBranch() {

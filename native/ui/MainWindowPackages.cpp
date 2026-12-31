@@ -63,13 +63,13 @@ void MainWindow::showPythonPackages() {
     // 第一次打開才建立，平常不佔記憶體也不跑 pip / Created on first use, so it costs nothing and runs no pip until then.
     auto* panel = findChild<PythonPackagesPanel*>();
     if (panel == nullptr) {
-        panel = new PythonPackagesPanel([this] { return projectInterpreter(); }, projectRoot_, {}, bottomTabs_);
+        panel = new PythonPackagesPanel([this] { return projectInterpreter(); }, projectRoot_, {}, this);
         const auto sync = [this, panel] { panel->syncEnvironment(projectRoot_); };
         connect(fileIndex_, &FileIndex::projectChanged, panel, sync);
         connect(&PythonDiscovery::instance(), &PythonDiscovery::updated, panel, sync);
         toolWindows_->addPanel(QStringLiteral("packages"), panel, tr("Python Packages"));
     }
-    showBottomPanel(panel);
+    showToolPanel(panel);
 }
 
 void MainWindow::showPythonBytecode() {

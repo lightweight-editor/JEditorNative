@@ -201,7 +201,10 @@ void MainWindow::createPlots() {
     dock->setWidget(plots_);
     addDockWidget(Qt::RightDockWidgetArea, dock);
     dock->hide();
-    connect(plots_, &PlotsPanel::plotAdded, dock, &QDockWidget::show);
+    connect(plots_, &PlotsPanel::plotAdded, dock, [dock] {
+        dock->show();
+        dock->raise();
+    });
     connect(plots_, &PlotsPanel::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
 }
 
@@ -412,7 +415,7 @@ void MainWindow::prepareCommand(const RunConfig& config, std::function<void(RunC
             failed(message);
         }
     };
-    const std::function<void()> show = [this] { showBottomPanel(run_); };
+    const std::function<void()> show = [this] { showToolPanel(run_); };
     launchAfterTasks(run_, fileIndex_, config, runConfigs_, projectRoot_,
                      {prepare, launch, fail, config.activateToolWindow ? show : nullptr});
 }
@@ -428,7 +431,7 @@ void MainWindow::runConfig(const RunConfig& config) {
             return;
         }
         if (config.activateToolWindow) {
-            showBottomPanel(run_);
+            showToolPanel(run_);
         }
         RunOptions options;
         if (!config.beforeLaunch.isEmpty() || command.remote) {

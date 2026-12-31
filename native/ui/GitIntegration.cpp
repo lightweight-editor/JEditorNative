@@ -61,13 +61,13 @@ void reloadKeepingPosition(CodeEditor* editor) {
 
 }  // namespace
 
-GitIntegration::GitIntegration(QMainWindow* window, QDockWidget* tabifyWith, Hooks hooks)
+GitIntegration::GitIntegration(QMainWindow* window, Hooks hooks)
     : QObject(window),
       window_(window),
       hooks_(std::move(hooks)),
       repository_(new GitRepository(this)),
       branchButton_(new QToolButton(window)) {
-    createDock(tabifyWith);
+    createDock();
     extras_ = new GitExtras(window, repository_, hooks_.currentEditor, hooks_.saveAll, hooks_.openProject);
     connect(extras_, &GitExtras::log, this, &GitIntegration::log);
     connect(extras_, &GitExtras::message, this, &GitIntegration::message);
@@ -145,7 +145,7 @@ void GitIntegration::showRejected(const QString& output, const QString& forAgent
     reloadChangedEditors();
 }
 
-void GitIntegration::createDock(QDockWidget* tabifyWith) {
+void GitIntegration::createDock() {
     commitPanel_ = new CommitPanel(repository_, window_);
     commitPanel_->setSaveAll(hooks_.saveAll);
     shelfPanel_ = new ShelfPanel(repository_, window_);
@@ -159,10 +159,7 @@ void GitIntegration::createDock(QDockWidget* tabifyWith) {
     commitTabs_->addTab(shelfPanel_, tr("Shelf"));
     commitDock_->setWidget(commitTabs_);
     window_->addDockWidget(Qt::LeftDockWidgetArea, commitDock_);
-    if (tabifyWith != nullptr) {
-        window_->tabifyDockWidget(tabifyWith, commitDock_);
-        tabifyWith->raise();
-    }
+    commitDock_->hide();
     connect(commitPanel_, &CommitPanel::openFileRequested, this, [this](const QString& path) { hooks_.openFile(path); });
     connect(commitPanel_, &CommitPanel::diffRequested, this, &GitIntegration::showDiff);
     connect(commitPanel_, &CommitPanel::pushRequested, this, &GitIntegration::push);
@@ -228,7 +225,7 @@ void GitIntegration::createMenu(QMenuBar* menuBar) {
     });
     add(tr("Show Shelf"), {}, [this] { showShelf(); });
     menu->addSeparator();
-    QAction* toggle = commitDock_->toggleViewAction();
+    QAction* toggle = commitDock_->menuAction();
     toggle->setText(tr("Commit Tool Window"));
     toggle->setShortcut(QKeySequence(Qt::ALT | Qt::Key_0));
     menu->addAction(toggle);

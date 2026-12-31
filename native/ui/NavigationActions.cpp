@@ -219,7 +219,7 @@ void NavigationActions::addCodeMenuActions(QMenu* code) {
 }
 
 void NavigationActions::addViewMenuActions(QMenu* view) {
-    QAction* toggle = bookmarksDock_->toggleViewAction();
+    QAction* toggle = bookmarksDock_->menuAction();
     toggle->setShortcut(QKeySequence(Qt::ALT | Qt::Key_2));
     view->addAction(toggle);
     bookmarkTimer_ = new QTimer(this);

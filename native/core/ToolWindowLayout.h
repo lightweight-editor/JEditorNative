@@ -19,11 +19,11 @@ public:
 
     ToolSide side(const QString& id) const;
     bool isPinned(const QString& id) const;
-    /// 圖示列與分頁的順序；不認得的 id 排在最後 / The order of stripes and tabs; unknown ids come last.
+    /// 圖示列順序，未知 id 排在最後 / Stripe order, with unknown ids last.
     int order(const QString& id) const;
 
-    /// 左側的工具視窗是獨立的停駐窗，只能在下方與右側之間移動共用區裡的頁面
-    /// Left-hand tool windows are docks of their own; only pages of the shared areas move, between bottom and right.
+    /// 圖示列選單可切換下方與右側。拖曳後的實際位置由 Qt 另存。
+    /// The stripe menu switches between bottom and right. Qt saves dragged positions separately.
     void setSide(const QString& id, ToolSide side);
     void setPinned(const QString& id, bool pinned);
 

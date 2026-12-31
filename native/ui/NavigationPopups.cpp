@@ -161,6 +161,9 @@ void NavigationActions::showSwitcher(bool backward) {
         }
     }
     for (QDockWidget* dock : window_->findChildren<QDockWidget*>(QString(), Qt::FindDirectChildrenOnly)) {
+        if (!dock->widget()) {
+            continue;
+        }
         entries.append({tr("Tool window: %1").arg(dock->windowTitle()), QVariantList{0, dock->objectName()}});
     }
     auto* popup = new SwitcherPopup(window_, entries, backward);

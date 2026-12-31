@@ -32,7 +32,13 @@ To see it all the time, turn on **View › Appearance › Main Menu in a Separat
 
 ## Tool windows
 
-A tool window is a panel such as the project tree, the terminal or the test results.
+Each tool window has its own dock. Drag its title bar to a window edge to dock it there. Drop it beside
+another tool to see both at once, or over the centre of that tool to group them as tabs. For example,
+you can keep the terminal and test results side by side while you edit.
+
+Click **Float Tool Window** in the title bar to move the tool into a separate window. Click **Dock Tool
+Window** to put it back. The editor remembers the layout. Tools created on demand return to their saved
+position when you next open them.
 
 - **Click its icon** to open it, and click again to close it. A dot on the icon means that a program is running there or
   that there are errors.

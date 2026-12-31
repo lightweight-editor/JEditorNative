@@ -35,7 +35,6 @@
 #include <QJsonObject>
 #include <QMenu>
 #include <QStatusBar>
-#include <QTabWidget>
 #include <QTextDocument>
 #include <QtConcurrentRun>
 
@@ -106,7 +105,7 @@ ReviewPanel* MainWindow::reviewPanel() {
     hooks.sendToAgent = [this](const QString& text) { sendToAgent(text); };
     hooks.problems = [this](const QString& path, const QString& text, const ReviewPanel::ProblemsReady& ready) { findReviewProblems(path, text, ready); };
     hooks.coverage = [this](const QString& path, bool* outdated) { return reviewCoverage(path, outdated); };
-    review_ = new ReviewPanel(checkpoints_, comments_, std::move(hooks), bottomTabs_);
+    review_ = new ReviewPanel(checkpoints_, comments_, std::move(hooks), this);
     connect(review_, &ReviewPanel::handoffConfirmed, this, [this](int number, const QString& tree, const QDateTime& when) {
         if (handoff_) {
             handoff_->rememberReview(number, tree, when);
@@ -251,10 +250,7 @@ void MainWindow::showReview() {
 }
 
 void MainWindow::focusReview(ReviewPanel* panel) {
-    if (tabs_->indexOf(panel) < 0) {
-        liftToolTab(panel);
-    }
-    tabs_->setCurrentWidget(panel);
+    showToolPanel(panel);
     panel->setFocus(Qt::ShortcutFocusReason);
 }
 

@@ -35,6 +35,7 @@
 #include "ui/ToolExport.h"
 #include "ui/UiMetrics.h"
 #include "ui/DatabaseSettingsPage.h"
+#include "ui/ToolDock.h"
 #include "ui/ToolWindows.h"
 
 #include <QAbstractItemView>
@@ -126,7 +127,12 @@ private:
         // 每步的距離跟著介面字型縮放 / Each step follows the UI font size.
         const int step = scaled(kStretchStep);
         const int delta = grow ? step : -step;
-        window_->resizeDocks({dock}, {std::max(step, size + delta)}, vertical ? Qt::Vertical : Qt::Horizontal);
+        const int extent = std::max(step, size + delta);
+        if (dock->isFloating()) {
+            dock->resize(vertical ? dock->width() : extent, vertical ? extent : dock->height());
+        } else {
+            window_->resizeDocks({dock}, {extent}, vertical ? Qt::Vertical : Qt::Horizontal);
+        }
     }
 
     QMainWindow* window_;
@@ -145,13 +151,14 @@ void MainWindow::createTools() {
     for (QDockWidget* dock : findChildren<QDockWidget*>(QString(), Qt::FindDirectChildrenOnly)) {
         dock->installEventFilter(keys);
     }
+    connect(toolWindows_, &ToolWindows::dockAdded, keys, [keys](QDockWidget* dock) { dock->installEventFilter(keys); });
     // 記住最後一個有焦點的工具視窗，F12 跳回去 / Remember the last tool window with focus, for F12.
     connect(qApp, &QApplication::focusChanged, this, [this](QWidget*, QWidget* now) {
-        if (QDockWidget* dock = dockContaining(now); dock != nullptr && dock->window() == this) {
+        if (QDockWidget* dock = dockContaining(now); dock != nullptr && dock->parentWidget() == this) {
             lastToolDock_ = dock;
         }
     });
-    defaultLayout_ = saveState();
+
     // Tools › MicroPython：第一次使用才建立面板；動作建在這裡，Tools 選單再把它加進去
     // Tools › MicroPython: the panel is created on first use; the action is built here and the Tools menu adds it.
     auto* microPython = new QAction(tr("MicroPython"), this);
@@ -164,7 +171,7 @@ void MainWindow::createTools() {
                 CodeEditor* editor = currentEditor();
                 return editor ? MicroPythonPanel::Context{editor->filePath(), editor->toPlainText(), projectRoot_}
                               : MicroPythonPanel::Context{{}, {}, projectRoot_};
-            }, {}, bottomTabs_);
+            }, {}, this);
             toolWindows_->addPanel(QStringLiteral("microPython"), panel, tr("MicroPython"));
             connect(panel, &MicroPythonPanel::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
             connect(panel, &MicroPythonPanel::pythonMissing, this, [this] { offerPythonSetup(tr("MicroPython")); });
@@ -177,12 +184,12 @@ void MainWindow::createTools() {
             });
             // REPL 在終端機分頁裡跑，直接用 mpremote 的互動介面 / The REPL runs in a Terminal tab, on mpremote's own console.
             connect(panel, &MicroPythonPanel::replRequested, this, [this](const QStringList& command, const QString& title) {
-                showBottomPanel(terminal_);
+                showToolPanel(terminal_);
                 terminal_->openCommand(command, projectRoot_.isEmpty() ? QDir::homePath() : projectRoot_,
                                        QProcessEnvironment::systemEnvironment(), title);
             });
         }
-        showBottomPanel(panel);
+        showToolPanel(panel);
     });
 }
 
@@ -197,7 +204,7 @@ void MainWindow::addToolActions() {
     }
     if (gitMenu != nullptr) {
         gitMenu->addSeparator();
-        toolWindows_->link(QStringLiteral("git"), addAction(gitMenu, tr("Git Log"), QKeySequence(Qt::ALT | Qt::Key_9), [this] { showBottomPanel(gitLog_); }));
+        toolWindows_->link(QStringLiteral("git"), addAction(gitMenu, tr("Git Log"), QKeySequence(Qt::ALT | Qt::Key_9), [this] { showToolPanel(gitLog_); }));
         addAction(gitMenu, tr("VCS Operations Popup…"), QKeySequence(Qt::ALT | Qt::Key_QuoteLeft), [this] { git_->showOperationsPopup(); });
         addAction(gitMenu, tr("Show Local History…"), QKeySequence(), [this] {
             if (CodeEditor* editor = currentEditor()) {
@@ -221,11 +228,11 @@ void MainWindow::addToolActions() {
     auto* jsonPath = addAction(tools, tr("JSONPath"), {}, [this] {
         auto* panel = findChild<JsonPathPanel*>();
         if (!panel) {
-            panel = new JsonPathPanel(bottomTabs_);
+            panel = new JsonPathPanel(this);
             toolWindows_->addPanel(QStringLiteral("jsonPath"), panel, tr("JSONPath"));
             panel->followEditors(tabs_, split_, [this] { return currentEditor(); });
         }
-        showBottomPanel(panel);
+        showToolPanel(panel);
         panel->focusQuery();
     });
     jsonPath->setObjectName(QStringLiteral("jsonPathAction"));
@@ -271,12 +278,12 @@ void MainWindow::addAssistantActions(QMenu* tools) {
     QAction* database = addAction(tools, tr("Database"), QKeySequence(), [this] {
         auto* panel = findChild<DatabasePanel*>();
         if (!panel) {
-            panel = new DatabasePanel([this] { return projectInterpreter(); }, bottomTabs_);
+            panel = new DatabasePanel([this] { return projectInterpreter(); }, this);
             toolWindows_->addPanel(QStringLiteral("database"), panel, tr("Database"));
             // 頁面以它自己的標題找，翻譯後才對得上 / The page is found by its own title, which stays right once translated.
             connect(panel, &DatabasePanel::configureRequested, this, [this] { showSettings(DatabaseSettingsPage::tr("Database")); });
         }
-        showBottomPanel(panel);
+        showToolPanel(panel);
     });
     toolWindows_->link(QStringLiteral("database"), database);
 }
@@ -291,27 +298,27 @@ void MainWindow::showAssistant() {
             }
             const QString selection = editor->textCursor().selectedText().replace(QChar::ParagraphSeparator, u'\n');
             return AssistantPanel::Context{editor->filePath(), editor->toPlainText(), selection, projectRoot_};
-        }, {}, bottomTabs_);
+        }, {}, this);
         toolWindows_->addPanel(QStringLiteral("assistant"), panel, tr("AI Assistant"));
         panel->setToolRunner([this](const QString& name, const QJsonObject& input, std::function<void(const QString&, bool)> done) {
             runAgentTool(name, input, std::move(done));
         });
         connect(panel, &AssistantPanel::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
     }
-    showBottomPanel(panel);
+    showToolPanel(panel);
 }
 
 void MainWindow::showLearn() {
     auto* panel = findChild<LearnPanel*>();
     if (!panel) {
-        panel = new LearnPanel(bottomTabs_);
+        panel = new LearnPanel(this);
         toolWindows_->addPanel(QStringLiteral("learn"), panel, tr("Learn"));
         connect(panel, &LearnPanel::practiceReady, this, [this](const QString& path) { openFile(path); });
         connect(panel, &LearnPanel::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
     }
     // 所有選單動作，包括外掛指令；Find Action 觸發的也算 / Every menu action, plugin commands included; Find Action counts too.
     panel->watch(findChildren<QAction*>());
-    showBottomPanel(panel);
+    showToolPanel(panel);
 }
 
 void MainWindow::showDiagram() {
@@ -324,7 +331,7 @@ void MainWindow::showDiagram() {
     }
     auto* panel = findChild<DiagramPanel*>();
     if (!panel) {
-        panel = new DiagramPanel(bottomTabs_);
+        panel = new DiagramPanel(this);
         toolWindows_->addPanel(QStringLiteral("diagram"), panel, tr("Diagram"));
         connect(panel, &DiagramPanel::classActivated, this,
                 [this](const QString& file, int line, int column) { openLocation(file, {line, column}); });
@@ -332,7 +339,7 @@ void MainWindow::showDiagram() {
             statusBar()->showMessage(text, kStatusMessageMs);
         });
     }
-    showBottomPanel(panel);
+    showToolPanel(panel);
     panel->showFor(path, usageBuffers(editors()));
 }
 
@@ -372,22 +379,25 @@ void MainWindow::addLayoutActions(QMenu* view) {
               [this] { showQuickToolActions(); });
     addAction(view, tr("Jump to Last Tool Window"), QKeySequence(Qt::Key_F12), [this] { jumpToLastToolWindow(); });
     addAction(view, tr("Maximize Tool Window"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Apostrophe), [this] { toggleMaximizeToolWindow(); });
-    addAction(view, tr("Restore Default Layout"), QKeySequence(Qt::SHIFT | Qt::Key_F12), [this] {
-        layoutBeforeMaximize_.clear();
-        restoreToolTabs();
-        restoreState(defaultLayout_);
-        if (!projectRoot_.isEmpty()) {
-            showAgentPanel();
-        }
-    });
+    addAction(view, tr("Restore Default Layout"), QKeySequence(Qt::SHIFT | Qt::Key_F12), [this] { restoreDefaultLayout(); });
     QMenu* zoom = view->addMenu(tr("Zoom IDE"));
     addAction(zoom, tr("Zoom In IDE"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_Equal), [] { ThemeManager::instance().zoomUi(1); });
     addAction(zoom, tr("Zoom Out IDE"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_Minus), [] { ThemeManager::instance().zoomUi(-1); });
     addAction(zoom, tr("Reset IDE Zoom"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_0), [] { ThemeManager::instance().resetUiZoom(); });
 }
 
+QDockWidget* MainWindow::lastToolWindow() const {
+    if (lastToolDock_ && lastToolDock_->widget()) {
+        return lastToolDock_;
+    }
+    if (auto* dock = toolWindows_->homeOf(toolWindows_->currentPanel())) {
+        return dock;
+    }
+    return projectDock_;
+}
+
 void MainWindow::jumpToLastToolWindow() {
-    QDockWidget* dock = lastToolDock_ != nullptr ? lastToolDock_.data() : bottomDock_;
+    QDockWidget* dock = lastToolWindow();
     dock->show();
     dock->raise();
     const auto* pages = qobject_cast<QTabWidget*>(dock->widget());
@@ -396,18 +406,25 @@ void MainWindow::jumpToLastToolWindow() {
     }
 }
 
-void MainWindow::toggleMaximizeToolWindow() {
+void MainWindow::toggleMaximizeToolWindow(QDockWidget* dock) {
     if (!layoutBeforeMaximize_.isEmpty()) {
         restoreState(std::exchange(layoutBeforeMaximize_, {}));
         return;
     }
-    QDockWidget* dock = dockContaining(QApplication::focusWidget());
-    if (dock == nullptr) {
-        dock = lastToolDock_ != nullptr ? lastToolDock_.data() : bottomDock_;
+    if (!dock) {
+        dock = dockContaining(QApplication::focusWidget());
+    }
+    if (!dock || dock->parentWidget() != this) {
+        dock = lastToolWindow();
+    }
+    if (dock->isFloating()) {
+        dock->isMaximized() ? dock->showNormal() : dock->showMaximized();
+        return;
     }
     layoutBeforeMaximize_ = saveState();
     const bool vertical = dockWidgetArea(dock) == Qt::BottomDockWidgetArea || dockWidgetArea(dock) == Qt::TopDockWidgetArea;
     dock->show();
+    dock->raise();
     resizeDocks({dock}, {static_cast<int>((vertical ? height() : width()) * kMaximizedShare)}, vertical ? Qt::Vertical : Qt::Horizontal);
 }
 
@@ -425,7 +442,7 @@ void MainWindow::executeInPythonConsole() {
     if (pythonConsole_ == nullptr) {
         return;
     }
-    showBottomPanel(terminal_);
+    showToolPanel(terminal_);
     terminal_->showTerminal(pythonConsole_);
     pythonConsole_->sendText(prepareConsoleInput(code));
     editor->setFocus();

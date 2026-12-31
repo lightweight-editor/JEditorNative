@@ -36,7 +36,7 @@ void MainWindow::showPullRequests(bool create) {
     auto* panel = findChild<PullRequestsPanel*>();
     if (panel == nullptr) {
         panel = new PullRequestsPanel(git_->repository(), [this](std::function<void()> resume) { return saveAll(std::move(resume)); },
-                                      {}, bottomTabs_);
+                                      {}, this);
         toolWindows_->addPanel(QStringLiteral("pullRequests"), panel, tr("Pull Requests"));
         connect(panel, &PullRequestsPanel::sendRequested, this, &MainWindow::sendToAgent);
         connect(panel, &PullRequestsPanel::reviewRequested, this, [this](const QList<ReviewComment>& comments) {
@@ -48,7 +48,7 @@ void MainWindow::showPullRequests(bool create) {
     if (create) {
         panel->createPullRequest();
     } else {
-        showBottomPanel(panel);
+        showToolPanel(panel);
     }
 }
 

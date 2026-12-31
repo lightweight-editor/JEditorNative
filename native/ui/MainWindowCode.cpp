@@ -27,10 +27,7 @@ void MainWindow::createCodeIntelligence() {
     structureDock_->setObjectName("StructureDock");
     structureDock_->setWidget(structure_);
     addDockWidget(Qt::LeftDockWidgetArea, structureDock_);
-    // 和 PyCharm 一樣與 Project 疊在同一側，預設顯示 Project
-    // Stacked with Project on the same side as in PyCharm, with Project in front by default.
-    tabifyDockWidget(projectDock_, structureDock_);
-    projectDock_->raise();
+    structureDock_->hide();
     todo_ = new TodoPanel(fileIndex_, this);
     toolWindows_->addPanel(QStringLiteral("todo"), todo_, tr("TODO"));
     connect(todo_, &TodoPanel::locationActivated, this,
@@ -84,20 +81,20 @@ void MainWindow::addCaretActions(QMenu* edit) {
 }
 
 void MainWindow::addCodeToolWindowActions(QMenu* view) {
-    QAction* structureToggle = structureDock_->toggleViewAction();
+    QAction* structureToggle = structureDock_->menuAction();
     structureToggle->setShortcut(QKeySequence(Qt::ALT | Qt::Key_7));
     view->addAction(structureToggle);
-    toolWindows_->link(QStringLiteral("todo"), addAction(view, tr("TODO"), QKeySequence(), [this] { showBottomPanel(todo_); }));
+    toolWindows_->link(QStringLiteral("todo"), addAction(view, tr("TODO"), QKeySequence(), [this] { showToolPanel(todo_); }));
     // 第一次打開才建立，平常不佔記憶體 / Created on first use, so it costs nothing until then.
     QAction* endpoints = addAction(view, tr("Endpoints"), QKeySequence(), [this] {
         auto* panel = findChild<EndpointsPanel*>();
         if (!panel) {
-            panel = new EndpointsPanel(fileIndex_, [this] { return editors(); }, bottomTabs_);
+            panel = new EndpointsPanel(fileIndex_, [this] { return editors(); }, this);
             toolWindows_->addPanel(QStringLiteral("endpoints"), panel, tr("Endpoints"));
             connect(panel, &EndpointsPanel::locationActivated, this,
                     [this](const QString& path, int line, int column) { openLocation(path, {line, column}); });
         }
-        showBottomPanel(panel);
+        showToolPanel(panel);
     });
     toolWindows_->link(QStringLiteral("endpoints"), endpoints);
 }

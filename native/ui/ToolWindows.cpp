@@ -11,8 +11,6 @@
 #include <QMainWindow>
 #include <QMenu>
 #include <QPainter>
-#include <QTabBar>
-#include <QTabWidget>
 #include <QToolBar>
 
 #include <algorithm>
@@ -111,8 +109,12 @@ void StripeButton::paintEvent(QPaintEvent* event) {
 ToolWindows::ToolWindows(QMainWindow* window)
     : QObject(window), window_(window), layout_(openSettings()->value(QLatin1StringView(kLayoutKey)).toStringList()) {
     createStripes();
-    createSharedArea(ToolSide::Bottom, "ToolsDock", tr("Tools"));
-    createSharedArea(ToolSide::Right, "SideToolsDock", tr("Side Tools"));
+    connect(window_, &QMainWindow::tabifiedDockWidgetActivated, this, [this](QDockWidget* dock) {
+        if (owns(dock->widget())) {
+            recentPanel_ = dock->widget();
+        }
+        refreshLater();
+    });
 }
 
 void ToolWindows::createStripes() {
@@ -133,7 +135,7 @@ void ToolWindows::createStripes() {
     more_->setMenu(moreMenu_);
     connect(moreMenu_, &QMenu::aboutToShow, this, &ToolWindows::fillMoreMenu);
     moreSlot_ = left_->addWidget(more_);
-    // 左側的停駐窗在上半部，下方共用區的在下半部 / Left-hand docks sit at the top, those of the bottom area at the bottom.
+    // 左側的停駐窗在上半部，下方的在下半部 / Left-hand docks sit at the top, those of the bottom area at the bottom.
     auto* spacer = new QWidget(left_);
     spacer->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
     left_->addWidget(spacer);
@@ -145,103 +147,49 @@ void ToolWindows::createStripes() {
     });
 }
 
-void ToolWindows::createSharedArea(ToolSide side, const char* name, const QString& title) {
-    auto* dock = new ToolDock(title, window_);
-    dock->setObjectName(QLatin1StringView(name));
-    auto* tabs = new QTabWidget(dock);
-    tabs->setDocumentMode(true);
-    // 名稱在標題列、切換靠圖示列，分頁列就不重複顯示 / The title row names the page and the stripes switch it, so the
-    // tab row is not shown twice.
-    tabs->tabBar()->hide();
-    // 明確的下限取代頁面自己的下限：再寬的頁面也不會把整個視窗撐大 / An explicit minimum overrides the pages' own, so a wide page
-    // never stretches the whole window.
-    if (side == ToolSide::Right) {
-        tabs->setMinimumWidth(scaled(kSideMinimumWidth));
-    } else {
-        tabs->setMinimumSize(1, scaled(kBottomMinimumHeight));
+void ToolWindows::captureDefaults() {
+    for (Tool& tool : tools_) {
+        tool.inDefaultLayout = tool.dock != nullptr;
     }
-    dock->setWidget(tabs);
-    window_->addDockWidget(side == ToolSide::Right ? Qt::RightDockWidgetArea : Qt::BottomDockWidgetArea, dock);
-    dock->hide();
-    dock->optionsButton()->show();
-    (side == ToolSide::Right ? sideDock_ : bottomDock_) = dock;
-    (side == ToolSide::Right ? sideTabs_ : bottomTabs_) = tabs;
-    connect(dock->optionsButton(), &QToolButton::clicked, this, [this, side] { showOptions(side); });
-    connect(tabs, &QTabWidget::currentChanged, this, [this, side](int index) {
-        updateHeading(side);
-        // 最後一頁被移走時，空的共用區不留在畫面上 / Once its last page leaves, an empty area does not stay on screen.
-        if (index < 0) {
-            this->dock(side)->hide();
+}
+
+void ToolWindows::resetLateDocks() {
+    for (const Tool& tool : std::as_const(tools_)) {
+        if (tool.dock != nullptr && !tool.inDefaultLayout) {
+            placeDock(tool.dock, layout_.side(tool.id));
         }
-        refreshLater();
-    });
-    watch(dock);
+    }
 }
 
-QTabWidget* ToolWindows::tabs(ToolSide side) const {
-    return side == ToolSide::Right ? sideTabs_ : bottomTabs_;
-}
-
-ToolDock* ToolWindows::dock(ToolSide side) const {
-    return side == ToolSide::Right ? sideDock_ : bottomDock_;
+void ToolWindows::placeDock(QDockWidget* dock, ToolSide side) {
+    const auto area = side == ToolSide::Right ? Qt::RightDockWidgetArea : Qt::BottomDockWidgetArea;
+    dock->hide();
+    if (dock->isFloating()) {
+        dock->setFloating(false);
+    }
+    window_->addDockWidget(area, dock);
+    for (const Tool& other : std::as_const(tools_)) {
+        QDockWidget* peer = other.dock;
+        if (peer != nullptr && peer != dock && !peer->isFloating() && window_->dockWidgetArea(peer) == area) {
+            window_->tabifyDockWidget(peer, dock);
+            break;
+        }
+    }
 }
 
 void ToolWindows::watch(QDockWidget* dock) {
-    // 開關的狀態就是停駐窗自己的動作；不管從選單、快捷鍵還是還原版面打開都會經過這裡
-    // A dock's own action carries its state, so menus, shortcuts and restored layouts all pass through here.
-    connect(dock->toggleViewAction(), &QAction::toggled, this, [this, dock = QPointer<QDockWidget>(dock)](bool shown) {
+    connect(dock, &QDockWidget::visibilityChanged, this, [this, dock](bool shown) {
+        if (shown && !dock->widget()) {
+            dock->hide();
+            return;
+        }
+        if (shown && owns(dock->widget())) {
+            recentPanel_ = dock->widget();
+        }
         refreshLater();
-        if (shown) {
-            QMetaObject::invokeMethod(this, [this, dock] {
-                if (dock != nullptr && !dock->isHidden()) {
-                    keepOnlyVisible(dock);
-                }
-            }, Qt::QueuedConnection);
-        }
     });
-}
-
-QDockWidget* ToolWindows::frontOf(const QList<QDockWidget*>& stacked) const {
-    // QMainWindow 沒有公開哪一個停駐窗在最上層；它的分頁列在 tabData 裡放停駐窗的位址，視窗還沒顯示時也讀得到
-    // QMainWindow does not expose which dock is in front; its tab bars keep the dock's address in tabData, which is
-    // readable before the window is shown.
-    for (const QTabBar* bar : window_->findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly)) {
-        const quintptr current = bar->tabData(bar->currentIndex()).value<quintptr>();
-        for (QDockWidget* dock : stacked) {
-            if (current == reinterpret_cast<quintptr>(dock)) {
-                return dock;
-            }
-        }
-    }
-    return stacked.constFirst();
-}
-
-void ToolWindows::settleRestoredLayout() {
-    for (QDockWidget* dock : window_->findChildren<QDockWidget*>(QString(), Qt::FindDirectChildrenOnly)) {
-        if (dock->isHidden()) {
-            continue;
-        }
-        QList<QDockWidget*> stacked{dock};
-        for (QDockWidget* other : window_->tabifiedDockWidgets(dock)) {
-            if (!other->isHidden()) {
-                stacked.append(other);
-            }
-        }
-        if (stacked.size() > 1) {
-            keepOnlyVisible(frontOf(stacked));
-        }
-    }
-}
-
-void ToolWindows::keepOnlyVisible(QDockWidget* shown) {
-    // 疊在一起的停駐窗只留剛打開的那個，不出現第二層分頁列；使用者拖成上下並排的不受影響
-    // Of docks stacked in one place only the one just opened stays, so no second tab row appears; docks the user
-    // arranged side by side are left alone.
-    for (QDockWidget* other : window_->tabifiedDockWidgets(shown)) {
-        if (!other->isHidden()) {
-            other->hide();
-        }
-    }
+    refreshLater();
+    emit dockAdded(dock);
 }
 
 ToolWindows::Tool& ToolWindows::toolFor(const QString& id) {
@@ -249,7 +197,7 @@ ToolWindows::Tool& ToolWindows::toolFor(const QString& id) {
     if (found != tools_.end()) {
         return *found;
     }
-    // 依固定順序插入，按鈕、分頁與「更多」選單都照這個順序 / Inserted in the fixed order that buttons, pages and the More menu follow.
+    // 按鈕與「更多」選單都照這個順序 / Buttons and the More menu follow the same order.
     const auto place = std::find_if(tools_.begin(), tools_.end(), [this, &id](const Tool& tool) { return layout_.order(tool.id) > layout_.order(id); });
     auto tool = tools_.insert(place, Tool{});
     tool->id = id;
@@ -302,31 +250,32 @@ void ToolWindows::addDock(const QString& id, QDockWidget* dock) {
     tool.dock = dock;
     tool.title = dock->windowTitle();
     if (tool.opener == nullptr) {
-        tool.opener = dock->toggleViewAction();
+        auto* custom = qobject_cast<ToolDock*>(dock);
+        tool.opener = custom ? custom->menuAction() : dock->toggleViewAction();
         connect(tool.opener, &QAction::changed, this, &ToolWindows::refreshLater);
     }
     watch(dock);
-    refreshLater();
 }
 
 void ToolWindows::addPanel(const QString& id, QWidget* panel, const QString& title) {
+    auto* dock = new ToolDock(title, window_);
+    dock->setObjectName(id.left(1).toUpper() + id.mid(1) + QStringLiteral("Dock"));
+    dock->setWindowIcon(icon(iconFor(id)));
+    // 覆蓋內容的最小尺寸，避免寬面板把編輯器擠出畫面。
+    // Override the content minimum so a wide panel cannot squeeze the editor off screen.
+    panel->setMinimumSize(scaled(kSideMinimumWidth), scaled(kBottomMinimumHeight));
+    dock->setWidget(panel);
+    panel->show();
+    dock->optionsButton()->show();
+    connect(dock->optionsButton(), &QToolButton::clicked, this, [this, dock] { showOptions(dock); });
     Tool& tool = toolFor(id);
     tool.panel = panel;
     tool.title = title;
-    insertPanel(tool);
-    refreshLater();
-}
-
-void ToolWindows::insertPanel(const Tool& tool) {
-    QTabWidget* home = tabs(layout_.side(tool.id));
-    int position = 0;
-    for (const Tool& other : std::as_const(tools_)) {
-        if (other.id == tool.id) {
-            break;
-        }
-        position += other.panel != nullptr && home->indexOf(other.panel) >= 0 ? 1 : 0;
+    tool.dock = dock;
+    if (!window_->restoreDockWidget(dock)) {
+        placeDock(dock, layout_.side(id));
     }
-    home->insertTab(position, tool.panel, icon(iconFor(tool.id)), tool.title);
+    watch(dock);
 }
 
 void ToolWindows::link(const QString& id, QAction* action, const QString& title) {
@@ -348,25 +297,19 @@ bool ToolWindows::owns(const QWidget* panel) const {
     return toolOf(panel) != nullptr;
 }
 
-QTabWidget* ToolWindows::homeOf(const QWidget* panel) const {
-    for (QTabWidget* tabs : {bottomTabs_, sideTabs_}) {
-        if (tabs->indexOf(panel) >= 0) {
-            return tabs;
-        }
-    }
-    return nullptr;
+QDockWidget* ToolWindows::homeOf(const QWidget* panel) const {
+    const Tool* tool = toolOf(panel);
+    return tool && tool->dock && tool->dock->widget() == panel ? tool->dock.data() : nullptr;
 }
 
 bool ToolWindows::reveal(QWidget* panel) {
-    QTabWidget* home = homeOf(panel);
-    if (home == nullptr) {
+    QDockWidget* target = homeOf(panel);
+    if (target == nullptr) {
         return false;
     }
-    home->setCurrentWidget(panel);
-    ToolDock* target = home == sideTabs_ ? sideDock_ : bottomDock_;
     const bool opening = target->isHidden();
     target->show();
-    if (opening && target == sideDock_ && !target->isFloating()) {
+    if (opening && !target->isFloating() && window_->dockWidgetArea(target) == Qt::RightDockWidgetArea) {
         const int width = target->width();
         if (width < scaled(kSideComfort) || width > window_->width() * kSideShare) {
             const int most = qRound(window_->width() * kSideShare);
@@ -374,40 +317,60 @@ bool ToolWindows::reveal(QWidget* panel) {
         }
     }
     target->raise();
+    recentPanel_ = panel;
     return true;
 }
 
+bool ToolWindows::inFront(const QDockWidget* dock) const {
+    // 分頁被其他停駐窗蓋住時，Qt 仍視為已開啟。
+    // Qt keeps a dock open even when another tab covers it.
+    return dock && !dock->isHidden() && (dock->isFloating() || !window_->isVisible() || !dock->visibleRegion().isEmpty());
+}
+
 bool ToolWindows::isShowing(const QWidget* panel) const {
-    const QTabWidget* home = homeOf(panel);
-    return home != nullptr && home->currentWidget() == panel && !(home == sideTabs_ ? sideDock_ : bottomDock_)->isHidden();
+    return inFront(homeOf(panel));
 }
 
 void ToolWindows::conceal(const QWidget* panel) {
-    if (const QTabWidget* home = homeOf(panel)) {
-        (home == sideTabs_ ? sideDock_ : bottomDock_)->hide();
+    if (QDockWidget* dock = homeOf(panel)) {
+        dock->hide();
     }
 }
 
 void ToolWindows::takeBack(QWidget* panel) {
-    if (const Tool* tool = toolOf(panel); tool != nullptr && homeOf(panel) == nullptr) {
-        insertPanel(*tool);
+    const Tool* tool = toolOf(panel);
+    if (tool && tool->dock && tool->dock->widget() != panel) {
+        tool->dock->setWidget(panel);
+        panel->show();
+        tool->dock->toggleViewAction()->setEnabled(true);
     }
 }
 
 QWidget* ToolWindows::currentPanel() const {
     const QWidget* focus = QApplication::focusWidget();
-    const bool right = !sideDock_->isHidden() && (sideDock_->isAncestorOf(focus) || bottomDock_->isHidden());
-    return (right ? sideTabs_ : bottomTabs_)->currentWidget();
+    QWidget* fallback = nullptr;
+    for (const Tool& tool : tools_) {
+        if (!tool.panel || !inFront(tool.dock) || tool.dock->widget() != tool.panel) {
+            continue;
+        }
+        if (tool.dock == focus || tool.dock->isAncestorOf(focus)) {
+            return tool.panel;
+        }
+        if (!fallback || tool.panel == recentPanel_) {
+            fallback = tool.panel;
+        }
+    }
+    return fallback;
 }
 
 void ToolWindows::hideActive() {
     for (QWidget* widget = QApplication::focusWidget(); widget != nullptr; widget = widget->parentWidget()) {
-        if (auto* dock = qobject_cast<QDockWidget*>(widget)) {
+        if (auto* dock = qobject_cast<QDockWidget*>(widget); dock && dock->parentWidget() == window_ && inFront(dock)) {
             dock->hide();
             return;
         }
     }
-    (bottomDock_->isHidden() ? sideDock_ : bottomDock_)->hide();
+    conceal(currentPanel());
 }
 
 void ToolWindows::setBadge(const QString& id, std::optional<IconTone> badge) {
@@ -416,29 +379,18 @@ void ToolWindows::setBadge(const QString& id, std::optional<IconTone> badge) {
 
 void ToolWindows::toggle(const QString& id) {
     const Tool tool = toolFor(id);
-    if (tool.dock != nullptr) {
-        tool.dock->toggleViewAction()->trigger();
-        return;
-    }
-    if (isOpen(tool)) {
-        conceal(tool.panel);
+    if (inFront(tool.dock)) {
+        tool.dock->hide();
+    } else if (tool.dock && !tool.dock->isHidden()) {
+        tool.dock->raise();
     } else if (tool.opener != nullptr) {
         tool.opener->trigger();
-    } else {
-        reveal(tool.panel);
+    } else if (tool.panel && !reveal(tool.panel)) {
+        emit editorTabRequested(tool.panel);
     }
     // 按下可核取的按鈕會先改自己的狀態，不管結果如何都照實際情況再更新一次
     // A checkable button flips itself on a click, so its state is always set again from what really happened.
     refreshLater();
-}
-
-bool ToolWindows::isOpen(const Tool& tool) const {
-    return tool.dock != nullptr ? !tool.dock->isHidden() : tool.panel != nullptr && isShowing(tool.panel);
-}
-
-void ToolWindows::updateHeading(ToolSide side) {
-    const Tool* tool = toolOf(tabs(side)->currentWidget());
-    dock(side)->setHeading(tool != nullptr ? tool->title : QString());
 }
 
 void ToolWindows::refreshLater() {
@@ -452,8 +404,8 @@ void ToolWindows::refreshLater() {
 void ToolWindows::refresh() {
     refreshPending_ = false;
     for (const Tool& tool : std::as_const(tools_)) {
-        const bool open = isOpen(tool);
-        tool.button->setChecked(open);
+        const bool open = tool.dock && !tool.dock->isHidden();
+        tool.button->setChecked(inFront(tool.dock));
         tool.slot->setVisible(open || layout_.isPinned(tool.id));
         const QString keys = tool.opener != nullptr ? tool.opener->shortcut().toString(QKeySequence::NativeText) : QString();
         tool.button->setToolTip(keys.isEmpty() ? tool.title : tool.title + QStringLiteral("  ") + keys);
@@ -479,49 +431,50 @@ void ToolWindows::setPinned(const QString& id, bool pinned) {
 
 void ToolWindows::moveTo(const QString& id, ToolSide side) {
     Tool& tool = toolFor(id);
-    const bool open = isOpen(tool);
-    QTabWidget* home = homeOf(tool.panel);
+    const bool open = tool.dock && !tool.dock->isHidden();
     layout_.setSide(id, side);
     saveLayout();
     placeButton(tool);
-    if (home != nullptr) {
-        home->removeTab(home->indexOf(tool.panel));
-        insertPanel(tool);
+    if (tool.dock) {
+        placeDock(tool.dock, side);
         if (open) {
             reveal(tool.panel);
         }
     }
 }
 
+void ToolWindows::addMoveAction(QMenu& menu, const QString& id) {
+    const Tool& tool = toolFor(id);
+    if (tool.dock && !tool.panel) {
+        return;
+    }
+    const bool right = tool.dock ? window_->dockWidgetArea(tool.dock) == Qt::RightDockWidgetArea : layout_.side(id) == ToolSide::Right;
+    menu.addAction(right ? tr("Move to Bottom") : tr("Move to Right Side"), this,
+                   [this, id, right] { moveTo(id, right ? ToolSide::Bottom : ToolSide::Right); });
+}
+
 void ToolWindows::showButtonMenu(const QString& id, const QPoint& where) {
     QMenu menu(window_);
     const bool pinned = layout_.isPinned(id);
     menu.addAction(pinned ? tr("Remove from Sidebar") : tr("Keep in Sidebar"), this, [this, id, pinned] { setPinned(id, !pinned); });
-    const ToolSide side = layout_.side(id);
-    if (side != ToolSide::Left && toolFor(id).dock == nullptr) {
-        const bool right = side == ToolSide::Right;
-        menu.addAction(right ? tr("Move to Bottom") : tr("Move to Right Side"), this,
-                       [this, id, right] { moveTo(id, right ? ToolSide::Bottom : ToolSide::Right); });
-    }
+    addMoveAction(menu, id);
     menu.exec(where);
 }
 
-void ToolWindows::showOptions(ToolSide side) {
-    QWidget* panel = tabs(side)->currentWidget();
-    const Tool* tool = toolOf(panel);
+void ToolWindows::showOptions(ToolDock* dock) {
+    const Tool* tool = toolOf(dock->widget());
     if (tool == nullptr) {
         return;
     }
     const QString id = tool->id;
+    recentPanel_ = tool->panel;
     QMenu menu(window_);
-    emit optionsRequested(&menu, panel);
+    emit optionsRequested(&menu, tool->panel);
     menu.addSeparator();
-    const bool right = side == ToolSide::Right;
-    menu.addAction(right ? tr("Move to Bottom") : tr("Move to Right Side"), this,
-                   [this, id, right] { moveTo(id, right ? ToolSide::Bottom : ToolSide::Right); });
+    addMoveAction(menu, id);
     const bool pinned = layout_.isPinned(id);
     menu.addAction(pinned ? tr("Remove from Sidebar") : tr("Keep in Sidebar"), this, [this, id, pinned] { setPinned(id, !pinned); });
-    const QToolButton* button = dock(side)->optionsButton();
+    const QToolButton* button = dock->optionsButton();
     menu.exec(button->mapToGlobal(QPoint(0, button->height())));
 }
 
@@ -542,7 +495,7 @@ void ToolWindows::fillMoreMenu() {
         const QString keys = tool.opener != nullptr ? tool.opener->shortcut().toString(QKeySequence::NativeText) : QString();
         QAction* action = moreMenu_->addAction(icon(iconFor(tool.id)), keys.isEmpty() ? tool.title : tool.title + u'\t' + keys);
         connect(action, &QAction::triggered, this, [this, id = tool.id] {
-            if (!isOpen(toolFor(id))) {
+            if (!inFront(toolFor(id).dock)) {
                 toggle(id);
             }
         });

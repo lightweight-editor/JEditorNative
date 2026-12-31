@@ -921,14 +921,15 @@ grid, drawn at run time in a theme tone, so no image files ship. File icons come
 settings. `MainMenuBar` folds to zero height, stays visible so its shortcuts and mnemonics work, and opens over the
 left of the header, up to the run configuration, with menus that do not fit behind »; it takes its own row by setting and on
 the welcome screen. While open it hides its unchanged size from `QMenuBar`, which would otherwise ask for a new main window
-layout each time and never come to rest. `ToolWindows` owns both icon stripes and the two
-shared areas (`ToolsDock` at the bottom, `SideToolsDock` on the right). A tool window is added with `addPanel(id, …)`
-or `addDock(id, …)` and tied to its menu action with `link(id, …)`, which also opens one that is created on first
-use. Ids, their fixed order, default side and pinning are in `core/ToolWindowLayout`; only differences from the
-defaults are saved, under `window/toolWindows`. A side shows one tool window at a time; after `restoreState`,
-`settleRestoredLayout` reduces docks that an older layout stacked as tabs to the one in front. A page lifted into an editor tab stays owned by its id and returns with
-`takeBack`. `ToolDock` and `IslandFrame` paint the rounded panels. `TabPageRow` puts the find bar between a tab row
-and its pages and follows the active split group.
+layout each time and never come to rest. `ToolWindows` owns the two icon stripes and registers one
+`QDockWidget` per tool. `addPanel(id, …)` wraps a panel in a `ToolDock` named from the stable id.
+`addDock(id, …)` registers an existing dock. `link(id, …)` connects the menu action that can create a tool
+on first use. `QMainWindow` saves the dock positions, tab groups, visibility and floating geometry.
+A tool created after startup calls `restoreDockWidget` when first opened. Without a saved position, it
+joins a tab group on its default side. `core/ToolWindowLayout` defines stripe order, side and pinning.
+The stripe menu saves overrides under `window/toolWindows`. Moving a panel into an editor tab hides its
+dock and keeps the live widget. `takeBack` returns it to the same dock. `ToolDock` and `IslandFrame` paint
+the rounded panels. `TabPageRow` puts the find bar between a tab row and its pages and follows the active split group.
 
 **Plugin discovery.** After QApplication starts, a worker builds the registries, translated labels and
 appearance catalogue before the first document opens. Marketplace refreshes validate a staged clone.
