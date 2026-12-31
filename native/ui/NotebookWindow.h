@@ -8,6 +8,7 @@
 
 #include <optional>
 
+class QDockWidget;
 class QListView;
 class QTimer;
 class QToolBar;
@@ -42,6 +43,7 @@ private:
 
     NotebookWindow(QString path, QString interpreter);
     void createWorkspace();
+    QDockWidget* createOutputDock();
     void createActions();
     void createCellActions(QToolBar* toolbar);
     void load();

@@ -1,6 +1,7 @@
 #include "ui/NotebookWindow.h"
 
 #include "core/LspTypes.h"
+#include "core/Settings.h"
 #include "ui/CodeEditor.h"
 #include "ui/Icons.h"
 #include "ui/NotebookOutput.h"
@@ -14,6 +15,7 @@
 #include <QCloseEvent>
 #include <QDesktopServices>
 #include <QDir>
+#include <QDockWidget>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -23,6 +25,7 @@
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QListView>
+#include <QMenuBar>
 #include <QMessageBox>
 #include <QSignalBlocker>
 #include <QSplitter>
@@ -37,6 +40,7 @@
 namespace je {
 namespace {
 
+constexpr char kNotebookState[] = "notebook/windowState";
 constexpr int kWindowWidth = 1040;
 constexpr int kWindowHeight = 680;
 constexpr int kCellListWidth = 250;
@@ -124,6 +128,7 @@ NotebookWindow::NotebookWindow(QString path, QString interpreter)
     resize(scaled(kWindowWidth), scaled(kWindowHeight));
     createWorkspace();
     createActions();
+    restoreState(openSettings()->value(kNotebookState).toByteArray());
     preview_->setSingleShot(true);
     preview_->setInterval(kPreviewDelayMs);
     connect(preview_, &QTimer::timeout, this, &NotebookWindow::updateOutput);
@@ -155,30 +160,52 @@ void NotebookWindow::setPath(const QString& path) {
 }
 
 void NotebookWindow::createWorkspace() {
-    auto* workspace = new QSplitter(this);
-    auto* left = new QWidget(workspace);
-    auto* layout = new QVBoxLayout(left);
+    setDockNestingEnabled(true);
+    setCorner(Qt::BottomLeftCorner, Qt::LeftDockWidgetArea);
+    auto* listDock = new QDockWidget(tr("Notebook cells"), this);
+    listDock->setObjectName(QStringLiteral("NotebookCellsDock"));
+    auto* panel = new QWidget(listDock);
+    auto* layout = new QVBoxLayout(panel);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
-    cellBar_ = new QToolBar(left);
+    cellBar_ = new QToolBar(panel);
     createCellActions(cellBar_);
-    cells_ = new QListView(left);
-    cells_->setAccessibleName(tr("Notebook cells"));
+    cells_ = new QListView(panel);
+    cells_->setAccessibleName(listDock->windowTitle());
     cells_->setModel(model_);
     cells_->setUniformItemSizes(true);
     cells_->setSpacing(scaled(3));
     layout->addWidget(cellBar_);
     layout->addWidget(cells_, 1);
-    auto* right = new QSplitter(Qt::Vertical, workspace);
-    editor_ = new CodeEditor(right);
+    listDock->setWidget(panel);
+    addDockWidget(Qt::LeftDockWidgetArea, listDock);
+
+    editor_ = new CodeEditor(this);
     editor_->installEventFilter(this);
     editor_->setAccessibleName(tr("Cell source"));
-    output_ = new NotebookOutput(right);
-    output_->setAccessibleName(tr("Cell output"));
-    // 互動元件畫在程式碼與輸出之間；核心的 comm 訊息更新它們 / Interactive widgets sit between the code and the output;
-    // the kernel's comm messages update them.
-    widgetView_ = new NotebookWidgetView(widgets_, [this](const QString& id, const QJsonObject& message) { kernel_.sendComm(id, message); }, right);
-    right->insertWidget(1, widgetView_);
+    setCentralWidget(editor_);
+    connect(cells_->selectionModel(), &QItemSelectionModel::currentChanged, this, &NotebookWindow::selectCell);
+    connect(editor_, &CodeEditor::textChanged, this, &NotebookWindow::editSource);
+
+    auto* outputDock = createOutputDock();
+    addDockWidget(Qt::BottomDockWidgetArea, outputDock);
+    resizeDocks({listDock}, {scaled(kCellListWidth)}, Qt::Horizontal);
+    resizeDocks({outputDock}, {scaled(kWindowHeight / 3)}, Qt::Vertical);
+    auto* view = menuBar()->addMenu(tr("&View"));
+    view->addAction(listDock->toggleViewAction());
+    view->addAction(outputDock->toggleViewAction());
+}
+
+QDockWidget* NotebookWindow::createOutputDock() {
+    auto* dock = new QDockWidget(tr("Cell output"), this);
+    dock->setObjectName(QStringLiteral("NotebookOutputDock"));
+    auto* results = new QSplitter(Qt::Vertical, dock);
+    results->setChildrenCollapsible(false);
+    widgetView_ = new NotebookWidgetView(widgets_, [this](const QString& id, const QJsonObject& message) { kernel_.sendComm(id, message); }, results);
+    output_ = new NotebookOutput(results);
+    output_->setAccessibleName(dock->windowTitle());
+    results->setSizes({scaled(kWindowHeight / 4), scaled(kWindowHeight / 2)});
+    dock->setWidget(results);
     connect(widgetView_, &NotebookWidgetView::openInBrowser, this, &NotebookWindow::openWidgetInBrowser);
     connect(widgetView_, &NotebookWidgetView::openLive, this, &NotebookWindow::openWidgetLive);
     widgetView_->setLiveAvailable(!WidgetHostClient::helperPath().isEmpty());
@@ -192,16 +219,7 @@ void NotebookWindow::createWorkspace() {
             widgetHost_->forward(kind, content);
         }
     });
-    right->setChildrenCollapsible(false);
-    // 三格依序是程式碼、互動元件（平常隱藏）與輸出；每一格都要給大小，少給的那一格大小未定義。
-    // The panes are code, widgets (usually hidden) and output; every pane needs a size, since a
-    // missing entry leaves that pane's size undefined.
-    right->setSizes({scaled(kWindowHeight / 2), scaled(kWindowHeight / 4), scaled(kWindowHeight / 2)});
-    workspace->setChildrenCollapsible(false);
-    workspace->setSizes({scaled(kCellListWidth), scaled(kWindowWidth - kCellListWidth)});
-    setCentralWidget(workspace);
-    connect(cells_->selectionModel(), &QItemSelectionModel::currentChanged, this, &NotebookWindow::selectCell);
-    connect(editor_, &CodeEditor::textChanged, this, &NotebookWindow::editSource);
+    return dock;
 }
 
 void NotebookWindow::createCellActions(QToolBar* toolbar) {
@@ -214,6 +232,7 @@ void NotebookWindow::createCellActions(QToolBar* toolbar) {
 
 void NotebookWindow::createActions() {
     auto* bar = addToolBar(tr("Jupyter Notebook"));
+    bar->setObjectName(QStringLiteral("NotebookToolbar"));
     bar->setMovable(false);
     bar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     save_ = bar->addAction(icon(IconId::Save), tr("Save"), this, [this] { save(path_, false); });
@@ -636,6 +655,7 @@ void NotebookWindow::closeEvent(QCloseEvent* event) {
         }
     }
     kernel_.stop();
+    openSettings()->setValue(kNotebookState, saveState());
     event->accept();
 }
 

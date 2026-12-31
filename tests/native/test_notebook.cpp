@@ -1,6 +1,7 @@
 #include "core/BackgroundTasks.h"
 #include "core/Notebook.h"
 #include "core/NotebookKernel.h"
+#include "core/Settings.h"
 #include "ui/CodeEditor.h"
 #include "core/NotebookWidgets.h"
 #include "ui/NotebookOutput.h"
@@ -9,11 +10,13 @@
 #include "ui/NotebookWindow.h"
 
 #include <QAction>
+#include <QDockWidget>
 #include <QFile>
 #include <QJsonDocument>
 #include <QComboBox>
 #include <QLabel>
 #include <QListView>
+#include <QMenuBar>
 #include <QPushButton>
 #include <QSlider>
 #include <QSaveFile>
@@ -48,6 +51,8 @@ private slots:
         QVERIFY(config_.isValid());
         qputenv("JEDITOR_CONFIG_DIR", config_.path().toUtf8());
     }
+
+    void init() { je::openSettings()->clear(); }
 
     void outputCoalescesRapidCellChangesAndCancelsRendering() {
         je::NotebookOutput output;
@@ -142,6 +147,52 @@ private slots:
         QFile file(path);
         QVERIFY(file.open(QIODevice::ReadOnly));
         QCOMPARE(file.readAll(), invalid);
+    }
+
+    void notebookRemembersIndependentCellAndOutputDocks() {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("docks.ipynb");
+        auto notebook = je::Notebook::blank();
+        notebook.cells[0].source = "print(42)";
+        notebook.cells[0].setResult({QJsonObject{{"output_type", "stream"}, {"name", "stdout"}, {"text", "42"}}}, 1);
+        QVERIFY(je::writeNotebook(path, notebook, {}).error.isEmpty());
+        QPointer<je::NotebookWindow> window = je::NotebookWindow::open(path, {});
+        auto* cells = window->findChild<QDockWidget*>("NotebookCellsDock");
+        auto* output = window->findChild<QDockWidget*>("NotebookOutputDock");
+        auto* editor = qobject_cast<je::CodeEditor*>(window->centralWidget());
+        QVERIFY(cells && output && editor);
+        QTRY_COMPARE(editor->toPlainText(), QString("print(42)"));
+        QCOMPARE(window->dockWidgetArea(cells), Qt::LeftDockWidgetArea);
+        QCOMPARE(window->dockWidgetArea(output), Qt::BottomDockWidgetArea);
+        window->addDockWidget(Qt::RightDockWidgetArea, cells);
+        output->setFloating(true);
+        QVERIFY(output->isFloating());
+        QVERIFY(cells->close());
+        QVERIFY(!cells->isVisible());
+        QVERIFY(output->isVisible());
+        QVERIFY(window->close());
+        QTRY_VERIFY(window.isNull());
+
+        window = je::NotebookWindow::open(path, {});
+        cells = window->findChild<QDockWidget*>("NotebookCellsDock");
+        output = window->findChild<QDockWidget*>("NotebookOutputDock");
+        QVERIFY(cells && output);
+        QCOMPARE(window->dockWidgetArea(cells), Qt::RightDockWidgetArea);
+        QVERIFY(cells->isHidden());
+        QVERIFY(output->isFloating());
+        auto* results = output->findChild<QTextBrowser*>();
+        QVERIFY(results);
+        QTRY_COMPARE(results->toPlainText(), QString("42"));
+        auto* view = action(window->menuBar(), "&View");
+        QVERIFY(view && view->menu());
+        QVERIFY(view->menu()->actions().contains(cells->toggleViewAction()));
+        QVERIFY(view->menu()->actions().contains(output->toggleViewAction()));
+        cells->toggleViewAction()->trigger();
+        QVERIFY(cells->isVisible());
+        output->setFloating(false);
+        QCOMPARE(window->dockWidgetArea(output), Qt::BottomDockWidgetArea);
+        QVERIFY(window->close());
+        QTRY_VERIFY(window.isNull());
     }
 
     void editReorderAndSaveThroughTheWindow() {

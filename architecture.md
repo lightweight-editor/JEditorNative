@@ -1085,7 +1085,9 @@ computes one Unicode-safe replacement range on a worker and joins the GUI slices
 entry. Restored content is unsaved and retains the original disk fingerprint.
 
 **Notebook and database tools.** Opening an nbformat 4 file routes to `NotebookWindow` before text
-loading. One cell editor reuses its document, while the file model retains unknown JSON fields.
+loading. The central cell editor reuses its document. The cell list and cell output have separate docks,
+with interactive widgets above the output. The View menu reopens either dock. Closing the notebook saves
+the layout under `notebook/windowState` for the next notebook window. The file model retains unknown JSON fields.
 Load and save run on workers. Explicit execution starts a per-window Python kernel bridge. Cells share
 that kernel until it is stopped. The database tool is constructed on demand. Each console owns its
 own `DatabaseRunner` and a short-lived isolated Python process for a request. This process embeds
