@@ -9,13 +9,13 @@ IDE，默认快捷键、工具窗口和重构功能都和 PyCharm 相同。
 [下载](https://github.com/lightweight-editor/JEditorNative/releases/latest) ·
 [English](../README.md) · [繁體中文](README_zh-TW.md)
 
-[![从免运费测试到跨工作树修复退款问题，观看 JEditor Native 完整功能介绍](../Promo/Tour/JEditor-Native-zh-CN.jpg)](https://raw.githubusercontent.com/lightweight-editor/JEditorNative/main/Promo/Tour/JEditor-Native-zh-CN.mp4)
+[![从免运费测试到跨工作树修复退款问题，JEditor Native 完整功能介绍](../Promo/Tour/JEditor-Native-zh-CN.jpg)](../Promo/Tour/JEditor-Native-zh-CN.md)
 
 满 50 元免运费，为什么还收 5 元？跟着这笔订单审查修改、调试，再看如何从两棵工作树中选出修复退款问题所需的代码。
 
-[观看完整介绍 · 06:24](https://raw.githubusercontent.com/lightweight-editor/JEditorNative/main/Promo/Tour/JEditor-Native-zh-CN.mp4) · [时间与快捷键](../Promo/Tour/JEditor-Native-zh-CN.md)
+[逐段查看完整介绍与快捷键](../Promo/Tour/JEditor-Native-zh-CN.md)
 
-[三语指令表与 Windows 快捷键](../Promo/Commands/JEditor-Native-Commands-zh-TW.md) · [离线播放说明](../Promo/README.md)
+[三语指令表与 Windows 快捷键](../Promo/Commands/JEditor-Native-Commands-zh-TW.md)
 
 ## 下载
 

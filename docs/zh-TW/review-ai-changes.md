@@ -29,7 +29,7 @@ python exe/agent_rehearsal.py ../shipping-practice --shipping
 
 ## 找回被刪掉的測試
 
-修改前後都是 `3 passed`，怎麼知道跑的是同樣三項？在原始碼根目錄建立另一份練習。這次用開發版重現[限時動態裡的例子](https://github.com/lightweight-editor/JEditorNative/blob/main/Promo/Facebook/JEditor-Native-Stories.mp4)。
+修改前後都是 `3 passed`，怎麼知道跑的是同樣三項？在原始碼根目錄建立另一份練習。這次用開發版重現這個例子。
 
 ```powershell
 python exe/agent_rehearsal.py ../lost-test-practice --lost-test

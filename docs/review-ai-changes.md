@@ -30,7 +30,7 @@ For a handoff across worktrees, try the [refund example](collaboration-ai.md#pra
 
 ## Restore a deleted test
 
-Both runs say `3 passed`. Did they cover the same cases? Use a development build to try the [15-second Story](https://github.com/lightweight-editor/JEditorNative/blob/main/Promo/Facebook/JEditor-Native-Stories.mp4) example. From the source root, create a new exercise.
+Both runs say `3 passed`. Did they cover the same cases? Use a development build to try this example. From the source root, create a new exercise.
 
 ```powershell
 python exe/agent_rehearsal.py ../lost-test-practice --lost-test

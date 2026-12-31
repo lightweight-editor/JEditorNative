@@ -9,13 +9,13 @@ IDE，預設快捷鍵、工具視窗和重構功能都和 PyCharm 相同。
 [下載](https://github.com/lightweight-editor/JEditorNative/releases/latest) ·
 [English](../README.md) · [简体中文](README_zh-CN.md)
 
-[![從免運測試到跨工作樹的退款修正，觀看 JEditor Native 完整功能導覽](../Promo/Tour/JEditor-Native-zh-TW.jpg)](https://lightweight-editor.github.io/JEditorNative/zh-TW/#tour)
+[![從免運測試到跨工作樹的退款修正，JEditor Native 完整功能導覽](../Promo/Tour/JEditor-Native-zh-TW.jpg)](../Promo/Tour/JEditor-Native-zh-TW.md)
 
 滿 50 元免運，為什麼還收 5 元？跟著這筆訂單審查修改、偵錯，再看如何從兩棵工作樹挑出修正退款所需的程式碼。
 
-[觀看完整導覽 · 06:24](https://lightweight-editor.github.io/JEditorNative/zh-TW/#tour) · [下載 MP4](https://raw.githubusercontent.com/lightweight-editor/JEditorNative/main/Promo/Tour/JEditor-Native-zh-TW.mp4) · [時間與快捷鍵](../Promo/Tour/JEditor-Native-zh-TW.md)
+[逐段看完整導覽與快捷鍵](../Promo/Tour/JEditor-Native-zh-TW.md)
 
-[三語指令表與 Windows 快捷鍵](../Promo/Commands/JEditor-Native-Commands-zh-TW.md) · [離線播放說明](../Promo/README.md)
+[三語指令表與 Windows 快捷鍵](../Promo/Commands/JEditor-Native-Commands-zh-TW.md)
 
 ## 下載
 
