@@ -356,7 +356,7 @@ bool placeOldLines(QList<ReviewThread>& threads, const QString& diff, const QStr
     return placed;
 }
 
-std::optional<ReviewThreadPage> parseDiscussions(const QByteArray& output, const QString& requestUrl) {
+std::optional<ReviewThreadPage> parseDiscussions(const QByteArray& output, const QString& requestUrl, const QString& head) {
     const auto document = readJson(output);
     if (!document || !document->isArray()) {
         return std::nullopt;
@@ -380,6 +380,10 @@ std::optional<ReviewThreadPage> parseDiscussions(const QByteArray& output, const
             thread.line = std::max(line > 0 ? 1 : 0, std::min(start, line));
             thread.lines = std::max(1, line - thread.line + 1);
         }
+        // GitLab 推送後會更新還對得上的位置，停在舊版本的就是對不上了 / After a push GitLab moves the places that still fit; one left on an earlier
+        // version no longer does.
+        const QString version = position.value("head_sha").toString();
+        thread.outdated = !head.isEmpty() && !version.isEmpty() && version != head;
         thread.resolved = first.value("resolved").toBool();
         thread.url = QStringLiteral("%1#note_%2").arg(requestUrl).arg(first.value("id").toInteger());
         for (const auto& note : notes) {

@@ -75,7 +75,8 @@ struct ReviewThreadPage {
 QStringList reviewThreadsArguments(const PullRequest& request, const QString& cursor = {});
 std::optional<ReviewThreadPage> parseReviewThreads(const QByteArray& output);
 QStringList mergeRequestDiscussionsArguments(int number, int page = 1);
-std::optional<ReviewThreadPage> parseDiscussions(const QByteArray& output, const QString& requestUrl);
+/// head 是請求目前的 commit，寫在別的版本上的意見會標成過時 / head is the request's current commit; comments on another version are outdated.
+std::optional<ReviewThreadPage> parseDiscussions(const QByteArray& output, const QString& requestUrl, const QString& head = {});
 /// 用同一版的差異找出只有舊行號的意見在新檔案的哪裡；版本不同時不猜。有意見因此換了位置時為真
 /// Finds the place in the new file of comments that only have an old line, from the diff of the same version; nothing is guessed for another
 /// version. True when a comment was placed.

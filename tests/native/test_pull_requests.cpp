@@ -236,8 +236,10 @@ if args[0] == 'api':
             gone = dict(position, new_line=None, old_line=2, line_range={'start': side, 'end': side})
             plain = {'type': 'old', 'old_line': 2, 'new_line': None}
             bare = dict(gone, head_sha='f00d', line_range={'start': plain, 'end': plain})
+            earlier = dict(bare, head_sha='beef')
             print(json.dumps([{'id': 'c', 'notes': [dict(note, id=33, body='Still needed?', author={'username': 'octo'}, position=gone)]},
-                              {'id': 'd', 'notes': [dict(note, id=34, body='And this?', author={'username': 'octo'}, position=bare)]}]))
+                              {'id': 'd', 'notes': [dict(note, id=34, body='And this?', author={'username': 'octo'}, position=bare)]},
+                              {'id': 'e', 'notes': [dict(note, id=35, body='Before the push', author={'username': 'octo'}, position=earlier)]}]))
             sys.exit(0)
         print(json.dumps([
             {'id': 'a', 'notes': [{'id': 30, 'type': None, 'body': 'Looks good', 'author': {'username': 'octo'}, 'position': None}]}] * 99 + [
@@ -566,11 +568,15 @@ private slots:
         QSignalSpy reviewed(&panel, &je::PullRequestsPanel::reviewRequested);
         panel.show();
         auto* threads = panel.findChild<QTreeWidget*>("pullRequestThreads");
-        QTRY_COMPARE_WITH_TIMEOUT(threads->topLevelItemCount(), 3, kTimeoutMs);
+        QTRY_COMPARE_WITH_TIMEOUT(threads->topLevelItemCount(), 4, kTimeoutMs);
         QCOMPARE(threads->topLevelItem(0)->text(0), QString("src/app.py:1-2"));
         QCOMPARE(threads->topLevelItem(1)->text(0), QString("src/app.py:2"));
         // 沒有附位置的等差異來了才知道 / The place that was not given is known once the diff has arrived.
         QTRY_COMPARE_WITH_TIMEOUT(threads->topLevelItem(2)->text(0), QString("src/app.py:2"), kTimeoutMs);
+        QCOMPARE(threads->topLevelItem(2)->text(2), QString("Open"));
+        // 寫在推送之前的版本上：說明程式碼改過，不猜行號 / Written on the version before a push: it says so, and no line is guessed.
+        QCOMPARE(threads->topLevelItem(3)->text(0), QString("src/app.py"));
+        QCOMPARE(threads->topLevelItem(3)->text(2), QString("Code changed since"));
         QVERIFY(panel.findChild<QPlainTextEdit*>("pullRequestThreadText")->toPlainText().contains("comments on !7 (branch parser)"));
         // 目前就在那個分支上，可以放進審查 / That branch is checked out, so they can go into the review.
         panel.findChild<QPushButton*>("reviewThreads")->click();

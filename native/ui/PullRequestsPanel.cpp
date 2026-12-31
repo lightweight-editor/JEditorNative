@@ -652,7 +652,7 @@ void PullRequestsPanel::loadThreadPage(const QList<ReviewThread>& earlier, int p
         if (request.number != shown_.summary.number) {
             return;
         }
-        const auto found = !ok ? std::nullopt : gitLab ? parseDiscussions(output, request.url) : parseReviewThreads(output);
+        const auto found = !ok ? std::nullopt : gitLab ? parseDiscussions(output, request.url, shown_.head) : parseReviewThreads(output);
         const QList<ReviewThread> threads = earlier + (found ? found->threads : QList<ReviewThread>());
         if (found && found->more && page < kMaxReviewThreadPages) {
             loadThreadPage(threads, page + 1, found->cursor);

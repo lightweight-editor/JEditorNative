@@ -210,17 +210,17 @@ private slots:
             const QJsonObject position{{"old_path", "new.py"}, {"new_path", "new.py"}, {"old_line", line}, {"new_line", QJsonValue()}, {"head_sha", version},
                                        {"line_range", QJsonObject{{"start", QJsonObject{{"old_line", first}}}, {"end", QJsonObject{{"old_line", line}}}}}};
             const QJsonObject note{{"id", 5}, {"type", "DiffNote"}, {"body", "Why?"}, {"position", position}};
-            QList<je::ReviewThread> threads = je::parseDiscussions(QJsonDocument(QJsonArray{QJsonObject{{"notes", QJsonArray{note}}}}).toJson(), "https://x")->threads;
+            QList<je::ReviewThread> threads = je::parseDiscussions(QJsonDocument(QJsonArray{QJsonObject{{"notes", QJsonArray{note}}}}).toJson(), "https://x", "head")->threads;
             const bool placed = je::placeOldLines(threads, diff, "head");
             const je::ReviewThread& one = threads.first();
-            return QStringLiteral("%1 %2 %3 %4").arg(placed).arg(one.line).arg(one.lines).arg(one.deletedLine);
+            return QStringLiteral("%1 %2 %3 %4%5").arg(placed).arg(one.line).arg(one.lines).arg(one.deletedLine).arg(one.outdated ? " outdated" : "");
         };
         QCOMPARE(at(11, 11), QString("1 13 1 1"));
         QCOMPARE(at(11, 12), QString("1 13 2 1"));
         QCOMPARE(at(40, 40), QString("1 41 1 1"));
         QCOMPARE(at(13, 13), QString("1 14 1 0"));  // 沒刪除的行 / A line that was kept.
         QCOMPARE(at(30, 30), QString("0 0 1 0"));   // 不在差異裡 / Not in the diff.
-        QCOMPARE(at(11, 11, "earlier"), QString("0 0 1 0"));
+        QCOMPARE(at(11, 11, "earlier"), QString("0 0 1 0 outdated"));
         QCOMPARE(at(11, 11, {}), QString("0 0 1 0"));
     }
 
