@@ -289,6 +289,58 @@ private slots:
         QVERIFY(s.primary->acceptsDiagnostics(s.path, second + 1));
     }
 
+    // 檢查整個專案的伺服器在分頁關閉後仍會回報那個檔案 / A server that checks the whole project goes on reporting a file after its tab was closed.
+    void closedFilesKeepReportingProblems() {
+        Session s;
+        QVERIFY(s.open({}));
+        s.start();
+        QTRY_VERIFY_WITH_TIMEOUT(s.ready(0), kTimeoutMs);
+        const auto stored = [&s] {
+            QStringList result;
+            for (const auto& item : s.manager.diagnostics(s.path)) {
+                result.append(item.message);
+            }
+            return result;
+        };
+        publish(s.primary, s.path, {diagnostic("open")});
+        QTRY_COMPARE(stored(), (QStringList{"open"}));
+        s.editor.setFilePath(s.dir.filePath("other.json"));
+        QVERIFY(stored().isEmpty());
+        publish(s.primary, s.path, {diagnostic("saved")});
+        QTRY_COMPARE(stored(), (QStringList{"saved"}));
+        // 註明版本的屬於關閉前的內容 / One that states a version belongs to what the file held before it was closed.
+        publish(s.primary, s.path, {diagnostic("late")}, 1);
+        // 查詢借用檔案時，已知的問題不變 / Lending the file to a query leaves the known problems alone.
+        const int borrowed = s.primary->lend(s.path, "json", "{}");
+        QVERIFY(borrowed > 1);
+        publish(s.primary, s.path, {diagnostic("borrowed")}, borrowed);
+        s.primary->giveBack(s.path);
+        QTest::qWait(200);
+        QCOMPARE(stored(), (QStringList{"saved"}));
+        publish(s.primary, s.path, {diagnostic("again")});
+        QTRY_COMPARE(stored(), (QStringList{"again"}));
+    }
+
+    // VS Code 系的伺服器回傳 file:///d%3A/…，我們送出的是 file:///D:/… / Servers from VS Code answer with file:///d%3A/… where we sent file:///D:/….
+    void driveLettersMayBeSpelledDifferently() {
+#ifndef Q_OS_WIN
+        QSKIP("only Windows has drive letters");
+#else
+        Session s;
+        QVERIFY(s.open({}));
+        s.start();
+        QTRY_VERIFY_WITH_TIMEOUT(s.ready(0), kTimeoutMs);
+        const QString sent = je::pathToUri(s.path);
+        const QString prefix = QStringLiteral("file:///");
+        QVERIFY(sent.startsWith(prefix) && sent.at(prefix.size() + 1) == u':');
+        const QChar drive = sent.at(prefix.size());
+        const QString answered = prefix + (drive.isUpper() ? drive.toLower() : drive.toUpper()) + QStringLiteral("%3A") + sent.mid(prefix.size() + 2);
+        const QJsonObject params{{"uri", answered}, {"version", 1}, {"diagnostics", QJsonArray{diagnostic("found")}}};
+        s.primary->processMessage({{"method", "textDocument/publishDiagnostics"}, {"params", params}});
+        QTRY_COMPARE(messages(s.editor), (QStringList{"found"}));
+#endif
+    }
+
     void onlyCurrentDocumentAndLatestBatchMayPublish() {
         Session s;
         QVERIFY(s.open({provider("eslint")}));
@@ -314,7 +366,7 @@ private slots:
             QVERIFY(block.started.tryAcquire(1, kTimeoutMs));
             publish(extra, s.path, {diagnostic("during rename")});
             s.editor.setFilePath(s.dir.filePath("renamed.json"));
-            publish(extra, s.path, {diagnostic("closed")});
+            publish(extra, s.path, {diagnostic("closed")}, 2);
             publish(extra, s.editor.filePath(), {diagnostic("current")});
         }
         QTRY_COMPARE(messages(s.editor), (QStringList{"current"}));

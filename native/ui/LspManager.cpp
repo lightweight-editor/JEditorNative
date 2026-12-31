@@ -200,8 +200,7 @@ void LspManager::publishDiagnostics(LspClient* client, const QString& path, cons
             return;
         }
         pending->remove(key);
-        if (client->isReady() && !client->isLent(path) && client->nextDocumentVersion(path) == expected &&
-            client->acceptsDiagnostics(path, -1)) {
+        if (client->isReady() && !client->isLent(path) && client->nextDocumentVersion(path) == expected) {
             storeDiagnostics(path, watcher->result(), serverKey);
         }
     });

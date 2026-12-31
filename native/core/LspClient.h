@@ -59,6 +59,9 @@ public:
     QString serverName() const { return serverName_; }
 
     int nextDocumentVersion(const QString& path) const;
+    /// 開著的文件只收目前版本的結果；關著的只收沒有註明版本的，註明的屬於關閉前的內容
+    /// An open document takes only results for its current version. A closed one takes only those without a version, for one with a version
+    /// belongs to what the document held before it was closed.
     bool acceptsDiagnostics(const QString& path, int version) const;
 
     /// 送出請求，回傳請求編號；context 消失後不再呼叫 handler。
@@ -66,7 +69,7 @@ public:
     int request(const QString& method, const QJsonValue& params, QObject* context, ResponseHandler handler);
     void notify(const QString& method, const QJsonValue& params);
     /// 文件目前是否由編輯器開啟（didOpen 之後、didClose 之前）/ Whether an editor has the document open (between didOpen and didClose).
-    bool hasOpenDocument(const QString& path) const { return openDocuments_.contains(pathToUri(path)); }
+    bool hasOpenDocument(const QString& path) const { return openDocuments_.contains(pathKey(path)); }
 
     /// 替沒有分頁的檔案暫時開啟文件，伺服器才會真的分析它。回傳文件的版本；分頁已經開著時什麼都不做並回傳 0。
     /// 分頁在這段時間開啟同一個檔案時，暫時的文件會先關掉，所以伺服器不會看到重複的開啟。
@@ -76,7 +79,7 @@ public:
     int lend(const QString& path, const QString& languageId, const QString& text);
     /// 每次 lend 之後都要呼叫一次 / Call once after every lend.
     void giveBack(const QString& path);
-    bool isLent(const QString& path) const { return lent_.contains(pathToUri(path)); }
+    bool isLent(const QString& path) const { return lent_.contains(pathKey(path)); }
     /// 取消請求；之後到達的回應會被忽略 / Cancel a request; a response arriving later is ignored.
     void cancelRequest(int id);
 
@@ -99,6 +102,7 @@ signals:
     void ready();
     /// version 是結果對應的文件版本，伺服器沒說就是 -1 / version is the document version of the result; -1 when not stated.
     void diagnosticsPublished(const QString& path, const QJsonArray& diagnostics, int version);
+    /// 編輯器關閉了文件；借用後歸還的不算 / An editor closed the document. Giving back a lent one does not count.
     void documentClosed(const QString& path);
     /// 分段回傳的結果（$/progress）/ Part of a result (`$/progress`).
     void partialResult(const QJsonValue& token, const QJsonValue& value);
@@ -130,6 +134,8 @@ private:
     QJsonArray workspaceFolders_;
     QSet<QString> folderSubscriptions_;
     QSet<QString> fileSubscriptions_;
+    // 以下都以 pathKey 為鍵：伺服器回傳的 URI，磁碟機代號的大小寫可能和我們送出的不同
+    // These are keyed by pathKey, for the URI that a server returns may spell the drive letter in another case than the one we sent.
     QSet<QString> openDocuments_;
     // 關閉再開也不能重用版本，避免套用上一次的診斷。
     // Keep the last version across a reopen to reject diagnostics from the earlier session.

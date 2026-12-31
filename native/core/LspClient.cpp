@@ -300,59 +300,60 @@ int LspClient::request(const QString& method, const QJsonValue& params, QObject*
 
 int LspClient::lend(const QString& path, const QString& languageId, const QString& text) {
     const QString uri = pathToUri(path);
-    if (const auto lent = lent_.find(uri); lent != lent_.end()) {
+    const QString key = pathKey(path);
+    if (const auto lent = lent_.find(key); lent != lent_.end()) {
         // 另一個查詢也在用；內容可能又變了 / Another query uses it too; the content may have changed again.
         ++lent->users;
-        documentVersions_.insert(uri, ++lent->version);
+        documentVersions_.insert(key, ++lent->version);
         send({{"jsonrpc", "2.0"}, {"method", "textDocument/didChange"},
               {"params", QJsonObject{{"textDocument", QJsonObject{{"uri", uri}, {"version", lent->version}}},
                                      {"contentChanges", QJsonArray{QJsonObject{{"text", text}}}}}}});
         return lent->version;
     }
-    if (openDocuments_.contains(uri)) {
+    if (openDocuments_.contains(key)) {
         return 0;
     }
     const int version = nextDocumentVersion(path);
     notify("textDocument/didOpen", QJsonObject{{"textDocument", QJsonObject{{"uri", uri}, {"languageId", languageId},
                                                                           {"version", version}, {"text", text}}}});
-    lent_.insert(uri, {1, version});
+    lent_.insert(key, {1, version});
     return version;
 }
 
 void LspClient::giveBack(const QString& path) {
-    const QString uri = pathToUri(path);
-    const auto lent = lent_.find(uri);
+    const auto lent = lent_.find(pathKey(path));
     if (lent != lent_.end() && --lent->users == 0) {
+        // 借用期間的結果沒有收下，先前記下的問題仍然有效，所以不發 documentClosed
+        // Results that came while it was lent were not taken, so the problems known before still hold and documentClosed is not emitted.
+        openDocuments_.remove(lent.key());
         lent_.erase(lent);
-        notify("textDocument/didClose", QJsonObject{{"textDocument", QJsonObject{{"uri", uri}}}});
+        notify("textDocument/didClose", QJsonObject{{"textDocument", QJsonObject{{"uri", pathToUri(path)}}}});
     }
 }
 
 int LspClient::nextDocumentVersion(const QString& path) const {
-    return documentVersions_.value(pathToUri(path)) + 1;
+    return documentVersions_.value(pathKey(path)) + 1;
 }
 
 bool LspClient::acceptsDiagnostics(const QString& path, int version) const {
-    const auto uri = pathToUri(path);
-    if (!documentVersions_.contains(uri)) {
-        return version < 0;
-    }
-    return openDocuments_.contains(uri) && (version < 0 || version == documentVersions_.value(uri));
+    const QString key = pathKey(path);
+    return version < 0 || (openDocuments_.contains(key) && version == documentVersions_.value(key));
 }
 
 void LspClient::notify(const QString& method, const QJsonValue& params) {
     const QString uri = params.toObject().value("textDocument").toObject().value("uri").toString();
-    if (method == "textDocument/didOpen" && lent_.remove(uri)) {
+    const QString key = uri.isEmpty() ? QString() : pathKey(uriToPath(uri));
+    if (method == "textDocument/didOpen" && lent_.remove(key)) {
         send({{"jsonrpc", "2.0"}, {"method", "textDocument/didClose"}, {"params", QJsonObject{{"textDocument", QJsonObject{{"uri", uri}}}}}});
     }
     if (method == "textDocument/didOpen" || method == "textDocument/didChange") {
         const int version = params.toObject().value("textDocument").toObject().value("version").toInt();
-        documentVersions_.insert(uri, version);
+        documentVersions_.insert(key, version);
     }
     send({{"jsonrpc", "2.0"}, {"method", method}, {"params", params}});
     if (method == "textDocument/didOpen") {
-        openDocuments_.insert(uri);
-    } else if (method == "textDocument/didClose" && openDocuments_.remove(uri)) {
+        openDocuments_.insert(key);
+    } else if (method == "textDocument/didClose" && openDocuments_.remove(key)) {
         emit documentClosed(uriToPath(uri));
     }
 }
