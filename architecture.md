@@ -24,7 +24,9 @@ the editor process stays small. Nothing runs or allocates until the user reaches
 | `native/app/` | `runApplication()`: UI scale, theme, translations, the window and the application-wide `InputMethodCaret` (keeps the caret visible in every text field after an input method commits); `main.cpp` is the standalone executable for development and measurement |
 | `native/python/module.cpp` | The `jeditor_native._core` extension module on the stable ABI (3.11+): `run(argv) -> int`, `version() -> str`. Releases the GIL for the event loop |
 | `src/jeditor_native/` | The Python launch layer: DLL folder, `QT_PLUGIN_PATH`, the environment's `Scripts` on `PATH`, then `_core.run`. `cmake --install` puts `_core.pyd`, Qt's DLLs and the `qwindows` and `qmodernwindowsstyle` plugins here |
-| `exe/` | `build_nuitka.py` (native build, Nuitka, plugins, `python3.dll`, dependency check, start-up check of the editor and its helpers with a throw-away settings folder), `build_release.py` (Windows: runs the steps of `windows.yml` locally, from lint to the memory and review checks, then zips `dist/launcher.dist` under the release's file name; it never tags or publishes), `check_memory.py` (runs `memory_check.perf` in the packaged editor and fails above the platform's memory budget), `agent_rehearsal.py` (creates three local worktrees and a handoff with three pytest orders per assignee, checked against the native readers in `test_agent_rehearsal`. Its `--check` mode compares registrations, original HEAD, assignment scopes and both pairs against the local `handoffs/exercise.json` record with optional Git locks disabled. `--json` returns `jeditor-rehearsal-check/1` with per-role changes and issue codes), `launcher.py`, `i18n_strings.py` (collects `tr()` strings into the tables) |
+| `Promo/` | Open `index.html` directly to search the tours and command guide or preview the three Facebook posts. Optional `lang`, `film` and `t` parameters select a known language, film and exact scene start (`mm:ss`). Playback starts paused. Switching films leaves the URL unchanged. One video element plays the selected file. The tour and command guide keep separate positions and queries in page memory. Previous and Next use the current search results and preserve the video's play state. Replay starts the current scene again. Changing the interface language changes the tour file. The command film stays in Traditional Chinese, with names searchable in all three languages. `exe/promo_catalog.py` checks the timelines and turns the Markdown tables and posts into `Player/catalog.js` and four SRT files. Run it with `--check` to detect stale outputs. The short clips have separate captions. No editor runtime dependency. |
+| `tests/browser/` | Run `python tests/browser/test_promo_player.py` for optional offline playback tests with the Python Playwright package and an installed browser that supports H.264. The default is Microsoft Edge on Windows and Chrome elsewhere. Set `JEDITOR_TEST_BROWSER` to `chrome` or `msedge` to select a channel. |
+| `exe/` | `build_nuitka.py` (native build, Nuitka, plugins, `python3.dll`, dependency check, start-up check of the editor and its helpers with a throw-away settings folder), `build_release.py` (Windows: runs the steps of `windows.yml` locally, from lint to the memory and review checks, then zips `dist/launcher.dist` under the release's file name; it never tags or publishes), `check_memory.py` (runs `memory_check.perf` in the packaged editor and fails above the platform's memory budget), `agent_rehearsal.py` (creates three local worktrees and a handoff with three pytest orders per assignee. Each review exercise uses one local repository. `--shipping` reproduces the skipped test from the tour. `--lost-test` replaces a boundary test with a new receipt test in a separate file, as in the Facebook Story. `test_agent_rehearsal` checks the handoff readers, both review hints, selective restore and undo. Its `--check` mode compares registrations, original HEAD, assignment scopes and both pairs against the local `handoffs/exercise.json` record with optional Git locks disabled. `--json` returns `jeditor-rehearsal-check/1` with per-role changes and issue codes), `launcher.py`, `i18n_strings.py` (collects `tr()` strings into the tables) |
 | `tests/native/`, `tests/python/` | Qt Test suites run by CTest (integration tests drive real basedpyright, debugpy, pytest and git); pytest for the launch layer |
 | `cmake/Dependencies.cmake` | Tree-sitter and tree-sitter-python sources, pinned by version and SHA-256 |
 
@@ -702,8 +704,23 @@ changed. `core/ReviewComments` keeps the user's comments in the same folder; eac
 again, and the tree it was written on, so a handled comment opens the comparison with that tree. MCP clients read and answer them.
 `core/ReviewHints` holds the rules for what deserves a second look; every hint has a reason and none has a score. Those that need
 only the paths and the texts are worked out with the review, off the UI thread. For Python source and stubs,
-`PythonScanner` tracks quoted strings across hunk boundaries on each side. It checks code for skipped tests and
-comments for diagnostic suppressions. Each old match cancels one identical match within the same hunk.
+`PythonScanner` tracks quoted strings across hunk boundaries on each side. It distinguishes skips, conditional imports and
+literal pytest collection exclusions in test files. It looks for diagnostic suppressions only in comments.
+Each old match cancels one identical match within the same hunk.
+The test inventory uses the same scanner over string views. It ignores definitions inside strings and local to a function,
+including methods of classes defined inside a function. Neither can account for a test that moved to another file.
+Only a new statement at the same or lower indentation ends the enclosing function or class. Comments, blank lines,
+open brackets and explicit line continuations preserve the scope. Each open class contributes its name to a single
+prefix. Its indentation and the length of the parent prefix let a dedent restore the enclosing path.
+Within a file, the full path distinguishes methods with the same name. A move still matches by function name.
+The scanner compares class and function names using [Python’s NFKC normalization](https://docs.python.org/3/reference/lexical_analysis.html#non-ascii-characters-in-names).
+When a string surrounds an unchanged definition, the removal hint uses the line offset after the preceding hunk.
+For a missing test, a local declaration with the same normalized function name at that mapped line sets
+`TestChanges::Lost::insideFunction`. If no move accounts for the loss, Review suggests checking the indentation.
+An unrelated local declaration leaves the usual removal or rename warning unchanged.
+`ReviewPanel` visits the visible hints in either direction. Across files it searches the precomputed file hints.
+The file read carries its own `HintTarget` (none, first or last). A later selection invalidates the read and its target together.
+`ReviewHintList` keeps a selected warning through coverage and diagnostic updates on the same path. Switching to another file clears that selection even if the two warnings match.
 Problems (`CodeQueries`) and lines that did not run
 (`CoveragePanel::marks`) are looked up for the file on screen, and only used while they fit the text shown: the checked text must be
 the same, and the file must not have changed since `CoverageSnapshot::measured`. A problem counts when the change wrote its line; the
@@ -748,6 +765,8 @@ cancels pending discovery. The manager accepts a diagnostic batch only while its
 version and publication are current. `LinterLsp` sends each fix back to the server that offered it.
 Run Anything (`core/RunAnything`, `RunAnythingPopup`) turns Python command lines
 into ad-hoc run configurations and runs anything else through `planLaunch` without a shell.
+`DoubleTapFilter` connects double Ctrl to Run Anything and double Shift to Search Everywhere. Each filter has its own
+`DoubleTapDetector`. Qt can deliver a shortcut without a key press, so shortcut events also cancel a tap.
 `syntax/StructuralSearch` copies the Tree-sitter trees of a `$var$` template and of each file into plain
 trees so project scope runs on a worker, and replacements go through `ReplaceJob`. `core/Requirements`
 parses requirements files and pyproject dependencies with PEP 440/508 comparisons; `RequirementsInspector`

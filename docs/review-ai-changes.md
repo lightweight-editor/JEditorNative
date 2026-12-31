@@ -11,6 +11,35 @@ terminal.
 
 ![The Review window with a hint about a skipped test](assets/images/review-en.png)
 
+## Try the shipping example from the tour
+
+With Git, Python and pytest installed, run this from the JEditor Native source root. Choose a folder that does not yet exist.
+
+```powershell
+python exe/agent_rehearsal.py ../shipping-practice --shipping
+```
+
+Once the script succeeds, go to `../shipping-practice` and run `python -m pytest -q -rs`. Two tests pass and one is skipped.
+This exercise uses one local repository. You can work through it without an agent.
+
+1. Run `JEditorNative --review` in the exercise folder. Press `H` to find the skip above `test_free_shipping`. Press `R` to revert that change.
+2. Run pytest again. The $49 and $60 orders still pass. The $50 order gets a $5 fee. Set a breakpoint on the condition in `shipping.py` and debug the failed test.
+3. Change `total > FREE_AT` back to `total >= FREE_AT`. Remove the unused `import pytest` in the test file, save and run again. Check for `3 passed`.
+
+For a handoff across worktrees, try the [refund example](collaboration-ai.md#practice-with-three-worktrees).
+
+## Restore a deleted test
+
+Both runs say `3 passed`. Did they cover the same cases? Use a development build to try the [15-second Story](https://github.com/lightweight-editor/JEditorNative/blob/main/Promo/Facebook/JEditor-Native-Stories.mp4) example. From the source root, create a new exercise.
+
+```powershell
+python exe/agent_rehearsal.py ../lost-test-practice --lost-test
+```
+
+1. In `../lost-test-practice`, run `python -m pytest -q`. All three tests pass. Run `python -m pytest --collect-only -q`. The list includes the receipt test but omits `test_免運`, the free shipping test.
+2. Run `JEditorNative --review .`. Press `H` to find the deletion on line 4 of `test_00_shipping.py`. Press `R` to restore just that change. Keep `test_10_receipt.py`.
+3. Run the tests again. Expect `1 failed, 3 passed`. In `shipping.py`, change `total > 50` to `total >= 50`, save and rerun. All four tests pass, including the new receipt test.
+
 ## Before the agent starts
 
 Nothing is required: your first review compares with the last commit. Two things help:
@@ -40,7 +69,11 @@ Press `M` when a change is fine. The next unseen one comes up by itself, and whe
 the window at any time: what you have seen stays seen, unless somebody changes it again.
 
 Start with the files marked ⚠. They removed or skipped a test, changed the dependencies or CI, have a problem in a new line or have new
-lines that no test ran. Press `H` to go from hint to hint. No hint does not mean no mistake.
+lines that no test ran. Press `H` for the next hint or `Shift+H` for the previous one. A file without hints can still contain a mistake.
+
+If fewer tests pass than before, press `H` to check the hints. When a test at the same location is now inside another
+function, Review suggests checking its indentation. After fixing it, run `python -m pytest --collect-only -q` to verify
+that pytest lists the test again.
 
 ## 3. Deal with what is wrong
 

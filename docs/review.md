@@ -25,7 +25,7 @@ The changed files are on the left. The right side compares the selected file wit
 | `R` | Revert this change |
 | `U` | Undo the last revert |
 | `Enter` | Open the file in the editor at this line |
-| `H` | Go to the next hint |
+| `H` / `Shift+H` | Go to the next or previous hint |
 | `C` | Write a comment on this line, or on the selected ones |
 | `T` | Put the open comments in an agent's terminal |
 | `Shift+C` | Copy the open comments |
@@ -83,21 +83,33 @@ The editor remembers the setting. It is off until you turn it on.
 
 ## Look at the hints
 
-A file with ⚠ in the list has something that deserves a second look. Select it to see each reason above the differences, press `H` to
-go from one to the next, or click a reason to go to its line.
+Select a file marked ⚠ to see its hints above the diff. Click a hint to go to its line. Press `H` to move forward or
+`Shift+H` to go back. From the first hint, `Shift+H` takes you to the last hint in the previous marked file.
+The shortcuts wrap around and skip files without a marker.
+After switching files with `J` or `K`, use `H` for the first hint in that file or `Shift+H` for the last.
 
 | The hint says | Because the change |
 | --- | --- |
 | A test was removed or renamed | no longer has a Python test with that name in any changed file. A test that moved to another file is not reported |
-| Skips a test | adds `skip`, `skipif`, `xfail` or a similar mark |
+| Skips a test | adds a mark such as `skip`, `skipif` or `xfail`, or raises `unittest.SkipTest` or `SkipTest` |
+| Skips tests if an import fails | calls `pytest.importorskip(...)`. A missing package can skip an entire module |
+| May exclude tests from pytest collection | sets `__test__ = False` or an attribute such as `test_refund.__test__ = False` in a Python test file |
 | Suppresses diagnostics | adds or changes a `# noqa`, `# ruff: noqa`, `# flake8: noqa`, `# type: ignore` or `# pyright: ignore` comment in a `.py` or `.pyi` file |
 | Changes which packages are installed | touches the dependencies in `pyproject.toml`, `setup.cfg` or `package.json`, a requirements file or a lock file |
 | Changes what CI runs, or what runs on every commit | touches GitHub Actions, GitLab CI, a similar service, pre-commit or Husky |
 | Problem in new code | has an error or a warning from the language server or the linter on a line that it wrote |
 | Did not run when coverage was last measured | wrote lines that did not run in the last **Run with Coverage** |
 
-- The list marks files for the first five. Problems and lines that did not run are looked up when you select a file, so they appear a
-  moment later. This starts the language server if it is not running.
+- Only problems and lines that did not run wait until you select a file. This starts the language server if needed. Other hints appear in the file list immediately.
+- If the test count drops without a skip in the report, press `H` to look for `__test__ = False`. In the same environment, run
+  `pytest --collect-only -q` to check which cases pytest found and `pytest -rs` to see why it skipped any.
+- Putting triple quotes around a test can also take it out of the run. The removal hint takes you to the definition inside the string.
+  Editing a code sample in a docstring leaves the test list alone.
+- Review compares the full Python test name. If you delete `Test結帳::test_免運` and add `test_收據` in a different file,
+  you still get a hint for the missing shipping test. Moving `test_免運` to that file counts as a move.
+- When test classes are nested, the hint shows the full path. If both regions have a `TestStore` class with a
+  `test_shipping` method, deleting just the northern test gives you `TestNorth::TestStore::test_shipping`.
+  Press `H` to jump to the deletion.
 - If a warning disappears, press `H` to check whether the change silenced it. For example, replacing `# noqa: F401` with `# noqa` broadens the exclusion.
   Within one change, each matching directive in the old text cancels one in the new text. Editing just the surrounding code keeps the hint quiet.
 - If the file changed after coverage was measured, the window says so instead of marking the wrong lines. Measure again to see them.

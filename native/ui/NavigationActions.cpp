@@ -7,6 +7,7 @@
 #include "syntax/SyntaxNavigation.h"
 #include "ui/BookmarksPanel.h"
 #include "ui/CodeEditor.h"
+#include "ui/DoubleTapFilter.h"
 #include "ui/EditorKeyActions.h"
 #include "ui/EditorLsp.h"
 #include "ui/FoldingController.h"
@@ -20,7 +21,6 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QDockWidget>
-#include <QKeyEvent>
 #include <QMainWindow>
 #include <QMenu>
 #include <QMenuBar>
@@ -31,7 +31,6 @@ namespace je {
 
 namespace {
 
-constexpr int kDoubleShiftMs = 400;
 constexpr int kBookmarkCount = 10;
 constexpr char kMnemonicsKey[] = "mnemonicBookmarks";
 constexpr int kMaxFoldLevel = 5;
@@ -44,18 +43,14 @@ Qt::Key digitKey(int number) {
 }  // namespace
 
 NavigationActions::NavigationActions(QMainWindow* window, Hooks hooks)
-    : QObject(window), window_(window), hooks_(std::move(hooks)), symbols_(new SymbolIndex(this)), shiftTimer_(new QTimer(this)) {
+    : QObject(window), window_(window), hooks_(std::move(hooks)), symbols_(new SymbolIndex(this)) {
     if (hooks_.fileIndex && hooks_.fileIndex()) {
         connect(hooks_.fileIndex(), &FileIndex::rebuilding, symbols_, &SymbolIndex::markStale);
         connect(hooks_.fileIndex(), &FileIndex::externalChanges, symbols_, &SymbolIndex::markStale);
         connect(hooks_.fileIndex(), &FileIndex::projectChanged, this, &NavigationActions::cancelRelations);
     }
-    shiftTimer_->setSingleShot(true);
-    shiftTimer_->setInterval(kDoubleShiftMs);
-    connect(shiftTimer_, &QTimer::timeout, this, [this] { shiftArmed_ = false; });
-    // 連按兩下 Shift 開 Search Everywhere：只看 Shift 的按下與放開，其他事件直接放行
-    // Double Shift opens Search Everywhere: only Shift presses and releases are looked at.
-    qApp->installEventFilter(this);
+    auto* filter = new DoubleTapFilter(window_, DoubleTapFilter::Modifier::Shift);
+    connect(filter, &DoubleTapFilter::triggered, this, &NavigationActions::searchEverywhere);
 
     hierarchy_ = new HierarchyPanel(window_);
     // 第一次使用才加進工具視窗；在那之前藏起來，否則會跟著視窗顯示在左上角
@@ -75,7 +70,6 @@ NavigationActions::NavigationActions(QMainWindow* window, Hooks hooks)
 
 NavigationActions::~NavigationActions() {
     cancelRelations();
-    qApp->removeEventFilter(this);
 }
 
 QAction* NavigationActions::add(QMenu* menu, const QString& text, const QKeySequence& shortcut, const std::function<void()>& slot) {
@@ -333,39 +327,6 @@ void NavigationActions::setProjectRoot(const QString& root) {
 void NavigationActions::onPathRenamed(const QString& oldPath, const QString& newPath) {
     recent_.renamePath(oldPath, newPath);
     symbols_->markStale();
-}
-
-bool NavigationActions::eventFilter(QObject* watched, QEvent* event) {
-    const QEvent::Type type = event->type();
-    if (type != QEvent::KeyPress && type != QEvent::KeyRelease) {
-        return QObject::eventFilter(watched, event);
-    }
-    const auto* key = static_cast<QKeyEvent*>(event);
-    if (key->key() != Qt::Key_Shift) {
-        // 其他按鍵打斷連按 / Any other key breaks the double press.
-        if (type == QEvent::KeyPress) {
-            shiftArmed_ = false;
-        }
-        return QObject::eventFilter(watched, event);
-    }
-    if (type == QEvent::KeyRelease && !key->isAutoRepeat() && key->modifiers() == Qt::NoModifier
-        && QApplication::activeWindow() == window_) {
-        // 同一個放開事件會先送到視窗、再沿父元件傳遞，應用程式過濾器會看到好幾次；同一時間戳只算一次。
-        // One release reaches the filter several times (the window, then each parent it propagates
-        // to), so a single press must not count twice: one timestamp counts once.
-        if (key->timestamp() != 0 && key->timestamp() == shiftReleaseTimestamp_) {
-            return QObject::eventFilter(watched, event);
-        }
-        shiftReleaseTimestamp_ = key->timestamp();
-        if (shiftArmed_ && shiftTimer_->isActive()) {
-            shiftArmed_ = false;
-            QTimer::singleShot(0, this, &NavigationActions::searchEverywhere);
-        } else {
-            shiftArmed_ = true;
-            shiftTimer_->start();
-        }
-    }
-    return QObject::eventFilter(watched, event);
 }
 
 }  // namespace je

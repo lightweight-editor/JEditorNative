@@ -239,6 +239,7 @@ target_compile_definitions(test_agent_sessions PRIVATE JEDITOR_MCP_HELPER="$<TAR
 add_dependencies(test_agent_sessions JEditorMcp)
 jeditor_add_test(test_review_window jeditor_ui)
 set_property(TEST test_review_window APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
+set_property(TEST test_review_window APPEND PROPERTY ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JEDITOR_TEST_VENV_SCRIPTS}")
 set_tests_properties(test_review_window PROPERTIES TIMEOUT 180)
 jeditor_add_test(test_launch_request jeditor_core)
 jeditor_add_test(test_git_rebase jeditor_ui)

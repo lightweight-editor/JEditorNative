@@ -7,9 +7,13 @@ JEditor Native remembers the changes you have seen, even across commits. It uses
 [Download](https://github.com/lightweight-editor/JEditorNative/releases/latest) ·
 [繁體中文](README/README_zh-TW.md) · [简体中文](README/README_zh-CN.md)
 
-[![The list of agents, a review with hints and a comment, a failed test in the debugger, and the commit](docs/assets/images/intro-en.webp)](https://lightweight-editor.github.io/JEditorNative/assets/video/intro-en.mp4)
+[![Review an AI edit, debug a shipping fee and fix a refund across worktrees](Promo/Tour/JEditor-Native-en.jpg)](https://lightweight-editor.github.io/JEditorNative/#tour)
 
-[Open the animated GIF](docs/assets/images/intro-en.gif) · [Watch the full video (57 seconds, silent)](https://lightweight-editor.github.io/JEditorNative/assets/video/intro-en.mp4) · [Try the examples](#examples)
+Follow a $50 order through review and debugging, then combine changes from two Git worktrees to fix a refund.
+
+[Watch the tour · 06:24](https://lightweight-editor.github.io/JEditorNative/#tour) · [Download MP4](https://raw.githubusercontent.com/lightweight-editor/JEditorNative/main/Promo/Tour/JEditor-Native-en.mp4) · [Timestamps and shortcuts](Promo/Tour/JEditor-Native-en.md)
+
+[Windows commands in English, 繁中 and 简中](Promo/Commands/JEditor-Native-Commands-zh-TW.md) · [Watch offline](Promo/README.md) · [Try the examples](#examples)
 
 ## Download
 

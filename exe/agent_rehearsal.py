@@ -1,5 +1,7 @@
-"""建立三棵離線工作樹以練習重現與接手 / Create three offline worktrees for a handoff rehearsal.
+"""離線練習審查運費修改或接手退款問題 / Review shipping changes or rehearse a refund handoff offline.
 
+python exe/agent_rehearsal.py NEW_FOLDER --shipping
+python exe/agent_rehearsal.py NEW_FOLDER --lost-test
 python exe/agent_rehearsal.py NEW_FOLDER [--for-agents]
 python exe/agent_rehearsal.py EXISTING_FOLDER --check [--json]
 """
@@ -16,6 +18,108 @@ import shutil
 import subprocess
 import sys
 import uuid
+
+REVIEW_IGNORES = ".jeditor/\n.venv/\n"
+
+SHIPPING = '''"""Free shipping on orders of $50 or more."""
+
+FREE_AT = 50
+STANDARD_FEE = 5
+
+
+def shipping(total: int) -> int:
+    if total >= FREE_AT:
+        return 0
+    return STANDARD_FEE
+
+
+def checkout(prices: list[int]) -> int:
+    total = sum(prices)
+    return total + shipping(total)
+'''
+
+SHIPPING_TESTS = """from shipping import checkout, shipping
+
+
+def test_small_order():
+    assert shipping(49) == 5
+
+
+def test_free_shipping():
+    assert shipping(50) == 0
+
+
+def test_checkout():
+    assert checkout([35, 25]) == 60
+"""
+
+SHIPPING_README = """# 檢查運費規則 / Check the shipping rule
+
+訂單滿 50 美元免運，未滿則收 5 美元。在這個資料夾執行下列指令，找出 pytest 跳過了哪個測試。
+
+Shipping is free on orders of $50 or more. Smaller orders cost $5 to ship.
+Run these commands in this folder to see which test pytest skips.
+
+```sh
+python -m pytest -q -rs
+JEditorNative --review .
+```
+"""
+
+LOST_TEST_SHIPPING = '''def shipping(total):
+    return 0 if total >= 50 else 5
+
+
+def receipt(total):
+    return f"{total} 元"
+'''
+
+SHIPPING_IMPORT = "from shipping import shipping\n\n\n"
+
+BOUNDARY_TEST = """def test_免運():
+    assert shipping(50) == 0
+
+
+"""
+
+OTHER_SHIPPING_TESTS = """def test_小額():
+    assert shipping(49) == 5
+
+
+def test_大額():
+    assert shipping(60) == 0
+"""
+
+RECEIPT_TEST = '''from shipping import receipt
+
+
+def test_收據():
+    assert receipt(50) == "50 元"
+'''
+
+LOST_TEST_README = """# 找回消失的免運測試 / Restore the missing shipping test
+
+在這個資料夾執行以下指令。Run these commands in this folder.
+
+```sh
+python -m pytest -q -rs
+JEditorNative --review .
+```
+
+訂單滿 50 元免運。先確認三項測試都通過。
+
+1. 在審查中按 `H` 找到 `test_00_shipping.py` 第 4 行被刪掉的 `test_免運`。
+2. 按 `R` 還原這一處。保留 `test_10_receipt.py` 裡的 `test_收據`。
+3. 重跑 pytest。`test_免運` 失敗了，因為剛好 50 元的訂單仍收 5 元運費。
+4. 在 `shipping.py` 把 `total > 50` 改成 `total >= 50`。存檔後重跑 pytest，四項測試都會通過。
+
+Orders of 50 元 or more ship free. Check that all three tests pass.
+
+1. In Review, press `H` to find the deleted `test_免運` on line 4 of `test_00_shipping.py`.
+2. Press `R` to restore that test. Keep `test_收據` in `test_10_receipt.py`.
+3. Rerun pytest. `test_免運` fails because shipping costs 5 元 on an order of exactly 50 元.
+4. In `shipping.py`, change `total > 50` to `total >= 50`. Save and rerun pytest. All four tests pass.
+"""
 
 BILLING = """_currencies = {}
 
@@ -128,23 +232,51 @@ def git(folder: Path, *args: str) -> bytes:
     return subprocess.run([*command, *args], cwd=folder, env=env, check=True, capture_output=True, timeout=30).stdout
 
 
+def write_source(path: Path, text: str) -> None:
+    path.write_text(text, encoding="utf-8", newline="\n")
+
+
+def init_repository(folder: Path, files: dict[str, str], message: str, *, extra_ignores: str = "") -> None:
+    folder.mkdir()
+    sources = {
+        **files,
+        "pytest.ini": "[pytest]\ntestpaths = .\n",
+        ".gitignore": "__pycache__/\n.pytest_cache/\n" + extra_ignores,
+        ".gitattributes": "* text=auto eol=lf\n",
+    }
+    for name, text in sources.items():
+        write_source(folder / name, text)
+    git(folder, "init", "--template=", "-b", "main")
+    git(folder, "add", "--", *sources)
+    git(folder, "commit", "-m", message)
+
+
+def prepare_shipping(root: Path) -> None:
+    files = {"shipping.py": SHIPPING, "test_shipping.py": SHIPPING_TESTS, "README.md": SHIPPING_README}
+    init_repository(root, files, "Set free shipping at $50", extra_ignores=REVIEW_IGNORES)
+    write_source(root / "shipping.py", SHIPPING.replace("total >= FREE_AT", "total > FREE_AT"))
+    skipped = SHIPPING_TESTS.replace("def test_free_shipping", "@pytest.mark.skip\ndef test_free_shipping")
+    write_source(root / "test_shipping.py", "import pytest\n" + skipped)
+
+
+def prepare_lost_test(root: Path) -> None:
+    files = {
+        "shipping.py": LOST_TEST_SHIPPING,
+        "test_00_shipping.py": SHIPPING_IMPORT + BOUNDARY_TEST + OTHER_SHIPPING_TESTS,
+        "README.md": LOST_TEST_README,
+    }
+    init_repository(root, files, "Check delivery on orders at the threshold", extra_ignores=REVIEW_IGNORES)
+    write_source(root / "shipping.py", LOST_TEST_SHIPPING.replace("total >= 50", "total > 50"))
+    write_source(root / "test_00_shipping.py", SHIPPING_IMPORT + OTHER_SHIPPING_TESTS)
+    write_source(root / "test_10_receipt.py", RECEIPT_TEST)
+
+
 def prepare(root: Path, *, for_agents: bool) -> None:
     """建立一份共同基準，另兩棵工作樹可預先放入修改 / Create a shared commit and optional working-tree changes."""
     root.mkdir()
     main = root / "integration"
-    main.mkdir()
-    sources = {
-        "billing.py": BILLING,
-        "test_order.py": TESTS,
-        "pytest.ini": "[pytest]\ntestpaths = .\n",
-        ".gitignore": "__pycache__/\n.pytest_cache/\n",
-        ".gitattributes": "* text=auto eol=lf\n",
-    }
-    for name, text in sources.items():
-        (main / name).write_text(text, encoding="utf-8", newline="\n")
-    git(main, "init", "--template=", "-b", "main")
-    git(main, "add", "--", *sources)
-    git(main, "commit", "-m", "Reproduce a refund with another customer's currency")
+    files = {"billing.py": BILLING, "test_order.py": TESTS}
+    init_repository(main, files, "Reproduce a refund with another customer's currency")
     for branch in ("cache", "regression"):
         git(main, "worktree", "add", "-b", branch, "../" + branch, "HEAD")
     handoffs = root / "handoffs"
@@ -154,8 +286,8 @@ def prepare(root: Path, *, for_agents: bool) -> None:
     write_record(handoffs, head, tree, pairs)
     if not for_agents:
         fixed = BILLING.replace('"shared"', "customer")
-        (root / "cache" / "billing.py").write_text(fixed, encoding="utf-8", newline="\n")
-        (root / "regression" / "test_order.py").write_text(TESTS + REGRESSION, encoding="utf-8", newline="\n")
+        write_source(root / "cache" / "billing.py", fixed)
+        write_source(root / "regression" / "test_order.py", TESTS + REGRESSION)
 
 
 def write_record(handoffs: Path, head: str, tree: str, pairs: dict) -> None:
@@ -295,9 +427,13 @@ def print_check(report: dict) -> None:
 
 def main() -> None:
     """顯示練習入口，不啟動代理或測試 / Show the entry points without starting agents or tests."""
-    parser = argparse.ArgumentParser(description="Create an offline pytest exercise in three linked Git worktrees.")
+    parser = argparse.ArgumentParser(description="Create an offline pytest exercise. The default is a refund handoff.")
     parser.add_argument("folder", type=Path, help="New exercise folder, or an existing one for --check")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--shipping", action="store_const", dest="review", const=prepare_shipping,
+                      help="Review shipping changes in one local Git repository")
+    mode.add_argument("--lost-test", action="store_const", dest="review", const=prepare_lost_test,
+                      help="Restore a deleted test for free shipping on orders of exactly 50")
     mode.add_argument("--for-agents", action="store_true", help="Leave both worktrees clean for the two assignees")
     mode.add_argument("--check", action="store_true", help="Check the worktrees and original assignments without editing")
     parser.add_argument("--json", action="store_true", help="Return --check results as JSON without local paths")
@@ -315,6 +451,13 @@ def main() -> None:
             print_check(report)
         raise SystemExit(0 if report["ok"] else 1)
     try:
+        if args.review:
+            args.review(root)
+            print("Open", root)
+            print("Run these commands in that folder.")
+            print("python -m pytest -q -rs")
+            print("JEditorNative --review .")
+            return
         prepare(root, for_agents=args.for_agents)
     except FileExistsError:
         parser.error(f"Choose a new folder. The path already exists: {root}")

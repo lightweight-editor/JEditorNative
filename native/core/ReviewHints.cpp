@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <optional>
+#include <string_view>
 
 namespace je {
 
@@ -97,11 +98,26 @@ bool isTestFile(const QString& path) {
     return tests.match(path).hasMatch();
 }
 
-bool skipsTests(QStringView line, qsizetype start) {
-    static const QRegularExpression skip(QStringLiteral(R"(\bmark\.(skip|skipif|xfail)\b|\bpytest\.(skip|xfail)\s*\(|\bunittest\.(skip\w*|expectedFailure)\b|^\s*@(skip|skipIf|skipUnless|expectedFailure)\b|\.skipTest\s*\()"));
-    // 大部分的行一眼就能排除，不必用規則比對 / Most lines are ruled out at a glance, without the expression.
-    const QStringView code = line.sliced(start);
-    return (code.contains(u"skip") || code.contains(u"xfail") || code.contains(u"expectedFailure")) && skip.matchView(line, start).hasMatch();
+struct TestHintCandidates {
+    qsizetype exclusionOffset;
+    bool skip;
+};
+
+std::optional<ReviewHint::Kind> testHint(QStringView line, qsizetype start, TestHintCandidates candidates) {
+    static const QRegularExpression excluded(QStringLiteral(R"(^\s*(?:[^\W\d]\w*\s*\.\s*)*__test__\s*=\s*False\s*;?\s*$)"), QRegularExpression::UseUnicodePropertiesOption);
+    static const QRegularExpression skip(QStringLiteral(
+        R"(\bmark\.(?:skip|skipif|xfail)\b|(?<![\w.])pytest\.(?:(?<optional>importorskip)|skip|xfail)\s*\()"
+        R"(|(?:(?<![\w.])unittest\.|^\s*@)(?:skip|skipIf|skipUnless|expectedFailure)\b|\.skipTest\s*\()"
+        R"(|\braise\s+(?:unittest\.)?SkipTest(?=\s*(?:\(|;|$|from\b)))"), QRegularExpression::UseUnicodePropertiesOption);
+    if (start == 0 && candidates.exclusionOffset >= 0 && candidates.exclusionOffset < line.size() && excluded.matchView(line).hasMatch()) {
+        return ReviewHint::Kind::ExcludedTest;
+    }
+    if (candidates.skip) {
+        if (const auto match = skip.matchView(line, start); match.hasMatch()) {
+            return match.hasCaptured(u"optional") ? ReviewHint::Kind::OptionalImport : ReviewHint::Kind::SkippedTest;
+        }
+    }
+    return std::nullopt;
 }
 
 struct FoundTest {
@@ -110,60 +126,100 @@ struct FoundTest {
     int line = 0;
 };
 
-QList<FoundTest> testsIn(const QStringList& lines) {
-    static const QRegularExpression definition(QStringLiteral(R"(^(\s*)(?:async\s+)?(def|class)\s+(\w+))"));
-    QList<FoundTest> tests;
-    QString owner;
-    qsizetype ownerIndent = -1;
-    for (int i = 0; i < lines.size(); ++i) {
-        const auto found = definition.match(lines.at(i));
-        if (!found.hasMatch()) {
-            continue;
-        }
-        const qsizetype indent = found.capturedLength(1);
-        if (indent <= ownerIndent) {
-            owner.clear();
-            ownerIndent = -1;
-        }
-        const QString name = found.captured(3);
-        if (found.capturedView(2) == u"class") {
-            owner = name;
-            ownerIndent = indent;
-        } else if (name.startsWith(QStringLiteral("test"))) {
-            tests.append({owner.isEmpty() ? name : owner + QStringLiteral("::") + name, name, i});
-        }
-    }
-    return tests;
-}
+struct ClassScope {
+    qsizetype indent;
+    qsizetype parentLength;
+};
 
-/// 並排時和左邊這一行同一列的右邊那一行，超過就是最後一行 / The right line in the same row as this left line, or the last one of the change.
-int besideOldLine(const DiffHunk& change, int line) {
-    return change.currentStart + std::clamp(line - change.baseStart, 0, std::max(change.currentCount - 1, 0));
+int lostTestLine(const QList<DiffHunk>& changes, int line, bool testFile) {
+    int unchangedLineOffset = 0;
+    for (const DiffHunk& change : changes) {
+        if (line < change.baseStart) {
+            break;
+        }
+        const int baseEnd = change.baseStart + change.baseCount;
+        if (line < baseEnd) {
+            return change.currentStart + std::min(line - change.baseStart, std::max(change.currentCount - 1, 0));
+        }
+        unchangedLineOffset = change.currentStart + change.currentCount - baseEnd;
+    }
+    return testFile && !changes.isEmpty() ? line + unchangedLineOffset : -1;
 }
 
 bool isInside(const QList<DiffHunk>& changes, int line) {
     return std::any_of(changes.cbegin(), changes.cend(), [line](const DiffHunk& change) { return line >= change.currentStart && line < change.currentStart + change.currentCount; });
 }
 
-// 多行字串可能從修改範圍外開始。兩側各掃一次，只在改動的行找提示。
-// A multiline string can start outside a hunk. Scan each side once, checking for hints only on changed lines.
 class PythonScanner {
 public:
-    explicit PythonScanner(QStringView text) : rest_(text) {}
+    PythonScanner(QStringView text, bool testFile) : rest_(text), testFile_(testFile) {}
+
+    QList<FoundTest> tests(QHash<int, QString>* localTests = nullptr) {
+        static const QRegularExpression definition(QStringLiteral(R"(^(?:async\s+)?(def|class)\s+([_\p{XID_Start}]\p{XID_Continue}*))"));
+        QList<FoundTest> result;
+        QList<ClassScope> classes;
+        QString prefix;
+        qsizetype functionIndent = -1;
+        for (; !rest_.isEmpty(); ++line_) {
+            const QStringView line = takeLine();
+            const QStringView code = statementStart(line);
+            if (code.isEmpty()) {
+                continue;
+            }
+            const qsizetype indent = code.data() - line.data();
+            const bool local = functionIndent >= 0 && indent > functionIndent;
+            if (local && !localTests) {
+                continue;
+            }
+            if (!local) {
+                functionIndent = -1;
+                while (!classes.isEmpty() && indent <= classes.constLast().indent) {
+                    prefix.truncate(classes.takeLast().parentLength);
+                }
+            }
+            const std::u16string_view statement(code.utf16(), static_cast<std::size_t>(code.size()));
+            if (!statement.starts_with(u"def") && !statement.starts_with(u"class") && !statement.starts_with(u"async")) {
+                continue;
+            }
+            const auto found = definition.matchView(code);
+            if (!found.hasMatch()) {
+                continue;
+            }
+            const bool isClass = found.capturedView(1) == u"class";
+            const QString name = declarationName(found.capturedView(2), isClass);
+            const bool isTest = !isClass && name.startsWith(u"test");
+            if (local) {
+                if (isTest) {
+                    localTests->insert(line_, name);
+                }
+            } else if (isClass) {
+                classes.append({indent, prefix.size()});
+                prefix.append(name).append(QStringLiteral("::"));
+            } else {
+                functionIndent = indent;
+                if (isTest) {
+                    result.append({prefix.isEmpty() ? name : prefix + name, name, line_});
+                }
+            }
+        }
+        return result;
+    }
 
     void visit(int start, int count, const auto& report) {
         static const QRegularExpression directive = pattern(
             R"(#\s*(?:(?:(?:ruff|flake8)\s*:\s*)?noqa\b(?:\s*:\s*[a-z]+\d*(?:\s*,\s*[a-z]+\d*)*)?|(?:type|pyright)\s*:\s*ignore\b(?:\s*\[[^\]#]*\])?))");
         for (; line_ < start + count && !rest_.isEmpty(); ++line_) {
-            const qsizetype end = rest_.indexOf(u'\n');
-            const QStringView line = end < 0 ? rest_ : rest_.first(end);
-            rest_ = end < 0 ? QStringView{} : rest_.sliced(end + 1);
-            bool skipped = false;
-            const qsizetype comment = scan(line, line_ >= start ? &skipped : nullptr);
-            if (skipped) {
-                report(line_, ReviewHint::Kind::SkippedTest, line.first(comment).trimmed());
+            const QStringView line = takeLine();
+            const bool changed = line_ >= start;
+            const TestHintCandidates candidates{
+                changed && testFile_ ? line.indexOf(u"__test__") : -1,
+                changed && (line.contains(u"skip") || line.contains(u"xfail") || line.contains(u"expectedFailure") || line.contains(u"SkipTest"))};
+            std::optional<ReviewHint::Kind> kind;
+            const qsizetype comment = scan(line, candidates, candidates.exclusionOffset >= 0 || candidates.skip ? &kind : nullptr);
+            if (kind) {
+                report(line_, *kind, line.first(comment).trimmed());
             }
-            if (line_ >= start && comment < line.size()) {
+            if (changed && comment < line.size()) {
                 for (auto it = directive.globalMatchView(line.sliced(comment)); it.hasNext();) {
                     report(line_, ReviewHint::Kind::SuppressedDiagnostic, it.next().capturedView());
                 }
@@ -172,7 +228,34 @@ public:
     }
 
 private:
-    qsizetype scan(QStringView line, bool* skipped) {
+    static QString declarationName(QStringView spelling, bool isClass) {
+        constexpr char16_t kLastAscii = 0x7f;
+        const bool ascii = std::all_of(spelling.begin(), spelling.end(), [](QChar ch) { return ch.unicode() <= kLastAscii; });
+        if (!isClass && ascii && !spelling.startsWith(u"test")) {
+            return {};
+        }
+        return ascii ? spelling.toString() : spelling.toString().normalized(QString::NormalizationForm_KC);
+    }
+
+    QStringView takeLine() {
+        const qsizetype end = rest_.indexOf(u'\n');
+        const QStringView line = end < 0 ? rest_ : rest_.first(end);
+        rest_ = end < 0 ? QStringView{} : rest_.sliced(end + 1);
+        return line;
+    }
+
+    QStringView statementStart(QStringView line) {
+        const bool continued = !quote_.isEmpty() || bracketDepth_ > 0 || joined_;
+        if (line.endsWith(u'\r')) {
+            line.chop(1);
+        }
+        const qsizetype comment = scan<true>(line, {}, nullptr);
+        joined_ = comment == line.size() && line.endsWith(u'\\');
+        return continued ? QStringView{} : line.first(comment).trimmed();
+    }
+
+    template<bool inventory = false>
+    qsizetype scan(QStringView line, TestHintCandidates candidates, std::optional<ReviewHint::Kind>* kind) {
         constexpr qsizetype kTriple = 3;
         qsizetype code = 0;
         for (qsizetype i = 0; i < line.size();) {
@@ -191,8 +274,8 @@ private:
                     ++i;
                 }
             } else if (ch == u'#' || ch == u'\'' || ch == u'"') {
-                if (skipped && !*skipped) {
-                    *skipped = skipsTests(line.first(i), code);
+                if (kind && !*kind) {
+                    *kind = testHint(line.first(i), code, candidates);
                 }
                 if (ch == u'#') {
                     return i;
@@ -201,11 +284,18 @@ private:
                 quote_ = line.sliced(i, triple ? kTriple : 1);
                 i += quote_.size();
             } else {
+                if constexpr (inventory) {
+                    if (ch == u'(' || ch == u'[' || ch == u'{') {
+                        ++bracketDepth_;
+                    } else if (bracketDepth_ > 0 && (ch == u')' || ch == u']' || ch == u'}')) {
+                        --bracketDepth_;
+                    }
+                }
                 ++i;
             }
         }
-        if (skipped && !*skipped && quote_.isEmpty()) {
-            *skipped = skipsTests(line, code);
+        if (kind && !*kind && quote_.isEmpty()) {
+            *kind = testHint(line, code, candidates);
         }
         if (quote_.size() == 1) {
             quote_ = {};
@@ -215,12 +305,30 @@ private:
 
     QStringView rest_;
     QStringView quote_;
+    qsizetype bracketDepth_ = 0;
     int line_ = 0;
+    bool joined_ = false;
+    bool testFile_;
 };
 
-void addPythonHints(QList<ReviewHint>& hints, QStringView before, QStringView after, const QList<DiffHunk>& changes) {
-    PythonScanner old(before);
-    PythonScanner current(after);
+QString pythonHintFormat(ReviewHint::Kind kind) {
+    switch (kind) {
+    case ReviewHint::Kind::SkippedTest:
+        return tr("Skips a test: %1");
+    case ReviewHint::Kind::OptionalImport:
+        return tr("Skips tests if an import fails: %1");
+    case ReviewHint::Kind::ExcludedTest:
+        return tr("May exclude tests from pytest collection: %1");
+    case ReviewHint::Kind::SuppressedDiagnostic:
+        return tr("Suppresses diagnostics: %1");
+    default:
+        Q_UNREACHABLE();
+    }
+}
+
+void addPythonHints(QList<ReviewHint>& hints, QStringView before, QStringView after, const QList<DiffHunk>& changes, bool testFile) {
+    PythonScanner old(before, testFile);
+    PythonScanner current(after, testFile);
     for (const DiffHunk& change : changes) {
         QHash<QStringView, int> unmatchedOldHints;
         old.visit(change.baseStart, change.baseCount, [&](int, ReviewHint::Kind, QStringView text) { ++unmatchedOldHints[text]; });
@@ -230,8 +338,7 @@ void addPythonHints(QList<ReviewHint>& hints, QStringView before, QStringView af
                 --found.value();
                 return;
             }
-            const QString format = kind == ReviewHint::Kind::SkippedTest ? tr("Skips a test: %1") : tr("Suppresses diagnostics: %1");
-            hints.append({kind, line, format.arg(text.left(kMaxCodeChars))});
+            hints.append({kind, line, pythonHintFormat(kind).arg(text.left(kMaxCodeChars))});
         });
     }
 }
@@ -254,31 +361,33 @@ QList<ReviewHint> textHints(const QString& path, const QString& before, const QS
         }
     }
     if (path.endsWith(u".py", Qt::CaseInsensitive) || path.endsWith(u".pyi", Qt::CaseInsensitive)) {
-        addPythonHints(hints, before, after, changes);
+        addPythonHints(hints, before, after, changes, isTestFile(path));
     }
     return hints;
 }
 
 TestChanges testChanges(const QString& oldPath, const QString& path, const QString& before, const QString& after, const QList<DiffHunk>& changes) {
     TestChanges result;
-    const QList<FoundTest> old = isTestFile(oldPath) ? testsIn(before.split(u'\n')) : QList<FoundTest>();
-    const QList<FoundTest> current = isTestFile(path) ? testsIn(after.split(u'\n')) : QList<FoundTest>();
+    const bool testFile = isTestFile(path);
+    const QList<FoundTest> testsBefore = isTestFile(oldPath) ? PythonScanner(before, true).tests() : QList<FoundTest>();
+    QHash<int, QString> localTests;
+    const QList<FoundTest> testsAfter = testFile ? PythonScanner(after, true).tests(testsBefore.isEmpty() ? nullptr : &localTests) : QList<FoundTest>();
     QHash<QString, int> left;
     QSet<QString> kept;
-    for (const FoundTest& test : old) {
+    for (const FoundTest& test : testsBefore) {
         ++left[test.function];
     }
-    for (const FoundTest& test : current) {
+    for (const FoundTest& test : testsAfter) {
         kept.insert(test.name);
         if (--left[test.function] < 0) {
             result.gained.append(test.function);
         }
     }
-    for (const FoundTest& test : old) {
+    for (const FoundTest& test : testsBefore) {
         if (left.value(test.function) > 0 && !kept.contains(test.name)) {
             --left[test.function];
-            const auto change = std::find_if(changes.cbegin(), changes.cend(), [&test](const DiffHunk& each) { return test.line >= each.baseStart && test.line < each.baseStart + each.baseCount; });
-            result.lost.append({test.name, change != changes.cend() ? besideOldLine(*change, test.line) : -1});
+            const int line = lostTestLine(changes, test.line, testFile);
+            result.lost.append({test.name, line, localTests.value(line) == test.function});
         }
     }
     return result;
@@ -288,7 +397,9 @@ QList<ReviewHint> lostTestHints(const QList<TestChanges::Lost>& lost, QStringLis
     QList<ReviewHint> hints;
     for (const TestChanges::Lost& test : lost) {
         if (!gained.removeOne(test.name.section(QStringLiteral("::"), -1)) && hints.size() < kMaxLostTests) {
-            hints.append({ReviewHint::Kind::RemovedTest, test.line, tr("The test %1 was removed or renamed.").arg(test.name)});
+            const QString format = test.insideFunction ? tr("Test %1 is inside another function. Check its indentation.")
+                                                       : tr("The test %1 was removed or renamed.");
+            hints.append({ReviewHint::Kind::RemovedTest, test.line, format.arg(test.name)});
         }
     }
     return hints;

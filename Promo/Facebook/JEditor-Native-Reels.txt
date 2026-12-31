@@ -1,0 +1,10 @@
+滿 50 元免運，剛好買 50 元，怎麼還收了 5 元？
+
+AI 改動的那一行，少了一個等號。偏偏最能抓到錯誤的測試也被跳過了。
+
+花 36 秒看我們用 JEditor Native 重跑被跳過的測試，停在算運費的那一行，再把 5 元變回 0 元。
+
+免費下載 JEditor Native
+https://github.com/lightweight-editor/JEditorNative/releases/latest
+
+#Python #pytest #JEditorNative

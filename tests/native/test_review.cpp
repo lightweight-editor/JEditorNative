@@ -21,6 +21,7 @@
 #include <QSignalSpy>
 #include <QTextBlock>
 #include <QTimer>
+#include <QToolButton>
 
 namespace {
 
@@ -591,6 +592,138 @@ private slots:
         QCOMPARE(diff->rightLineAtCursor(), 0);
         fixture.press(Qt::Key_H);
         QCOMPARE(diff->rightLineAtCursor(), 2);
+        fixture.press(Qt::Key_H, Qt::ShiftModifier);
+        QCOMPARE(diff->rightLineAtCursor(), 0);
+        fixture.press(Qt::Key_H, Qt::ShiftModifier);
+        QCOMPARE(diff->rightLineAtCursor(), 2);
+        fixture.press(Qt::Key_H);
+        QCOMPARE(diff->rightLineAtCursor(), 0);
+    }
+
+    void jumpsToTestsThatMightNotRun() {
+        TestRepo repo;
+        repo.init();
+        repo.write("test_order.py", "import pytest\n\ndef test_refund():\n    assert currency() == 'TWD'\n");
+        repo.git({"add", "."});
+        repo.git({"commit", "-m", "refund"});
+        repo.write("test_order.py", "import pytest\npytest.importorskip('db')\n\ndef test_refund():\n    assert currency() == 'TWD'\n\ntest_refund.__test__ = False\n");
+        PanelFixture fixture(store_.path(), repo.dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.panel.hasShownDifference(), 20000);
+        const auto* hints = fixture.panel.findChild<QListWidget*>("reviewHints");
+        QVERIFY(hints);
+        QCOMPARE(hints->count(), 2);
+        QVERIFY(hints->item(0)->text().startsWith("Line 2: Skips tests if an import fails"));
+        QVERIFY(hints->item(1)->text().startsWith("Line 7: May exclude tests from pytest collection"));
+        auto* diff = static_cast<je::DiffView*>(fixture.panel.findChild<QWidget*>("reviewDiff"));
+        QVERIFY(diff);
+        fixture.press(Qt::Key_H);
+        QCOMPARE(diff->rightLineAtCursor(), 1);
+        fixture.press(Qt::Key_H);
+        QCOMPARE(diff->rightLineAtCursor(), 6);
+    }
+
+    void walksHintsInBothDirections() {
+        TestRepo repo;
+        repo.init();
+        repo.write("a.py", "one = 1\n");
+        repo.write("b.py", "two = 2\n");
+        repo.write("c.py", "three = 3\n");
+        repo.git({"add", "."});
+        repo.git({"commit", "-m", "three files"});
+        repo.write("a.py", "one = 1  # noqa\n");
+        repo.write("b.py", "two = 20\n");
+        repo.write("c.py", "three = 3  # noqa\nmore = 4\nlast = 5  # type: ignore\n");
+        PanelFixture fixture(store_.path(), repo.dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.panel.hasShownDifference(), 20000);
+        const auto* hints = fixture.panel.findChild<QListWidget*>("reviewHints");
+        QVERIFY(hints);
+        QCOMPARE(fixture.panel.currentFile(), 0);
+        fixture.press(Qt::Key_H, Qt::ShiftModifier);
+        QCOMPARE(hints->currentRow(), 0);
+        QSignalSpy shown(&fixture.panel, &je::ReviewPanel::differenceShown);
+        fixture.press(Qt::Key_H, Qt::ShiftModifier);
+        QTRY_COMPARE(shown.count(), 1);
+        QCOMPARE(fixture.panel.currentFile(), 2);
+        QCOMPARE(hints->currentRow(), 1);
+        fixture.press(Qt::Key_Return);
+        QCOMPARE(fixture.opened.last(), QString("c.py:2"));
+        fixture.press(Qt::Key_H, Qt::ShiftModifier);
+        QCOMPARE(hints->currentRow(), 0);
+        fixture.press(Qt::Key_H, Qt::ShiftModifier);
+        QTRY_COMPARE(shown.count(), 2);
+        QCOMPARE(fixture.panel.currentFile(), 0);
+        QCOMPARE(hints->currentRow(), 0);
+        fixture.press(Qt::Key_H);
+        QTRY_COMPARE(shown.count(), 3);
+        QCOMPARE(fixture.panel.currentFile(), 2);
+        QCOMPARE(hints->currentRow(), 0);
+    }
+
+    void hintSelectionBelongsToOneFile_data() {
+        QTest::addColumn<QByteArray>("second");
+        QTest::newRow("same hints") << QByteArray("b = 1  # noqa\nextra = b\nlast = extra * 3  # noqa\n");
+        QTest::newRow("same first hint") << QByteArray("b = 1  # noqa\nextra = b\nlast = extra * 3  # type: ignore\n");
+    }
+
+    void hintSelectionBelongsToOneFile() {
+        QFETCH(QByteArray, second);
+        TestRepo repo;
+        repo.init();
+        repo.write("a.py", "a = 1\nextra = a\nlast = extra * 3\n");
+        repo.write("b.py", "b = 1\nextra = b\nlast = extra * 3\n");
+        repo.git({"add", "."});
+        repo.git({"commit", "-m", "two modules"});
+        repo.write("a.py", "a = 1  # noqa\nextra = a\nlast = extra * 3  # noqa\n");
+        repo.write("b.py", second);
+        PanelFixture fixture(store_.path(), repo.dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.panel.hasShownDifference(), 20000);
+        const auto* hints = fixture.panel.findChild<QListWidget*>("reviewHints");
+        QVERIFY(hints);
+        fixture.press(Qt::Key_H);
+        QCOMPARE(hints->currentRow(), 0);
+        QSignalSpy shown(&fixture.panel, &je::ReviewPanel::differenceShown);
+        fixture.press(Qt::Key_J);
+        QTRY_COMPARE(shown.count(), 1);
+        QCOMPARE(fixture.panel.currentFile(), 1);
+        QCOMPARE(hints->currentRow(), -1);
+        fixture.press(Qt::Key_H);
+        QCOMPARE(hints->currentRow(), 0);
+        fixture.press(Qt::Key_H);
+        QCOMPARE(hints->currentRow(), 1);
+        fixture.marks.insert("b.py", {je::CoverageMark::Missing, je::CoverageMark::None, je::CoverageMark::Covered});
+        fixture.panel.coverageChanged();
+        QCOMPARE(hints->count(), 3);
+        QCOMPARE(hints->currentRow(), 2);
+        fixture.press(Qt::Key_K);
+        QTRY_COMPARE(shown.count(), 2);
+        QCOMPARE(fixture.panel.currentFile(), 0);
+        QCOMPARE(hints->currentRow(), -1);
+        fixture.press(Qt::Key_H, Qt::ShiftModifier);
+        QCOMPARE(hints->currentRow(), 1);
+    }
+
+    void changingFilesCancelsAPendingHint() {
+        TestRepo repo;
+        repo.init();
+        repo.write("b.py", "two = 2\n");
+        repo.write("c.py", "three = 3\n");
+        repo.git({"add", "."});
+        repo.git({"commit", "-m", "before"});
+        repo.write("a.py", "one = 1\n");
+        repo.write("b.py", "two = 2  # noqa\n");
+        repo.write("c.py", "three = 3\nmore = 4  # type: ignore\n");
+        PanelFixture fixture(store_.path(), repo.dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.panel.hasShownDifference(), 20000);
+        QSignalSpy shown(&fixture.panel, &je::ReviewPanel::differenceShown);
+        fixture.press(Qt::Key_H);
+        QCOMPARE(fixture.panel.currentFile(), 1);
+        fixture.press(Qt::Key_J);
+        QCOMPARE(fixture.panel.currentFile(), 2);
+        QTRY_COMPARE(shown.count(), 1);
+        const auto* hints = fixture.panel.findChild<QListWidget*>("reviewHints");
+        QVERIFY(hints);
+        QCOMPARE(hints->count(), 1);
+        QCOMPARE(hints->currentRow(), -1);
     }
 
     void aFileThatWasNotCheckedSaysSo() {
@@ -603,6 +736,15 @@ private slots:
         QVERIFY(note->isVisible() && !fixture.panel.findChild<QListWidget*>("reviewHints")->isVisible());
         fixture.press(Qt::Key_H);
         QVERIFY(fixture.messages.last().contains("There are no hints"));
+        const auto before = fixture.messages.size();
+        fixture.press(Qt::Key_H, Qt::ShiftModifier);
+        QCOMPARE(fixture.messages.size(), before + 1);
+        QVERIFY(fixture.messages.last().contains("There are no hints"));
+        const auto buttons = fixture.panel.findChildren<QToolButton*>();
+        QVERIFY(std::any_of(buttons.cbegin(), buttons.cend(), [](const QToolButton* button) {
+            return button->accessibleName() == "Next Hint" && button->toolTip().contains("Previous Hint") &&
+                   button->accessibleDescription().contains(QKeySequence(Qt::SHIFT | Qt::Key_H).toString(QKeySequence::NativeText));
+        }));
     }
 
     void commentsFindTheirLineAgain() {

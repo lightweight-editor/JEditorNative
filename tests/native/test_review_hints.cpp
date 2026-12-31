@@ -96,6 +96,12 @@ private slots:
         QTest::newRow("call") << "    pytest.skip('later')" << true;
         QTest::newRow("unittest") << "@unittest.skipUnless(x, 'y')" << true;
         QTest::newRow("skipTest") << "        self.skipTest('x')" << true;
+        QTest::newRow("raise skip") << "    raise unittest.SkipTest('later')" << true;
+        QTest::newRow("imported skip") << "    raise SkipTest" << true;
+        QTest::newRow("catch skip") << "except unittest.SkipTest:" << false;
+        QTest::newRow("other exception") << "raise SkipTestError()" << false;
+        QTest::newRow("exception class") << "reason = unittest.SkipTest('later')" << false;
+        QTest::newRow("similar name") << "unittest.skipper()" << false;
         QTest::newRow("module mark") << "pytestmark = pytest.mark.skip" << true;
         QTest::newRow("ordinary code") << "skipped = line.skip(3)" << false;
         QTest::newRow("a word") << "text = 'skip this'" << false;
@@ -119,6 +125,61 @@ private slots:
             QVERIFY(textHints(QStringLiteral("tests/test_a.py"), after, before + QStringLiteral("if x:\n    ") + line.trimmed() + u'\n').size() <= 1);
             QCOMPARE(textHints(QStringLiteral("tests/test_a.py"), after, QString(after).replace(line, QStringLiteral("  ") + line.trimmed())).size(), 0);
         }
+    }
+
+    void optionalImportsAndCollection_data() {
+        QTest::addColumn<QString>("path");
+        QTest::addColumn<QString>("code");
+        QTest::addColumn<QString>("reason");
+        const QString conditional = QStringLiteral("Skips tests if an import fails: ");
+        const QString excluded = QStringLiteral("May exclude tests from pytest collection: ");
+        QTest::newRow("optional module") << "conftest.py" << "db = pytest.importorskip('db')" << conditional;
+        QTest::newRow("optional after a string") << "test_api.py" << "x = '#'; pytest.importorskip ('api')" << conditional;
+        QTest::newRow("module") << "test_api.py" << "__test__ = False" << excluded;
+        QTest::newRow("class") << "tests/api.py" << "    __test__=False" << excluded;
+        QTest::newRow("method") << "api_test.py" << "TestAPI.test_read.__test__ = False" << excluded;
+        QTest::newRow("comparison") << "test_api.py" << "assert __test__ == False" << QString();
+        QTest::newRow("enabled") << "test_api.py" << "__test__ = True" << QString();
+        QTest::newRow("expression") << "test_api.py" << "__test__ = False or enabled" << QString();
+        QTest::newRow("non-test") << "api.py" << "__test__ = False" << QString();
+        QTest::newRow("type stub") << "test_api.pyi" << "__test__ = False" << QString();
+        QTest::newRow("different attribute") << "test_api.py" << "test_api.not__test__ = False" << QString();
+        QTest::newRow("not pytest") << "tests/api.py" << "app.importorskip('api')" << QString();
+        QTest::newRow("same field name") << "tests/api.py" << "obj.pytest.importorskip('api')" << QString();
+        QTest::newRow("not called") << "test_api.py" << "loader = pytest.importorskip" << QString();
+        QTest::newRow("comment") << "test_api.py" << "# pytest.importorskip('api')" << QString();
+        QTest::newRow("string") << "test_api.py" << "example = '__test__ = False'" << QString();
+    }
+
+    void optionalImportsAndCollection() {
+        QFETCH(QString, path);
+        QFETCH(QString, code);
+        QFETCH(QString, reason);
+        const QString before = QStringLiteral("import pytest\n");
+        const QString after = before + code + QStringLiteral("  # explain why\n");
+        const auto hints = textHints(path, before, after);
+        QCOMPARE(hints.size(), reason.isEmpty() ? 0 : 1);
+        if (!reason.isEmpty()) {
+            QCOMPARE(hints.front().line, 1);
+            QCOMPARE(hints.front().text, reason + code.trimmed());
+            QVERIFY(textHints(path, after, before).isEmpty());
+            QVERIFY(textHints(path, after, before + code + u'\n').isEmpty());
+        }
+    }
+
+    void hintsAlongsideDiagnosticDirectives() {
+        const QString before = QStringLiteral("example = '''\nold\n'''\n");
+        const QString after = QStringLiteral("example = '''\n__test__ = False\npytest.importorskip('db')\n'''\n"
+                                             "db = pytest.importorskip('db')  # noqa: F401\n"
+                                             "test_cart.__test__ = False  # type: ignore\n");
+        const auto hints = textHints("tests/test_cart.py", before, after);
+        QCOMPARE(hints.size(), 4);
+        QCOMPARE(hints.at(0).kind, Kind::OptionalImport);
+        QCOMPARE(hints.at(0).line, 4);
+        QCOMPARE(hints.at(1).kind, Kind::SuppressedDiagnostic);
+        QCOMPARE(hints.at(2).kind, Kind::ExcludedTest);
+        QCOMPARE(hints.at(2).line, 5);
+        QCOMPARE(hints.at(3).kind, Kind::SuppressedDiagnostic);
     }
 
     void pythonDirectives_data() {
@@ -190,6 +251,242 @@ private slots:
         QCOMPARE(lost(QString(before).replace(QStringLiteral("TestA"), QStringLiteral("TestAll"))), QStringList());
         QCOMPARE(lost(QStringLiteral("def test_three():\n    pass\n\n\n") + QString(before).remove(QStringLiteral("\n\ndef test_three():\n    pass\n"))), QStringList());
         QCOMPARE(lost(QString(before).replace(QStringLiteral("def test_three"), QStringLiteral("async def test_three"))), QStringList());
+    }
+
+    void theSameMethodInAnotherStoreCannotHideADeletion() {
+        const QString path = QStringLiteral("test_stores.py");
+        const QString north = QStringLiteral("class Test北區:\n    class Test門市:\n");
+        const QString limit = QStringLiteral("        def test_免運(self): assert shipping(50) == 0\n");
+        const QString small = QStringLiteral("        def test_小額(self): assert shipping(30) == 5\n");
+        const QString south = QStringLiteral("class Test南區:\n    class Test門市:\n        def test_免運(self): assert shipping(60) == 0\n");
+        const auto before = north + limit + small + south;
+        const auto after = north + small + south;
+        const auto delta = je::testChanges(path, path, before, after, changesOf(before, after));
+        QCOMPARE(delta.lost.size(), 1);
+        QCOMPARE(delta.lost.first().name, QStringLiteral("Test北區::Test門市::test_免運"));
+        QCOMPARE(delta.lost.first().line, 2);
+        QVERIFY(delta.gained.isEmpty());
+        const QString renamed = QString(before).replace(QStringLiteral("Test北區"), QStringLiteral("Test西區"));
+        const auto moved = je::testChanges(path, path, before, renamed, changesOf(before, renamed));
+        QVERIFY(moved.lost.isEmpty());
+        QVERIFY(moved.gained.isEmpty());
+        auto restored = je::testChanges(path, path, after, before, changesOf(after, before));
+        QCOMPARE(restored.gained, QStringList{QStringLiteral("test_免運")});
+        QVERIFY(je::lostTestHints(delta.lost, restored.gained).isEmpty());
+    }
+
+    void classNamesFollowTheEnclosingBlocks() {
+        const QString path = QStringLiteral("test_blocks.py");
+        const QString before = QStringLiteral(
+            "class TestＡ:\n"
+            "    class TestOnline:\n"
+            "        class TestCart:\n"
+            "            def test_fee(self): pass\n"
+            "        def test_order(self): pass\n"
+            "    class TestStore:\n"
+            "        def test_coupon(self): pass\n"
+            "    if enabled:\n"
+            "        def test_payment(self): pass\n"
+            "    def helper(self):\n"
+            "        class TestLocal:\n"
+            "            def test_internal(self): pass\n"
+            "    def test_receipt(self): pass\n"
+            "def test_refund(): pass\n");
+        const auto delta = je::testChanges(path, path, before, {}, changesOf(before, {}));
+        QStringList names;
+        for (const auto& test : delta.lost) {
+            names.append(test.name);
+        }
+        const QStringList expected{
+            QStringLiteral("TestA::TestOnline::TestCart::test_fee"), QStringLiteral("TestA::TestOnline::test_order"),
+            QStringLiteral("TestA::TestStore::test_coupon"), QStringLiteral("TestA::test_payment"),
+            QStringLiteral("TestA::test_receipt"), QStringLiteral("test_refund")};
+        QCOMPARE(names, expected);
+    }
+
+    void unicodeTestNamesStayDistinct() {
+        const QString path = QStringLiteral("tests/test_order.py");
+        const QString head = QStringLiteral("class Test結帳:\n");
+        const QString limit = QStringLiteral("    def test_免運(self):\n        assert 50 >= 50\n\n");
+        const QString discount = QStringLiteral("    def test_折扣(self):\n        assert True\n");
+        const QString before = head + limit + discount;
+        const QString after = head + discount;
+        const auto delta = je::testChanges(path, path, before, after, changesOf(before, after));
+        QCOMPARE(delta.lost.size(), 1);
+        QCOMPARE(delta.lost.front().name, QStringLiteral("Test結帳::test_免運"));
+        QCOMPARE(delta.lost.front().line, 1);
+        QVERIFY(delta.gained.isEmpty());
+
+        const QString other = QStringLiteral("tests/test_receipt.py");
+        const QString receipt = QStringLiteral("def test_收據():\n    assert True\n");
+        auto added = je::testChanges(other, other, {}, receipt, changesOf({}, receipt)).gained;
+        QCOMPARE(added, QStringList{QStringLiteral("test_收據")});
+        const auto hints = je::lostTestHints(delta.lost, added);
+        QCOMPARE(hints.size(), 1);
+        QVERIFY(hints.front().text.contains(QStringLiteral("Test結帳::test_免運")));
+        const QString moved = QStringLiteral("def test_免運():\n    assert 50 >= 50\n");
+        auto relocated = je::testChanges(other, other, {}, moved, changesOf({}, moved)).gained;
+        QVERIFY(je::lostTestHints(delta.lost, relocated).isEmpty());
+    }
+
+    void reviewUsesPythonIdentifierSpelling() {
+        const QString path = QStringLiteral("test_names.py");
+        const QString before = QStringLiteral("def test_cafe\u0301(): pass\nasync def test_𝔘(): pass\ndef test_a·b(): pass\n");
+        const QString after = QStringLiteral("def test_café(): pass\nasync def test_U(): pass\ndef test_a·c(): pass\n");
+        const auto delta = je::testChanges(path, path, before, after, changesOf(before, after));
+        QCOMPARE(delta.gained, QStringList{QStringLiteral("test_a·c")});
+        QCOMPARE(delta.lost.size(), 1);
+        QCOMPARE(delta.lost.front().name, QStringLiteral("test_a·b"));
+    }
+
+    void indentingATestIntoAnotherTestRemovesIt() {
+        const QString path = QStringLiteral("test_shipping.py");
+        const QString first = QStringLiteral("def test_小額():\n    assert shipping(49) == 5\n\n\n");
+        const QString last = QStringLiteral("\n\ndef test_大額():\n    assert shipping(60) == 0\n");
+        const auto before = first + QStringLiteral("def test_免運():\n    assert shipping(50) == 0\n") + last;
+        const auto after = first + QStringLiteral("    def test_免運():\n        assert shipping(50) == 0\n") + last;
+        const auto removed = je::testChanges(path, path, before, after, changesOf(before, after));
+        QCOMPARE(removed.lost.size(), 1);
+        QCOMPARE(removed.lost.front().name, QStringLiteral("test_免運"));
+        QCOMPARE(removed.lost.front().line, 4);
+        QVERIFY(removed.gained.isEmpty());
+        const auto restored = je::testChanges(path, path, after, before, changesOf(after, before));
+        QCOMPARE(restored.gained, QStringList{QStringLiteral("test_免運")});
+        QVERIFY(restored.lost.isEmpty());
+    }
+
+    void explainOnlyConfirmedNestedTests_data() {
+        QTest::addColumn<QString>("after");
+        QTest::addColumn<bool>("nested");
+        QTest::newRow("inside") << QStringLiteral("    def test_limit(): pass\n") << true;
+        QTest::newRow("deleted") << QString() << false;
+        QTest::newRow("renamed") << QStringLiteral("def check_limit(): pass\n") << false;
+        QTest::newRow("another-name") << QStringLiteral("    def test_receipt(): pass\n") << false;
+        QTest::newRow("another-line") << QStringLiteral("    x = 1\n    def test_limit(): pass\n") << false;
+        QTest::newRow("quoted") << QStringLiteral("    '''def test_limit(): pass'''\n") << false;
+    }
+
+    void explainOnlyConfirmedNestedTests() {
+        QFETCH(QString, after);
+        QFETCH(bool, nested);
+        const QString path = QStringLiteral("test_orders.py");
+        const QString head = QStringLiteral("def helper():\n    pass\n");
+        const auto before = head + QStringLiteral("def test_limit(): pass\n");
+        const auto delta = je::testChanges(path, path, before, head + after, changesOf(before, head + after));
+        QCOMPARE(delta.lost.size(), 1);
+        QStringList gained;
+        const auto hints = je::lostTestHints(delta.lost, gained);
+        QCOMPARE(hints.size(), 1);
+        QCOMPARE(hints.first().kind, Kind::RemovedTest);
+        QCOMPARE(hints.first().line, 2);
+        QCOMPARE(hints.first().text, nested ? QStringLiteral("Test test_limit is inside another function. Check its indentation.")
+                                           : QStringLiteral("The test test_limit was removed or renamed."));
+        gained.append(QStringLiteral("test_limit"));
+        QVERIFY(je::lostTestHints(delta.lost, gained).isEmpty());
+        QVERIFY(gained.isEmpty());
+    }
+
+    void showTheQualifiedNameOfANestedMethod() {
+        const QString path = QStringLiteral("test_orders.py");
+        const QString head = QStringLiteral("class TestOrder:\n    def helper(self):\n        pass\n");
+        const auto before = head + QStringLiteral("    def test_U(self): pass\n");
+        const auto after = head + QStringLiteral("        def test_𝔘(self): pass\n");
+        const auto delta = je::testChanges(path, path, before, after, changesOf(before, after));
+        QStringList gained;
+        const auto hints = je::lostTestHints(delta.lost, gained);
+        QCOMPARE(hints.size(), 1);
+        QCOMPARE(hints.front().text, QStringLiteral("Test TestOrder::test_U is inside another function. Check its indentation."));
+    }
+
+    void localDefinitionsDoNotCountAsMovedTests_data() {
+        QTest::addColumn<QString>("body");
+        QTest::newRow("helper") << QStringLiteral("def helper():\n    def test_fee(): pass\n");
+        QTest::newRow("async") << QStringLiteral("async def helper():\n    async def test_fee(): pass\n");
+        QTest::newRow("method") << QStringLiteral("class TestOrder:\n    def cost(self):\n        def test_fee(): pass\n");
+        QTest::newRow("factory") << QStringLiteral("def build():\n    class TestOrder:\n        def test_fee(self): pass\n");
+        QTest::newRow("comment") << QStringLiteral("def helper():\n# a comment\n    def test_fee(): pass\n");
+        QTest::newRow("docstring") << QStringLiteral("def helper():\n    '''\nexample\n'''\n    def test_fee(): pass\n");
+        QTest::newRow("signature") << QStringLiteral("def helper(\n    item,\n):\n    def test_fee(): pass\n");
+        QTest::newRow("expression") << QStringLiteral("def helper():\n    x = (\n1+2\n)\n    def test_fee(): pass\n");
+        QTest::newRow("continued") << QStringLiteral("def helper():\n    x = 1 + \\\n2\n    def test_fee(): pass\n");
+        QTest::newRow("tab") << QStringLiteral("def helper():\n\tdef test_fee(): pass\n");
+    }
+
+    void localDefinitionsDoNotCountAsMovedTests() {
+        QFETCH(QString, body);
+        const QString path = QStringLiteral("test_orders.py");
+        const auto after = body + QStringLiteral("def test_other(): pass\n");
+        auto added = je::testChanges(path, path, {}, after, changesOf({}, after));
+        QCOMPARE(added.gained, QStringList{QStringLiteral("test_other")});
+        const auto hints = je::lostTestHints({{QStringLiteral("test_fee"), 2}}, added.gained);
+        QCOMPARE(hints.size(), 1);
+        QCOMPARE(hints.first().kind, Kind::RemovedTest);
+        QCOMPARE(hints.first().line, 2);
+        const auto removed = je::testChanges(path, path, after, {}, changesOf(after, {}));
+        QCOMPARE(removed.lost.size(), 1);
+        QCOMPARE(removed.lost.first().name, QStringLiteral("test_other"));
+    }
+
+    void conditionalsCanStillDefineTestsAfterAFunction() {
+        const QString path = QStringLiteral("test_orders.py");
+        const QString before = QStringLiteral(
+            "class TestOrders:\n"
+            "    def helper(self): pass\n"
+            "    if True:\n"
+            "        def test_method(self): pass\n"
+            "if True:\n"
+            "    def test_module(): pass\n");
+        const auto removed = je::testChanges(path, path, before, {}, changesOf(before, {}));
+        QCOMPARE(removed.lost.size(), 2);
+        QCOMPARE(removed.lost.first().name, QStringLiteral("TestOrders::test_method"));
+        QCOMPARE(removed.lost.last().name, QStringLiteral("test_module"));
+    }
+
+    void stringsCannotSupplyTests() {
+        const QString path = QStringLiteral("tests/test_shipping.py");
+        const QString samples = QStringLiteral("samples = r'''\nclass TestExample:\n    async def test_limit(self):\n        pass\n'''\n");
+        const QString control = QStringLiteral("def test_control():\n    pass\n");
+        const auto removed = je::testChanges(path, path, samples + control, control, changesOf(samples + control, control));
+        QVERIFY(removed.lost.isEmpty());
+        const auto added = je::testChanges(path, path, control, samples + control, changesOf(control, samples + control));
+        QVERIFY(added.gained.isEmpty());
+    }
+
+    void aQuotedClassCannotOwnARealTest() {
+        const QString path = QStringLiteral("test_checkout.py");
+        const QString after = QStringLiteral("class TestCheckout:\n    \"\"\"\nclass TestExample:\n    \"\"\"\n");
+        const QString before = after + QStringLiteral("    def test_limit(self):\n        pass\n");
+        const auto removed = je::testChanges(path, path, before, after, changesOf(before, after));
+        QCOMPARE(removed.lost.size(), 1);
+        QCOMPARE(removed.lost.front().name, QStringLiteral("TestCheckout::test_limit"));
+        QCOMPARE(removed.lost.front().line, 4);
+    }
+
+    void reviewFindsATestWrappedInQuotes() {
+        TestRepo repo;
+        repo.init();
+        const QByteArray tests = "\n\ndef test_below_limit():\n    assert 49 < 50\n\n\n";
+        const QByteArray limit = "def test_limit():\n    assert 50 >= 50\n";
+        repo.write("test_limit.py", "version = 1\n" + tests + limit);
+        repo.git({"add", "."});
+        repo.git({"commit", "-m", "shipping"});
+        const je::CheckpointStore store = je::openCheckpointStore(repo.context(), store_.path(), nullptr);
+        QVERIFY(store.isValid());
+        repo.write("test_limit.py", "version = 2\n" + tests + "\"\"\"\n" + limit + "\"\"\"\n");
+        repo.write("test_docs.py", "sample = '''\ndef test_limit():\n    pass\n'''\n");
+        const je::Review review = je::readReview(store, {});
+        QVERIFY2(review.error.isEmpty(), qPrintable(review.error));
+        QCOMPARE(review.files.size(), 2);
+        QHash<QString, QList<je::ReviewHint>> hints;
+        for (const je::ReviewFile& file : review.files) {
+            hints.insert(file.change.path, file.hints);
+        }
+        QVERIFY(hints.value("test_docs.py").isEmpty());
+        const auto found = hints.value("test_limit.py");
+        QCOMPARE(found.size(), 1);
+        QCOMPARE(found.front().kind, Kind::RemovedTest);
+        QVERIFY(found.front().text.contains(QStringLiteral("test_limit")));
+        QCOMPARE(found.front().line, 8);
     }
 
     void onlyProblemsInNewCode() {

@@ -11,6 +11,34 @@ nav_order: 3.5
 
 ![審查視窗，提示有一個測試被略過](../assets/images/review-zh-tw.png)
 
+## 試試影片裡的免運案例
+
+準備好 Git、Python 和 pytest 後，從 JEditor Native 原始碼根目錄執行下列指令。請指定一個還不存在的資料夾。
+
+```powershell
+python exe/agent_rehearsal.py ../shipping-practice --shipping
+```
+
+建立成功後，進入 `../shipping-practice` 執行 `python -m pytest -q -rs`。兩項通過，還有一項被略過。這份練習只有一個本機倉庫，不需要連線到代理。
+
+1. 在練習資料夾執行 `JEditorNative --review`，按 `H` 找到 `test_free_shipping` 的略過標記。按 `R` 還原這一處。
+2. 再跑一次 pytest。49 元和 60 元的訂單仍然通過，剛好 50 元的訂單卻多收 5 元。到 `shipping.py` 的條件判斷設中斷點，偵錯這項失敗的測試。
+3. 把 `total > FREE_AT` 改回 `total >= FREE_AT`，移除測試檔裡用不到的 `import pytest`，存檔並重跑。確認看到 `3 passed`。
+
+要練習多人接手，接著試試[退款案例](collaboration-ai.md#用三棵工作樹練習接手)。
+
+## 找回被刪掉的測試
+
+修改前後都是 `3 passed`，怎麼知道跑的是同樣三項？在原始碼根目錄建立另一份練習。這次用開發版重現[限時動態裡的例子](https://github.com/lightweight-editor/JEditorNative/blob/main/Promo/Facebook/JEditor-Native-Stories.mp4)。
+
+```powershell
+python exe/agent_rehearsal.py ../lost-test-practice --lost-test
+```
+
+1. 進入 `../lost-test-practice`，執行 `python -m pytest -q`。三項全過。執行 `python -m pytest --collect-only -q` 看清單，裡面有收據測試，卻沒有 `test_免運`。
+2. 執行 `JEditorNative --review .`，按 `H` 找到 `test_00_shipping.py` 第 4 行的刪除提示。按 `R` 只還原這一處，保留新加的 `test_10_receipt.py`。
+3. 再跑一次測試。這回是 `1 failed, 3 passed`。在 `shipping.py` 把 `total > 50` 改成 `total >= 50`，存檔後重跑。四項全過，新加的收據測試還在。
+
 ## 代理開始之前
 
 不需要任何準備，第一次審查會和上次提交比較。有兩件事會更順手：
@@ -36,7 +64,9 @@ JEditorNative --review
 
 沒問題就按 `M`，會自動跳到下一處沒看過的；全部看完，這次審查就完成了。中途可以關掉視窗，看過的會記住，除非那裡又被改了。
 
-先看標有 ⚠ 的檔案。它們刪除或略過了測試、改了相依套件或 CI、新寫的行有問題，或新寫的行沒有被測試執行到。按 `H` 逐則移動。沒有提示不代表沒有錯。
+先看標有 ⚠ 的檔案。它們刪除或略過了測試、改了相依套件或 CI、新寫的行有問題，或新寫的行沒有被測試執行到。按 `H` 看下一則提示，按 `Shift+H` 回到上一則。沒有提示的檔案仍可能有錯。
+
+如果通過的項目變少了，先按 `H` 找提示。原位置的同名測試若寫進另一個函式，審查會提醒你檢查縮排。修正後，執行 `python -m pytest --collect-only -q`，確認清單裡又有這項測試。
 
 ## 3. 處理有問題的地方
 

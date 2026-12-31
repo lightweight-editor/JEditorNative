@@ -197,3 +197,25 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261228-06 | 2026-12-28 | Windows 11 第一層右鍵選單測試套件 | #done #windows |
 | U-20261228-07 | 2026-12-28 | Windows 建置隨附右鍵選單擴充套件 | #done #windows #nuitka |
 | U-20261228-08 | 2026-12-28 | 啟用右鍵選單時自動安裝 Windows 11 擴充套件 | #done #windows |
+| U-20261231-01 | 2026-12-31 | 八章功能導覽與 Facebook 短片 | #done #docs |
+| U-20261231-02 | 2026-12-31 | 審查時找出可能少跑的 Python 測試 | #done #review #python #i18n #perf |
+| U-20261231-03 | 2026-12-31 | 修正組合鍵誤開隨處搜尋或 Run Anything | #done #navigation #ui #perf |
+| U-20261231-04 | 2026-12-31 | 審查提示可用 Shift+H 反向跨檔 | #done #review #navigation #i18n #perf |
+| U-20261231-05 | 2026-12-31 | 跟著影片審查免運條件、還原測試並重現錯誤 | #done #review #python #docs |
+| U-20261231-06 | 2026-12-31 | 三語導覽與兩支 Facebook 短片附可編輯字幕 | #done #docs #python |
+| U-20261231-07 | 2026-12-31 | 審查分辨測試定義與說明字串裡的範例 | #done #review #tests #perf |
+| U-20261231-08 | 2026-12-31 | 離線搜尋導覽、預覽 Facebook 影片與複製貼文 | #done #docs #video |
+| U-20261231-09 | 2026-12-31 | 切換檔案後從該檔的第一則或最後一則提示看起 | #done #review #navigation #perf |
+| U-20261231-10 | 2026-12-31 | 十二章指令速查影片、三語對照表與同步字幕 | #done #docs #video |
+| U-20261231-11 | 2026-12-31 | 離線按名稱、快捷鍵或入口查指令並跳播 | #done #docs #video |
+| U-20261231-12 | 2026-12-31 | 辨認中文測試被移除，保留同名搬移判斷 | #done #review #python #perf |
+| U-20261231-13 | 2026-12-31 | 15 秒看懂兩次全過為何還要查測試 | #done #docs #video |
+| U-20261231-14 | 2026-12-31 | 從限時動態練習還原被刪掉的測試 | #done #review #python #docs |
+| U-20261231-15 | 2026-12-31 | 辨認縮排進其他函式而沒跑到的測試 | #done #review #python #perf |
+| U-20261231-16 | 2026-12-31 | 在原本的測試位置提示檢查縮排 | #done #review #python #perf |
+| U-20261231-17 | 2026-12-31 | 從影片總表開到指定語言、版位與段落 | #done #docs #video |
+| U-20261231-18 | 2026-12-31 | 暫停影片，逐段對照操作與搜尋結果 | #done #docs #video |
+| U-20261231-19 | 2026-12-31 | 讓導覽停在段落開頭時就顯示正確畫面 | #done #video #docs |
+| U-20261231-20 | 2026-12-31 | 減少審查 Python 測試檔時比對關鍵字的 CPU 時間 | #done #review #python #perf |
+| U-20261231-21 | 2026-12-31 | 同名測試少了一項，提示會列出完整的巢狀類別名稱 | #done #review #python #fix |
+| U-20261231-22 | 2026-12-31 | 標明指令速查示範 Windows 開發版 | #done #docs #video |

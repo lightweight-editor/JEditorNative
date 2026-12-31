@@ -1,0 +1,319 @@
+1
+00:00:00,000 --> 00:00:06,000
+Review an AI edit in JEditor Native.
+Find out what happened to a $50 order.
+
+2
+00:00:06,000 --> 00:00:12,000
+Compare against your last review.
+Even committed edits appear here.
+
+3
+00:00:12,000 --> 00:00:18,000
+Press H to visit each hint. This test
+checked the exact shipping threshold.
+
+4
+00:00:18,000 --> 00:00:24,000
+Check dependencies, CI and diagnostics.
+Press M to mark a change as reviewed.
+
+5
+00:00:24,000 --> 00:00:30,000
+Press C and save your comment.
+Press T to paste it in the agent terminal.
+
+6
+00:00:30,000 --> 00:00:36,000
+Press R to revert the skip. U undoes it.
+Run again. Expected $0, got $5.
+
+7
+00:00:36,000 --> 00:00:42,000
+Set a breakpoint and debug the failure.
+The inline value shows exactly $50.
+
+8
+00:00:42,000 --> 00:00:48,000
+Restore the equals sign and run again.
+All three tests pass.
+
+9
+00:00:48,000 --> 00:00:54,000
+Resume a chat or put idle agents to sleep.
+Jump to the next agent waiting for you.
+
+10
+00:00:54,000 --> 00:01:00,000
+Filter usage by model, project or day.
+Estimates depend on available logs.
+
+11
+00:01:00,000 --> 00:01:06,000
+Start agents in separate worktrees.
+Compare changes and take selected hunks.
+
+12
+00:01:06,000 --> 00:01:12,000
+Combine comments and tests in a draft.
+Save a checkpoint before pasting.
+
+13
+00:01:12,000 --> 00:01:18,000
+Set scope, dependencies and checks.
+Follow up and retest the combined result.
+
+14
+00:01:18,000 --> 00:01:24,000
+Decide whether MCP clients can read,
+run tests, share a debugger or edit.
+
+15
+00:01:24,000 --> 00:01:30,000
+Use hosted or local chat and completion.
+Approve each edit in Claude API agent mode.
+
+16
+00:01:30,000 --> 00:01:36,000
+Invite someone on your local network.
+Guests can save their own copy.
+
+17
+00:01:36,000 --> 00:01:42,000
+Create a project and pick an interpreter.
+Check the environment before installing.
+
+18
+00:01:42,000 --> 00:01:48,000
+Press Shift twice to find files, symbols,
+actions and agents. Jump to a line.
+
+19
+00:01:48,000 --> 00:01:54,000
+Jump to a function with File Structure.
+Return via bookmarks or recent edits.
+
+20
+00:01:54,000 --> 00:02:00,000
+Visit the declaration and find usages.
+Explore call and type hierarchies.
+
+21
+00:02:00,000 --> 00:02:06,000
+Find and replace with regular expressions.
+Use structural search to match code patterns.
+
+22
+00:02:06,000 --> 00:02:12,000
+Pick a member and look up its parameters.
+Read docs and inline type hints.
+
+23
+00:02:12,000 --> 00:02:18,000
+Hold Alt and Shift, then click to add carets.
+Type the same change at each one.
+
+24
+00:02:18,000 --> 00:02:24,000
+Use a live template or add .print
+after an expression and press Tab.
+
+25
+00:02:24,000 --> 00:02:30,000
+Split tabs and hide tool windows. Fold code,
+turn on sticky lines or open the minimap.
+
+26
+00:02:30,000 --> 00:02:36,000
+Restore a version from Local History.
+Try scratch files and record macros.
+
+27
+00:02:36,000 --> 00:02:42,000
+F2 jumps to the next issue. See quick fixes,
+format with Ruff and optimize imports.
+
+28
+00:02:42,000 --> 00:02:48,000
+Rename, change signatures, extract or move.
+Preview the files before you apply changes.
+
+29
+00:02:48,000 --> 00:02:54,000
+Import PyCharm run configurations.
+Run Django, Flask or FastAPI projects.
+
+30
+00:02:54,000 --> 00:03:00,000
+Step over, into or out of a function.
+Inspect frames, watches and expressions.
+
+31
+00:03:00,000 --> 00:03:06,000
+Replay pytest cases in order. Trim the list,
+compare results and rerun across configs.
+
+32
+00:03:06,000 --> 00:03:12,000
+Compare coverage, profile with
+cProfile and benchmark repeated runs.
+
+33
+00:03:12,000 --> 00:03:18,000
+Compare side by side. Commit or undo hunks.
+Move unrelated edits to another changelist.
+
+34
+00:03:18,000 --> 00:03:24,000
+Use blame to trace a line. Cherry-pick a commit
+or reorder commits with interactive rebase.
+
+35
+00:03:24,000 --> 00:03:30,000
+Use a three-way merge and visit each conflict.
+Set work aside with stash or the shelf.
+
+36
+00:03:30,000 --> 00:03:36,000
+Connect Jira, YouTrack, GitHub or GitLab.
+Save a context to reopen the same files.
+
+37
+00:03:36,000 --> 00:03:42,000
+Manage submodules. Create or inspect GitHub
+pull requests and GitLab merge requests.
+
+38
+00:03:42,000 --> 00:03:48,000
+Open terminal tabs or send a selection to the
+Python console. Inspect arrays and variables.
+
+39
+00:03:48,000 --> 00:03:54,000
+Connect a Jupyter kernel. Run cells and
+inspect tables, plots and interactive widgets.
+
+40
+00:03:54,000 --> 00:04:00,000
+Start read-only. View relations and export CSV.
+Use SQLite, PostgreSQL, MySQL or MariaDB.
+
+41
+00:04:00,000 --> 00:04:06,000
+Run an HTTP request and reuse response data.
+Find fields with JSONPath.
+
+42
+00:04:06,000 --> 00:04:12,000
+Select an element in the built-in browser.
+Check the selector and styles before sending.
+
+43
+00:04:12,000 --> 00:04:18,000
+View Markdown, images and media.
+Draw class diagrams or chart a CSV file.
+
+44
+00:04:18,000 --> 00:04:24,000
+Sync a project, open a remote terminal,
+run and debug. Deploy files to a host.
+
+45
+00:04:24,000 --> 00:04:30,000
+Open the project in its dev container.
+Manage containers, images and Compose.
+
+46
+00:04:30,000 --> 00:04:36,000
+Debug on a Raspberry Pi over SSH.
+Upload MicroPython over USB and open a REPL.
+
+47
+00:04:36,000 --> 00:04:42,000
+Nine themes, four UI languages and custom keys.
+Import PyCharm colors and browse plugins.
+
+48
+00:04:42,000 --> 00:04:48,000
+Export preferences to JSON or sync via Git.
+Projects and interpreters stay local.
+
+49
+00:04:48,000 --> 00:04:54,000
+Try five interactive lessons. On Windows,
+add the editor to the Explorer menu.
+
+50
+00:04:54,000 --> 00:05:00,000
+Compare files, folders or clipboard text.
+Check encoding, line endings and indentation.
+
+51
+00:05:00,000 --> 00:05:06,000
+Override or implement inherited methods.
+Collect TODOs and jump to reported issues.
+
+52
+00:05:06,000 --> 00:05:12,000
+The app ships with ty for Python.
+Install plugins or import TextMate grammars.
+
+53
+00:05:12,000 --> 00:05:18,000
+Trace route prefixes across files.
+Run Django management commands too.
+
+54
+00:05:18,000 --> 00:05:24,000
+Set conditions, hit counts or exception breaks.
+Log a message without stopping the program.
+
+55
+00:05:24,000 --> 00:05:30,000
+Attach to Python with debugpy.
+Debug JavaScript in Node.js or Chrome.
+
+56
+00:05:30,000 --> 00:05:36,000
+Press Ctrl twice to run a command. Use Help to
+time editor steps with a performance script.
+
+57
+00:05:36,000 --> 00:05:42,000
+Create three worktrees with the source script.
+Separate the fix, its tests and integration.
+
+58
+00:05:42,000 --> 00:05:48,000
+Run the currency test before the refund.
+The refund picks up JPY instead of TWD.
+
+59
+00:05:48,000 --> 00:05:54,000
+Compare trials and remove unneeded steps.
+Debug in order and check a value at a step.
+
+60
+00:05:54,000 --> 00:06:00,000
+Pair the handoff and sequence files.
+Run locally and find the first difference.
+
+61
+00:06:00,000 --> 00:06:06,000
+Review shared and protected paths.
+Reassign work and track open questions.
+
+62
+00:06:06,000 --> 00:06:12,000
+Check calls across trees and preview hunks.
+Apply the selection with one undo per file.
+
+63
+00:06:12,000 --> 00:06:18,000
+Replay the sequence and run the full suite.
+Check downstream edits and acceptance criteria.
+
+64
+00:06:18,000 --> 00:06:24,000
+Open a project. Press Ctrl + Alt + Shift + K to review changes
+since your last pass. The last frame links to the latest release.

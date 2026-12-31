@@ -7,9 +7,13 @@
 [下載](https://github.com/lightweight-editor/JEditorNative/releases/latest) ·
 [English](../README.md) · [简体中文](README_zh-CN.md)
 
-[![代理清單、有提示與意見的審查、在偵錯器裡看失敗的測試，最後提交](../docs/assets/images/intro-zh-tw.webp)](https://lightweight-editor.github.io/JEditorNative/assets/video/intro-zh-tw.mp4)
+[![從免運測試到跨工作樹的退款修正，觀看 JEditor Native 完整功能導覽](../Promo/Tour/JEditor-Native-zh-TW.jpg)](https://lightweight-editor.github.io/JEditorNative/zh-TW/#tour)
 
-[開啟 GIF 動圖](../docs/assets/images/intro-zh-tw.gif) · [觀看完整影片（57 秒，無聲）](https://lightweight-editor.github.io/JEditorNative/assets/video/intro-zh-tw.mp4) · [操作範例](#操作範例)
+滿 50 元免運，為什麼還收 5 元？跟著這筆訂單審查修改、偵錯，再看如何從兩棵工作樹挑出修正退款所需的程式碼。
+
+[觀看完整導覽 · 06:24](https://lightweight-editor.github.io/JEditorNative/zh-TW/#tour) · [下載 MP4](https://raw.githubusercontent.com/lightweight-editor/JEditorNative/main/Promo/Tour/JEditor-Native-zh-TW.mp4) · [時間與快捷鍵](../Promo/Tour/JEditor-Native-zh-TW.md)
+
+[三語指令表與 Windows 快捷鍵](../Promo/Commands/JEditor-Native-Commands-zh-TW.md) · [離線播放說明](../Promo/README.md) · [操作範例](#操作範例)
 
 ## 下載
 

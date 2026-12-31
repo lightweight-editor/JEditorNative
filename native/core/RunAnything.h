@@ -105,7 +105,6 @@ private:
 
     int intervalMs_;
     bool down_ = false;
-    bool clean_ = false;
     bool armed_ = false;
     quint64 downAt_ = 0;
     quint64 armedAt_ = 0;

@@ -39,7 +39,11 @@ ReviewHintList::ReviewHintList(QWidget* parent) : QWidget(parent), list_(new QLi
     hide();
 }
 
-void ReviewHintList::setHints(const QList<ReviewHint>& hints, const QString& note) {
+void ReviewHintList::setHints(const QString& path, const QList<ReviewHint>& hints, const QString& note) {
+    if (path != path_) {
+        path_ = path;
+        list_->setCurrentRow(-1);
+    }
     note_->setText(note);
     note_->setVisible(!note.isEmpty());
     if (hints != hints_) {
