@@ -4071,6 +4071,7 @@
   "The log could not be loaded: %1": "无法加载日志：%1",
   "The log of this check is empty.": "此检查的日志为空。",
   "The logs of %1 could not be read completely.": "无法完整读取 %1 的日志。",
+  "The MCP helper could not be started: %1": "无法启动 MCP 辅助程序：%1",
   "The MCP helper sent too much data and was stopped.": "MCP 辅助程序发送了过多数据，已停止。",
   "The MCP server could not listen on any port.": "MCP 服务器找不到可用的端口。",
   "The merge request could not be created: %1": "无法创建 Merge Request：%1",

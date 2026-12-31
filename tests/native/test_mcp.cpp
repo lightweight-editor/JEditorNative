@@ -1,10 +1,12 @@
 #include "core/HttpMessage.h"
+#include "core/LaunchRequest.h"
 #include "core/McpProtocol.h"
 #include "core/ReviewComments.h"
 #include "core/Settings.h"
 #include "core/WorktreeOverview.h"
 #include "ui/CodeEditor.h"
 #include "ui/MainWindow.h"
+#include "ui/McpBridge.h"
 #include "ui/NotificationCenter.h"
 
 #include "McpClient.h"
@@ -14,7 +16,10 @@
 #include <QClipboard>
 #include <QDir>
 #include <QFile>
+#include <QFileSystemWatcher>
 #include <QGuiApplication>
+#include <QLocalServer>
+#include <QLocalSocket>
 #include <QLockFile>
 #include <QMessageBox>
 #include <QPushButton>
@@ -27,6 +32,7 @@
 #include <QProcess>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QThread>
 #include <QToolButton>
 #include <QtTest>
 
@@ -649,6 +655,95 @@ private slots:
             QCOMPARE(helpers(), 1);
         }
         QTRY_COMPARE(helpers(), 0);
+    }
+
+    // 啟動失敗時 QProcess 不發 finished；之後要能再試 / QProcess emits no finished when a start fails, and it must be possible to try again.
+    void aHelperThatCannotStartIsReportedAndTriedAgain() {
+        QTemporaryDir dir;
+        const QString program = dir.filePath("helper.exe");
+        writeFile(program, "not a program");
+        QVERIFY(QFile::setPermissions(program, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        je::McpBridge bridge(je::McpBridge::Tool(), nullptr, program);
+        QSignalSpy failed(&bridge, &je::McpBridge::failed);
+        bridge.join(je::newMcpPipeName());
+        QTRY_COMPARE(failed.size(), 1);
+        bridge.join(je::newMcpPipeName());
+        QTRY_COMPARE(failed.size(), 2);
+        QVERIFY(QFile::remove(program));
+        QVERIFY(QFile::copy(QStringLiteral(JEDITOR_MCP_HELPER), program));
+        bridge.startHttp(0);
+        QTRY_VERIFY_WITH_TIMEOUT(bridge.servesHttp(), 10000);
+        QCOMPARE(failed.size(), 2);
+        QSignalSpy changed(&bridge, &je::McpBridge::stateChanged);
+        auto* helper = bridge.findChild<QProcess*>();
+        QVERIFY(helper != nullptr);
+        QSignalSpy ended(helper, &QProcess::finished);
+        bridge.stopHttp();
+        QTRY_VERIFY_WITH_TIMEOUT(!ended.isEmpty() || bridge.findChild<QProcess*>() == nullptr, 10000);
+    }
+
+    // 最後一個用戶端剛離開時，輔助程式已經結束而視窗還不知道 / Just after the last client left, the helper has ended and the window does not know yet.
+    void aClientThatComesWhileTheHelperEndsIsNotLost() {
+        QLocalServer first;
+        QVERIFY(first.listen(je::newMcpPipeName()));
+        je::McpBridge bridge{je::McpBridge::Tool()};
+        bridge.join(first.serverName());
+        QTRY_VERIFY_WITH_TIMEOUT(first.hasPendingConnections(), 10000);
+        std::unique_ptr<QLocalSocket> client(first.nextPendingConnection());
+        QTRY_COMPARE(bridge.clients(), 1);
+        client->abort();
+        // 不處理事件，視窗才不會先收到結束的通知 / No events are handled, or the window would hear of the end first.
+        QThread::msleep(1500);
+        QLocalServer second;
+        QVERIFY(second.listen(je::newMcpPipeName()));
+        bridge.join(second.serverName());
+        QTRY_VERIFY_WITH_TIMEOUT(second.hasPendingConnections(), 10000);
+        std::unique_ptr<QLocalSocket> next(second.nextPendingConnection());
+        QTRY_COMPARE(bridge.clients(), 1);
+        next->abort();
+        QThread::msleep(1500);
+        bridge.startHttp(0);
+        QTRY_VERIFY_WITH_TIMEOUT(bridge.servesHttp(), 10000);
+        bridge.stopHttp();
+    }
+
+    // 前一次連線的期限（十秒）不能讓後一次提早失敗，所以這個測試要等它過去
+    // The limit of an earlier attempt, ten seconds, must not end a later one early. The test has to wait until it is over.
+    void anEarlierAttemptDoesNotEndTheNext() {
+        QTemporaryDir dir;
+        const QString root = QDir::cleanPath(dir.path());
+        QFileSystemWatcher watcher;
+        je::ProjectInstance window(QDir(je::configDirectory()).filePath("instances"), &watcher);
+        window.claim(root);
+        QVERIFY(window.isClaimed());
+        QPointer<QLocalSocket> pipe;
+        int delayMs = 0;
+        connect(&window, &je::ProjectInstance::requested, &window, [&](const je::LaunchRequest& launch) {
+            QTimer::singleShot(delayMs, &window, [&pipe, &window, name = launch.mcpPipe] {
+                auto* socket = new QLocalSocket(&window);
+                pipe = socket;
+                connect(socket, &QLocalSocket::readyRead, socket, [socket] {
+                    while (socket->canReadLine()) {
+                        const QJsonObject call = QJsonDocument::fromJson(socket->readLine()).object();
+                        const QJsonObject answer{{"call", call.value("call")}, {"result", je::mcpTextResult("answered")}};
+                        socket->write(QJsonDocument(answer).toJson(QJsonDocument::Compact) + '\n');
+                    }
+                });
+                connect(socket, &QLocalSocket::connected, socket, [socket] { socket->write("{\"access\":\"read\"}\n"); });
+                socket->connectToServer(name);
+            });
+        });
+        Client client(root);
+        QElapsedTimer sinceFirst;
+        sinceFirst.start();
+        QCOMPARE(client.call("get_open_files"), QString("answered"));
+        QVERIFY(pipe);
+        delete pipe.data();
+        constexpr int kSecondCallMs = 8500;
+        QTest::qWait(static_cast<int>(std::max<qint64>(0, kSecondCallMs - sinceFirst.elapsed())));
+        delayMs = 4000;
+        QCOMPARE(client.call("get_open_files"), QString("answered"));
+        delete pipe.data();
     }
 
     void aTakenPortIsReplaced() {

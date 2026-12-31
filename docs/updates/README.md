@@ -222,3 +222,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261231-23 | 2026-12-31 | 影片移出倉庫，只留在本機 | #done #docs #video |
 | U-20261231-24 | 2026-12-31 | 在「開啟檔案」與「預設應用程式」列出 JEditor Native | #done #windows |
 | U-20261231-25 | 2026-12-31 | 正確讀到 Codex 的用量與額度，一鍵接上 Claude Code 的額度 | #done #agents #fix #i18n |
+| U-20261231-26 | 2026-12-31 | 修正一週審查找到的 14 個問題 | #done #review #git #lsp #mcp #fix #i18n |

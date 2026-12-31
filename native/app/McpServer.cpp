@@ -281,6 +281,11 @@ public:
     EditorSide() : pipes_(link_, [this] { clientsChanged(); }), http_(link_) {}
 
     void receive(const QByteArray& line) {
+        // 已經決定結束就不再接受；編輯器沒收到確認，會交給下一個輔助程式
+        // Nothing is taken once the end is decided. Without a confirmation the editor gives the request to the next helper.
+        if (ending_) {
+            return;
+        }
         const QJsonObject message = QJsonDocument::fromJson(line).object();
         if (message.contains("call")) {
             link_.finish(message.value("call").toInteger(), message.value("result").toObject());
@@ -288,7 +293,9 @@ public:
             link_.setAccess(je::mcpAccessFromName(message.value("access").toString()));
             pipes_.announceAccess();
         } else if (message.contains("join")) {
-            pipes_.join(message.value("join").toString());
+            const QString pipe = message.value("join").toString();
+            sendToEditor({{"joined", pipe}});
+            pipes_.join(pipe);
         } else if (message.contains("leave")) {
             pipes_.leave();
         } else if (message.contains("port")) {
@@ -315,6 +322,7 @@ private:
 
     void endIfUnused() {
         if (pipes_.isEmpty() && !http_.isListening()) {
+            ending_ = true;
             QCoreApplication::exit(0);
         }
     }
@@ -322,6 +330,7 @@ private:
     EditorLink link_;
     PipeClients pipes_;
     HttpServer http_;
+    bool ending_ = false;
 };
 
 /// 在另一個執行緒讀 stdin，每一行交給主執行緒；讀完表示另一端結束了

@@ -4071,6 +4071,7 @@
   "The log could not be loaded: %1": "ログを読み込めませんでした: %1",
   "The log of this check is empty.": "このチェックのログは空です。",
   "The logs of %1 could not be read completely.": "%1 のログをすべて読み取れませんでした。",
+  "The MCP helper could not be started: %1": "MCP ヘルパーを起動できませんでした：%1",
   "The MCP helper sent too much data and was stopped.": "MCP ヘルパーが送ったデータが多すぎるため停止しました。",
   "The MCP server could not listen on any port.": "MCP サーバーが使えるポートがありません。",
   "The merge request could not be created: %1": "マージリクエストを作成できませんでした：%1",

@@ -4071,6 +4071,7 @@
   "The log could not be loaded: %1": "無法載入紀錄：%1",
   "The log of this check is empty.": "這項檢查的紀錄是空的。",
   "The logs of %1 could not be read completely.": "無法完整讀取 %1 的記錄。",
+  "The MCP helper could not be started: %1": "無法啟動 MCP 輔助程式：%1",
   "The MCP helper sent too much data and was stopped.": "MCP 輔助程式傳來過多資料，已停止。",
   "The MCP server could not listen on any port.": "MCP 伺服器找不到可用的連接埠。",
   "The merge request could not be created: %1": "無法建立 Merge Request：%1",

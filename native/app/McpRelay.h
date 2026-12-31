@@ -8,6 +8,7 @@
 #include <QLocalServer>
 #include <QObject>
 #include <QPointer>
+#include <QTimer>
 
 #include <functional>
 
@@ -55,6 +56,9 @@ private:
     bool startWanted_ = false;
     bool startedEditor_ = false;
     QElapsedTimer sinceStart_;
+    // 有結果就停掉：留著的話，會把下一次連線提早當成失敗 / Stopped once there is a result, or they would make the next attempt fail early.
+    QTimer joinTimer_;
+    QTimer retryTimer_;
 };
 
 }  // namespace je

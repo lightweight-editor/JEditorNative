@@ -10,7 +10,6 @@
 #include <QJsonDocument>
 #include <QLocalSocket>
 #include <QProcess>
-#include <QTimer>
 
 #include <algorithm>
 #include <cstdio>
@@ -52,6 +51,12 @@ bool looksLikeProject(const QString& folder) {
 McpRelay::McpRelay(QString folder, bool mayStartEditor) : folder_(std::move(folder)), pipe_(newMcpPipeName()), mayStartEditor_(mayStartEditor) {
     server_.setSocketOptions(QLocalServer::UserAccessOption);
     connect(&server_, &QLocalServer::newConnection, this, &McpRelay::accept);
+    joinTimer_.setSingleShot(true);
+    joinTimer_.setInterval(kJoinMs);
+    connect(&joinTimer_, &QTimer::timeout, this, &McpRelay::settle);
+    retryTimer_.setSingleShot(true);
+    retryTimer_.setInterval(kRetryMs);
+    connect(&retryTimer_, &QTimer::timeout, this, &McpRelay::attempt);
 }
 
 bool McpRelay::listen() {
@@ -127,9 +132,9 @@ void McpRelay::attempt() {
     request.path = folder_;
     request.mcpPipe = pipe_;
     if (ProjectInstance::handOver(QDir(configDirectory()).filePath(QStringLiteral("instances")), request)) {
-        QTimer::singleShot(kJoinMs, this, [this] { settle(); });
+        joinTimer_.start();
     } else if (startedEditor_ ? !sinceStart_.hasExpired(kStartEditorMs) : startEditor()) {
-        QTimer::singleShot(kRetryMs, this, &McpRelay::attempt);
+        retryTimer_.start();
     } else {
         settle();
     }
@@ -151,6 +156,8 @@ void McpRelay::settle() {
     }
     connecting_ = false;
     startWanted_ = false;
+    joinTimer_.stop();
+    retryTimer_.stop();
     for (const auto& ready : std::exchange(waiting_, {})) {
         ready();
     }

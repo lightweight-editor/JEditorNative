@@ -291,6 +291,8 @@ memory only. `initializeCommand` is shown and not run.
 `JEditorMcp --stdio [--project FOLDER] [--start-editor]`. That end listens on a randomly named pipe for the current user only
 (a Unix socket elsewhere), finds the window of its folder through `<config>/instances/` and passes the pipe's name in the
 request. The window's `McpBridge` starts the second end, which connects to the pipe and ends by itself once no client is left.
+That end confirms each pipe with `{"joined": pipe}`. If it ended before it confirmed one, the bridge asks a new helper to join, because a client may
+come just as the helper leaves.
 `McpRelay` and the HTTP handler each own their accepted sockets directly. This lets Qt disconnect the callbacks
 before destroying the sockets when standard input closes, even with an editor connected or a reply outstanding.
 A path in another worktree below an open project never reaches that project's window. `initialize`, `ping` and `tools/list` are
@@ -487,12 +489,12 @@ Resume invalidates sharing the previous stop. Ending the session clears both sam
 Agents window can be seen. `core/AgentLogs` knows where each agent keeps them (`UsageFolders`, by the agents' own variables) and reads one line;
 `core/AgentStores` reads those that use a database: Antigravity (protobuf in SQLite, one file for each conversation), OpenCode, Kilo, Goose and
 Crush. To add an agent: a row in `kFormats`, a `LogPlace` and a reader, plus a row in `kAgents` for its process.
-`UsageLog` goes on at the byte where it stopped; databases and rewritten files are read again from the day before the last look, and running
-totals add only the difference. `UsageLedger` keeps the sums in `<config>/agent-usage.json`, so numbers outlive logs that the agents delete. It
 Codex keeps a log open for a whole conversation without a new modification time, and Windows lists an open file with an old size.
 `core/LogState` therefore asks the file itself and takes the time of the last entry, so `UsageSource::modified` can be trusted for every agent.
 The first listing in a process reads the ends of the logs whose time is in doubt (0.23 s of CPU with 1,385 logs), and later ones cost what the folder
 listing costs. Logs that rested for a day are asked once a minute at most.
+`UsageLog` goes on at the byte where it stopped; databases and rewritten files are read again from the day before the last look, and running
+totals add only the difference. `UsageLedger` keeps the sums in `<config>/agent-usage.json`, so numbers outlive logs that the agents delete. It
 holds numbers, model names, days and folders, never text.
 `core/SqliteReader` uses the operating system's SQLite (`winsqlite3`, `libsqlite3`), loaded on first use, so nothing is shipped or linked. It opens
 read-only, and without any lock unless the database is in WAL mode, where readers never hold up the writer: an agent must never fail to write

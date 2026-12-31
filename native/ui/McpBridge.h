@@ -5,8 +5,10 @@
 #include <QJsonObject>
 #include <QObject>
 #include <QPointer>
+#include <QStringList>
 
 #include <functional>
+#include <optional>
 
 class QProcess;
 
@@ -23,7 +25,8 @@ public:
     using Reply = std::function<void(const QJsonObject& result)>;
     using Tool = std::function<void(const QString& name, const QJsonObject& arguments, Reply reply)>;
 
-    McpBridge(Tool tool, QObject* parent = nullptr);
+    /// helper 是空的就用編輯器旁的那一個 / An empty helper means the one beside the editor.
+    explicit McpBridge(Tool tool, QObject* parent = nullptr, QString helper = {});
     ~McpBridge() override;
 
     /// 接上 AI 用戶端啟動的那個輔助程式 / Join the helper that an AI client started.
@@ -54,16 +57,22 @@ private:
     void readOutput();
     void handle(const QJsonObject& message);
     bool ensureHelper();
+    void helperEnded(bool unused);
     void send(const QJsonObject& message);
     void sendState();
 
     Tool tool_;
+    QString helper_;
     QPointer<QProcess> process_;
     QByteArray buffer_;
     QByteArray token_;
     quint16 port_ = 0;
     int clients_ = 0;
     McpAccess access_ = McpAccess::Read;
+    // 輔助程式還沒確認收到的要求；它剛好沒人用而結束時，要交給下一個
+    // Requests that the helper has not confirmed yet. When it is just ending because nobody uses it, the next one gets them.
+    QStringList joining_;
+    std::optional<quint16> wantedPort_;
 };
 
 }  // namespace je
