@@ -83,10 +83,11 @@ AgentHandoffDialog::AgentHandoffDialog(AgentMonitor* monitor, TerminalPanel* ter
     auto* form = new QVBoxLayout(form_);
     form->setContentsMargins(0, 0, 0, 0);
     layout->addWidget(form_, 1);
-    auto* path = new ElidingLabel(QDir::toNativeSeparators(project_));
-    path->setTextFormat(Qt::PlainText);
-    path->setToolTip(path->text());
-    form->addWidget(path);
+    auto* projectPath = new ElidingLabel;
+    projectPath->setTextFormat(Qt::PlainText);
+    projectPath->setText(QDir::toNativeSeparators(project_));
+    projectPath->setToolTip(Qt::convertFromPlainText(projectPath->text()));
+    form->addWidget(projectPath);
     chooseTeamActions(form);
     createHistory(form);
     auto* row = new QHBoxLayout;
