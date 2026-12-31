@@ -1,6 +1,7 @@
 #include "core/AgentLogs.h"
 
 #include "core/AgentStores.h"
+#include "core/LogState.h"
 #include "core/SqliteReader.h"
 
 #include <QCryptographicHash>
@@ -137,6 +138,10 @@ void addFiles(QList<UsageSource>& sources, const LogPlace& place, const QString&
         source.conversation = conversationOf(format, source.key);
         if (isDatabase(format)) {
             addPending(source);
+        } else if (format == LogFormat::Codex) {
+            const LogState current = currentLogState(file);
+            source.size = current.size;
+            source.modified = current.modified;
         }
         sources.append(source);
     }

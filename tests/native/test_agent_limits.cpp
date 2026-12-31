@@ -149,6 +149,30 @@ private slots:
         QCOMPARE(je::UsageFolders::of({}, home.path()).claudeState, home.filePath(".claude.json"));
     }
 
+    // 幾天前開始、現在還在用的對話，檔案的時間是舊的；剛開始的可能還沒有回報
+    // A conversation that began days ago and is still used has an old file time, and one that has just begun may have no report yet.
+    void theNewestReportMayBeInAnOldLog() {
+        QTemporaryDir home;
+        QTemporaryDir config;
+        const QDateTime now = QDateTime::fromSecsSinceEpoch(QDateTime::currentSecsSinceEpoch());
+        const auto log = [&home](const QString& name, const QByteArray& content, const QDateTime& modified) {
+            const QString path = home.filePath(".codex/sessions/2026/12/25/rollout-" + name + ".jsonl");
+            write(path, content);
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::ReadWrite));
+            QVERIFY(file.setFileTime(modified, QFileDevice::FileModificationTime));
+        };
+        log("old", codexLine(now.addDays(-4), 10, now.addDays(1)) + codexLine(now.addSecs(-30), 95, now.addDays(1)), now.addDays(-4));
+        for (int i = 0; i < 4; ++i) {
+            log(QString::number(i), codexLine(now.addSecs(-3600), 80 + i, now.addDays(1)), now.addSecs(-3600));
+            log("empty" + QString::number(i), json({{"timestamp", now.toUTC().toString(Qt::ISODateWithMs)}, {"type", "session_meta"}}) + '\n', now);
+        }
+        je::AgentLimitReader reader(je::UsageFolders::of({}, home.path()), config.path());
+        const QList<je::AgentQuota> quotas = je::currentQuotas(reader.read(), now);
+        QCOMPARE(quotas.size(), 1);
+        QCOMPARE(quotas.first().tightest().usedPercent, 95.0);
+    }
+
     void claudeCanConfirmTheSameQuotaAfterItWentStale() {
         QTemporaryDir config;
         const auto path = config.filePath(je::kClaudeLimitsFile);

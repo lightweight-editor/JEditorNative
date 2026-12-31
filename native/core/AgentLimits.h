@@ -80,7 +80,9 @@ private:
         qint64 modified = 0;
         QList<AgentLimit> limits;
     };
-    void add(QList<AgentLimit>& limits, const QString& path, const std::function<QList<AgentLimit>(const QString&)>& parse);
+    /// @param onlyGrows 沒有額度就是沒有，不是正好在改寫 / Nothing in it means nothing, rather than that it is just being rewritten.
+    /// @return 裡面有沒有額度 / Whether there are limits in it.
+    bool add(QList<AgentLimit>& limits, const QString& path, const std::function<QList<AgentLimit>(const QString&)>& parse, bool onlyGrows = false);
 
     UsageFolders folders_;
     QString configFolder_;

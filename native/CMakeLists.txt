@@ -41,6 +41,7 @@ add_library(jeditor_core STATIC
     core/AgentLimits.cpp
     core/AgentConversations.cpp
     core/AgentLogs.cpp
+    core/LogState.cpp
     core/AgentStores.cpp
     core/SqliteReader.cpp
     core/AgentUsage.cpp

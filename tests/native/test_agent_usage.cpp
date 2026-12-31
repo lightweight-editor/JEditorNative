@@ -3,6 +3,7 @@
 
 #include "core/AgentLimits.h"
 #include "core/AgentUsage.h"
+#include "core/LogState.h"
 #include "core/ModelPrices.h"
 
 #include <QDir>
@@ -322,6 +323,48 @@ private slots:
         QVERIFY(!home.update(recent, QDateTime::currentDateTimeUtc().addDays(1)));
     }
 
+    /// Codex 整段對話都開著紀錄檔，修改時間停在開始的時候 / Codex keeps a log open for the whole conversation, and its modification time stays at the beginning.
+    void aLogThatStaysOpenIsFollowed() {
+        Home home;
+        const QDateTime now = QDateTime::currentDateTimeUtc();
+        const QDateTime begun = now.addDays(-3);
+        const QString path = home.codex("rollout-2026-12-21T18-45-37-c9.jsonl");
+        const auto at = [](QByteArray entry, const QDateTime& time) { return entry.replace("2026-12-21T10:00:00.000Z", time.toString(Qt::ISODateWithMs).toLatin1()); };
+        write(path, codexContext("gpt-5.6-sol") + at(codexCount(1100, 1000, 800, 100), begun));
+        QFile log(path);
+        QVERIFY(log.open(QIODevice::Append | QIODevice::Unbuffered));
+        const auto add = [&](const QByteArray& entry) {
+            QCOMPARE(log.write(entry), entry.size());
+            QVERIFY(log.setFileTime(begun, QFileDevice::FileModificationTime));
+        };
+        add({});
+        const QDateTime today = now.addSecs(-3600);
+        je::UsageLedger ledger;
+        QVERIFY(!home.update(ledger, today));
+        add(at(codexCount(2200, 1000, 800, 30), now.addSecs(-60)));
+        QVERIFY(home.update(ledger, today));
+        QCOMPARE(sum(ledger).output, 130);
+        QVERIFY(!home.update(ledger, today));
+        // 最後一筆可能帶著很長的輸出 / The last entry may carry a long output.
+        add(at(codexCount(3300, 1000, 800, 7), now));
+        add("{\"timestamp\":\"" + now.toString(Qt::ISODateWithMs).toLatin1() + "\",\"type\":\"response_item\",\"payload\":\"" + QByteArray(100'000, 'x') + "\"}\n");
+        QVERIFY(home.update(ledger, today));
+        QCOMPARE(sum(ledger).output, 137);
+        const QList<je::UsageSource> sources = je::findUsageSources(home.folders, je::kCodex);
+        QCOMPARE(sources.size(), 1);
+        QCOMPARE(sources.first().modified, now.toMSecsSinceEpoch());
+        QCOMPARE(sources.first().size, log.size());
+    }
+
+    void theLastEntryTellsTheTime() {
+        const qint64 ten = QDateTime::fromString("2026-12-21T10:00:00.000Z", Qt::ISODateWithMs).toMSecsSinceEpoch();
+        QCOMPARE(je::lastEntryTime(codexContext("a") + codexCount(1, 1, 0, 0)), std::optional(ten));
+        // 寫到一半的那一行不算 / A line that is half written does not count.
+        QCOMPARE(je::lastEntryTime(codexCount(1, 1, 0, 0) + "{\"timestamp\":\"2026-12-2"), std::optional(ten));
+        QVERIFY(!je::lastEntryTime("nothing"));
+        QVERIFY(!je::lastEntryTime("{\"timestamp\":\"soon\"}"));
+    }
+
     void linesAreGroupedAndFiltered() {
         const auto row = [](int day, const char* model, const char* folder, qint64 output) {
             return je::UsageRow{{2026, 12, day}, "Claude Code", model, folder, {0, 0, 0, output, 0, 0}};
@@ -395,7 +438,7 @@ private slots:
         // 子代理的紀錄接著抄了上層的開頭 / A sub-agent's log goes on with its parent's beginning.
         write(home.codex("rollout-2026-12-21T09-00-00-c1.jsonl"), meta("c1", "c1") + codexContext("gpt-5.6-sol") + codexCount(500, 400, 0, 100));
         write(home.codex("rollout-2026-12-21T09-30-00-c2.jsonl"), meta("c2", "c1") + meta("c1", "c1") + codexContext("gpt-5.6-sol") + codexCount(50, 40, 0, 10));
-        write(home.codex("rollout-2025-01-01T09-30-00-c0.jsonl"), meta("c0", "c0") + codexContext("gpt-5.6-sol") + codexCount(9, 8, 0, 1));
+        write(home.codex("rollout-2025-01-01T09-30-00-c0.jsonl"), (meta("c0", "c0") + codexContext("gpt-5.6-sol") + codexCount(9, 8, 0, 1)).replace("2026-12-21", "2025-01-01"));
         QFile old(home.codex("rollout-2025-01-01T09-30-00-c0.jsonl"));
         QVERIFY(old.open(QIODevice::ReadWrite));
         QVERIFY(old.setFileTime(QDateTime(QDate(2025, 1, 1), QTime(10, 0)), QFileDevice::FileModificationTime));

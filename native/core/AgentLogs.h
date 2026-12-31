@@ -41,6 +41,7 @@ struct UsageSource {
     QString key;
     QString path;
     qint64 size = 0;
+    /// 檔案的修改時間；Codex 的不可信，用最後一筆的時間 / The file's modification time. Codex's cannot be trusted, so there it is the time of the last entry.
     qint64 modified = 0;
     /// 從檔名就看得出來的對話，子代理算在上層的對話裡。空的表示要讀內容，或裡面有很多段
     /// The conversation as the file's name tells it, where a sub-agent counts for the one that started it. Empty when only the content tells,

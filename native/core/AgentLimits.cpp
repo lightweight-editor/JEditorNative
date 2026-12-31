@@ -19,8 +19,10 @@ constexpr int kFiveHours = 5 * 60;
 constexpr int kSevenDays = 7 * 24 * 60;
 constexpr int kSecondsPerMinute = 60;
 constexpr int kOldSeconds = 30 * kSecondsPerMinute;
-// 同時跑好幾個 Codex 時，最新的回報可能不在最新的檔案裡 / With several Codex running, the newest report may not be in the newest file.
-constexpr qsizetype kCodexLogs = 3;
+// 同時跑好幾個 Codex 時，最新的回報可能不在最新的檔案裡；有的檔案沒有回報，不算在內，但也不會一直找下去
+// With several Codex running, the newest report may not be in the newest file. Logs without a report do not count, but the search ends at some point.
+constexpr int kCodexReports = 3;
+constexpr qsizetype kCodexLogs = 12;
 constexpr qint64 kTailBytes = 1024 * 1024;
 constexpr qint64 kMaxStateBytes = 32 * 1024 * 1024;
 
@@ -216,17 +218,17 @@ bool AgentLimitReader::usesClaude() const {
     return QFileInfo::exists(folders_.claude) || QFileInfo::exists(folders_.claudeState);
 }
 
-void AgentLimitReader::add(QList<AgentLimit>& limits, const QString& path, const std::function<QList<AgentLimit>(const QString&)>& parse) {
+bool AgentLimitReader::add(QList<AgentLimit>& limits, const QString& path, const std::function<QList<AgentLimit>(const QString&)>& parse, bool onlyGrows) {
     const QFileInfo file(path);
     if (!file.exists()) {
-        return;
+        return false;
     }
     Known& known = known_[path];
     const qint64 modified = file.lastModified().toMSecsSinceEpoch();
     if (known.size != file.size() || known.modified != modified) {
         // 正在改寫時可能讀不到東西，先留著舊的 / While it is being rewritten there may be nothing to read, so the old ones stay for now.
         const QList<AgentLimit> read = parse(path);
-        if (read.isEmpty()) {
+        if (read.isEmpty() && !onlyGrows) {
             known.size = -1;
         } else {
             known = {file.size(), modified, read};
@@ -253,10 +255,12 @@ QList<AgentLimit> AgentLimitReader::read(bool force) {
     QList<UsageSource> logs = findUsageSources(folders_, QLatin1StringView(kCodex));
     const qsizetype newest = std::min(logs.size(), kCodexLogs);
     std::partial_sort(logs.begin(), logs.begin() + newest, logs.end(), [](const UsageSource& a, const UsageSource& b) { return a.modified > b.modified; });
-    for (const UsageSource& log : logs.first(newest)) {
-        add(limits, log.path, &codexTail);
+    int reports = 0;
+    for (qsizetype i = 0; i < newest && reports < kCodexReports; ++i) {
+        reports += add(limits, logs.at(i).path, &codexTail, true) ? 1 : 0;
     }
     return limits;
 }
 
 }  // namespace je
+    return !known.limits.isEmpty();

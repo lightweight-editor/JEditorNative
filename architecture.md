@@ -489,6 +489,10 @@ Agents window can be seen. `core/AgentLogs` knows where each agent keeps them (`
 Crush. To add an agent: a row in `kFormats`, a `LogPlace` and a reader, plus a row in `kAgents` for its process.
 `UsageLog` goes on at the byte where it stopped; databases and rewritten files are read again from the day before the last look, and running
 totals add only the difference. `UsageLedger` keeps the sums in `<config>/agent-usage.json`, so numbers outlive logs that the agents delete. It
+Codex keeps a log open for a whole conversation without a new modification time, and Windows lists an open file with an old size.
+`core/LogState` therefore asks the file itself and takes the time of the last entry, so `UsageSource::modified` can be trusted for every agent.
+The first listing in a process reads the ends of the logs whose time is in doubt (0.23 s of CPU with 1,385 logs), and later ones cost what the folder
+listing costs. Logs that rested for a day are asked once a minute at most.
 holds numbers, model names, days and folders, never text.
 `core/SqliteReader` uses the operating system's SQLite (`winsqlite3`, `libsqlite3`), loaded on first use, so nothing is shipped or linked. It opens
 read-only, and without any lock unless the database is in WAL mode, where readers never hold up the writer: an agent must never fail to write
