@@ -216,6 +216,8 @@ private slots:
         QVERIFY(old.isEnabled());
         QCOMPARE(old.extensions(), QStringList({"html", "md"}));
         QCOMPARE(text("\\Classes\\JEditorNative.File\\shell\\open\\command", {}), QString("\"C:\\編輯器 A\\JEditorNative.exe\" \"%1\""));
+        QCOMPARE(text("\\Classes\\JEditorNative.File\\DefaultIcon", {}), QString("C:\\編輯器 A\\JEditorNative.exe,0"));
+        QCOMPARE(text("\\JEditorNative\\Capabilities", "ApplicationIcon"), QString("C:\\編輯器 A\\JEditorNative.exe,0"));
         QCOMPARE(text("\\RegisteredApplications", "JEditor Native"), base + "\\JEditorNative\\Capabilities");
         QCOMPARE(text("\\JEditorNative\\Capabilities", "ApplicationName"), QString("JEditor Native"));
         QCOMPARE(text("\\JEditorNative\\Capabilities\\FileAssociations", ".md"), QString("JEditorNative.File"));

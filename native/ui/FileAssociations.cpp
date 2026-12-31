@@ -103,7 +103,8 @@ QStringList FileAssociations::extensions() const {
 bool FileAssociations::write(const QStringList& extensions, const QString& description) const {
     const QString progId = QString::fromLatin1(kProgId);
     const QString name = QString::fromLatin1(kApplicationName);
-    const QString icon = u'"' + executable_ + QStringLiteral("\",0");
+    // 不加引號，和其他程式登記的 ApplicationIcon 一致 / Unquoted, like the ApplicationIcon other programs register.
+    const QString icon = executable_ + QStringLiteral(",0");
     const auto file = key(QLatin1StringView(kProgIdKey));
     const auto capabilities = key(QLatin1StringView(kCapabilitiesKey));
     const auto set = [](const std::wstring& path, const wchar_t* value, const QString& text) {
