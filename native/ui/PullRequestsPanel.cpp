@@ -635,23 +635,37 @@ void PullRequestsPanel::loadLog(const PullRequestCheck& check) {
 }
 
 void PullRequestsPanel::loadThreads() {
+    loadThreadPage({}, 1, {});
+}
+
+// 一頁一頁問完才顯示，選取的項目才不會因為後面的頁而跳動 / Shown once every page is there, so that a later page does not move the selection.
+void PullRequestsPanel::loadThreadPage(const QList<ReviewThread>& earlier, int page, const QString& cursor) {
     const PullRequest request = shown_.summary;
     const bool gitLab = forge_ == Forge::GitLab;
-    const QStringList arguments = gitLab ? mergeRequestDiscussionsArguments(request.number) : reviewThreadsArguments(request);
+    const QStringList arguments = gitLab ? mergeRequestDiscussionsArguments(request.number, page) : reviewThreadsArguments(request, cursor);
     if (arguments.isEmpty()) {
         return;
     }
     threads_->showNote(tr("Loading the comments…"));
     run(Slot::Threads, arguments, kMaxPullRequestOutput, kListTimeoutMs,
-        [this, request, gitLab](bool ok, const QByteArray& output, const QString& error) {
+        [this, request, gitLab, earlier, page](bool ok, const QByteArray& output, const QString& error) {
         if (request.number != shown_.summary.number) {
             return;
         }
-        const auto threads = !ok ? std::nullopt : gitLab ? parseDiscussions(output, request.url) : parseReviewThreads(output);
-        if (threads) {
-            showThreads(*threads);
-        } else {
-            threads_->showNote(tr("The line comments could not be loaded: %1").arg(shortError(error)));
+        const auto found = !ok ? std::nullopt : gitLab ? parseDiscussions(output, request.url) : parseReviewThreads(output);
+        const QList<ReviewThread> threads = earlier + (found ? found->threads : QList<ReviewThread>());
+        if (found && found->more && page < kMaxReviewThreadPages) {
+            loadThreadPage(threads, page + 1, found->cursor);
+            return;
+        }
+        if (found || page > 1) {
+            showThreads(threads);
+        }
+        if (!found) {
+            const QString reason = shortError(error);
+            threads_->showNote(page > 1 ? tr("More line comments could not be loaded: %1").arg(reason) : tr("The line comments could not be loaded: %1").arg(reason));
+        } else if (found->more) {
+            threads_->showNote(tr("Only the first comments are shown. Open the request in the browser to see all of them."));
         }
     });
 }

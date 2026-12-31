@@ -17,7 +17,10 @@ namespace je {
 // exactly the same text before it goes to an agent.
 
 inline constexpr qsizetype kMaxJobLog = 1024 * 1024;
-inline constexpr int kMaxReviewThreads = 100;
+/// 一次問多少串，兩家的上限都是 100 / How many conversations to ask for at a time. Both services allow at most 100.
+inline constexpr int kReviewThreadsPerPage = 100;
+/// 再多就停下來，並說明沒有全部列出 / Stops there and says that not all are listed.
+inline constexpr int kMaxReviewThreadPages = 20;
 
 /// 拿掉看不見的字元與控制碼，畫面上看到的就是會交出去的
 /// Removes invisible characters and control codes, so that what is on screen is what will be handed over.
@@ -57,10 +60,18 @@ struct ReviewThread {
     bool operator==(const ReviewThread&) const = default;
 };
 
-QStringList reviewThreadsArguments(const PullRequest& request);
-std::optional<QList<ReviewThread>> parseReviewThreads(const QByteArray& output);
-QStringList mergeRequestDiscussionsArguments(int number);
-std::optional<QList<ReviewThread>> parseDiscussions(const QByteArray& output, const QString& requestUrl);
+/// 一頁的意見；還有下一頁時 more 為真，GitHub 用 cursor 接著問，GitLab 用頁碼
+/// One page of conversations. When more is true another page follows: GitHub goes on from the cursor, GitLab by page number.
+struct ReviewThreadPage {
+    QList<ReviewThread> threads;
+    bool more = false;
+    QString cursor;
+};
+
+QStringList reviewThreadsArguments(const PullRequest& request, const QString& cursor = {});
+std::optional<ReviewThreadPage> parseReviewThreads(const QByteArray& output);
+QStringList mergeRequestDiscussionsArguments(int number, int page = 1);
+std::optional<ReviewThreadPage> parseDiscussions(const QByteArray& output, const QString& requestUrl);
 
 /// 例如 a.py:12-18；整個檔案的意見只有路徑 / For example a.py:12-18, and only the path for a comment on the whole file.
 QString threadPlace(const ReviewThread& thread);

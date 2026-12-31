@@ -104,6 +104,7 @@ private:
     void showComments(const QList<PullRequestComment>& comments);
     void loadLog(const PullRequestCheck& check);
     void loadThreads();
+    void loadThreadPage(const QList<ReviewThread>& earlier, int page, const QString& cursor);
     void showThreads(const QList<ReviewThread>& threads);
     void review(const QList<ReviewThread>& threads);
     void loadFiles(int number);

@@ -17,6 +17,7 @@
 #include <QPlainTextEdit>
 #include <QProcess>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTabWidget>
@@ -165,9 +166,12 @@ elif args[:2] == ['api', 'graphql'] and 'owner=o' in args and 'name=r' in args a
                 'originalStartLine': None, 'diffSide': 'RIGHT', 'comments': {'nodes': [{'author': {'login': author}, 'body': body,
                 'createdAt': '2026-12-02T10:00:00Z', 'url': 'https://github.com/o/r/pull/7#discussion_r%d' % line,
                 'diffHunk': '@@ -1,3 +1,3 @@\n def value():\n-    return 1\n+    return 2'}]}}
-    nodes = [thread('src/app.py', 1, 'octo', 'Old remark', True), thread('src/app.py', 2, 'octo', 'Why two?\u200b'),
-             thread('README.md', 1, 'hubot', 'Typo')]
-    print(json.dumps({'data': {'repository': {'pullRequest': {'reviewThreads': {'nodes': nodes}}}}}))
+    nodes = [thread('src/app.py', 1, 'octo', 'Old remark', True), thread('src/app.py', 2, 'octo', 'Why two?\u200b')]
+    second = 'after=page2' in args
+    if second:
+        nodes = [thread('README.md', 1, 'hubot', 'Typo')]
+    print(json.dumps({'data': {'repository': {'pullRequest': {'reviewThreads': {
+        'pageInfo': {'hasNextPage': not second, 'endCursor': 'page2'}, 'nodes': nodes}}}}}))
 elif args[:2] == ['pr', 'diff'] and '--name-only' in args:
     print('src/app.py')
     print('README.md')
@@ -224,8 +228,16 @@ if args[0] == 'api':
         position = {'new_path': 'src/app.py', 'old_path': 'src/app.py', 'new_line': 2, 'old_line': None,
                     'line_range': {'start': {'new_line': 1}, 'end': {'new_line': 2}}}
         note = {'type': 'DiffNote', 'system': False, 'resolved': False, 'created_at': '2026-12-02T10:00:00.000Z', 'position': position}
+        if end.endswith('&page=2'):
+            if 'JE_FAKE_GLAB_NO_SECOND_PAGE' in os.environ:
+                sys.stderr.write('glab: 502 Bad Gateway (HTTP 502)\n')
+                sys.exit(1)
+            side = {'line_code': 'ab12_2_2', 'type': 'old', 'old_line': 2, 'new_line': None}
+            gone = dict(position, new_line=None, old_line=2, line_range={'start': side, 'end': side})
+            print(json.dumps([{'id': 'c', 'notes': [dict(note, id=33, body='Still needed?', author={'username': 'octo'}, position=gone)]}]))
+            sys.exit(0)
         print(json.dumps([
-            {'id': 'a', 'notes': [{'id': 30, 'type': None, 'body': 'Looks good', 'author': {'username': 'octo'}, 'position': None}]},
+            {'id': 'a', 'notes': [{'id': 30, 'type': None, 'body': 'Looks good', 'author': {'username': 'octo'}, 'position': None}]}] * 99 + [
             {'id': 'b', 'notes': [dict(note, id=31, body='Why two?', author={'username': 'octo'}),
                                   dict(note, id=32, body='Because.', author={'username': 'me'})]}]))
     else:
@@ -551,8 +563,9 @@ private slots:
         QSignalSpy reviewed(&panel, &je::PullRequestsPanel::reviewRequested);
         panel.show();
         auto* threads = panel.findChild<QTreeWidget*>("pullRequestThreads");
-        QTRY_COMPARE_WITH_TIMEOUT(threads->topLevelItemCount(), 1, kTimeoutMs);
+        QTRY_COMPARE_WITH_TIMEOUT(threads->topLevelItemCount(), 2, kTimeoutMs);
         QCOMPARE(threads->topLevelItem(0)->text(0), QString("src/app.py:1-2"));
+        QCOMPARE(threads->topLevelItem(1)->text(0), QString("src/app.py:2"));
         QVERIFY(panel.findChild<QPlainTextEdit*>("pullRequestThreadText")->toPlainText().contains("comments on !7 (branch parser)"));
         // 目前就在那個分支上，可以放進審查 / That branch is checked out, so they can go into the review.
         panel.findChild<QPushButton*>("reviewThreads")->click();
@@ -564,6 +577,15 @@ private slots:
         auto* tabs = panel.findChild<QTabWidget*>();
         tabs->setCurrentIndex(3);
         QTRY_COMPARE_WITH_TIMEOUT(panel.findChild<QPlainTextEdit*>("pullRequestLog")->toPlainText(), QString("flake8 .\nE501 line too long"), kTimeoutMs);
+
+        // 後面的頁讀不到時，讀到的照樣列出，也說明還有 / When a later page fails, what was read is listed and the rest is mentioned.
+        qputenv("JE_FAKE_GLAB_NO_SECOND_PAGE", "1");
+        const auto restore = qScopeGuard([] { qunsetenv("JE_FAKE_GLAB_NO_SECOND_PAGE"); });
+        je::PullRequestsPanel partial(&repository, {}, {python, script});
+        partial.show();
+        QTRY_COMPARE_WITH_TIMEOUT(partial.findChild<QTreeWidget*>("pullRequestThreads")->topLevelItemCount(), 1, kTimeoutMs);
+        const auto labels = partial.findChildren<QLabel*>();
+        QVERIFY(std::any_of(labels.begin(), labels.end(), [](const QLabel* label) { return label->text().startsWith("More line comments could not be loaded"); }));
     }
 
     // 只在測試自己建立的暫存倉庫裡動作；替身 gh 由 JEDITOR_TEST_PYTHON 執行

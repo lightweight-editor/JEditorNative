@@ -3,6 +3,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QtTest>
 
 namespace {
@@ -22,7 +23,7 @@ QJsonObject remark(const QJsonObject& fields, const QString& hunk, const QString
 QList<je::ReviewThread> parse(const QJsonArray& threads) {
     const QJsonObject request{{"reviewThreads", QJsonObject{{"nodes", threads}}}};
     const QJsonObject answer{{"data", QJsonObject{{"repository", QJsonObject{{"pullRequest", request}}}}}};
-    return je::parseReviewThreads(QJsonDocument(answer).toJson()).value_or(QList<je::ReviewThread>());
+    return je::parseReviewThreads(QJsonDocument(answer).toJson()).value_or(je::ReviewThreadPage()).threads;
 }
 
 // 新檔案的 1–4 行是 one、two、three、four；two 取代了 old / Lines 1-4 of the new file; "two" replaced "old".
@@ -149,7 +150,57 @@ private slots:
         QVERIFY(!je::parseReviewThreads(error));
         QVERIFY(!je::parseReviewThreads("not json"));
         QVERIFY(!je::parseDiscussions(error, {}));
-        QVERIFY(je::parseDiscussions("[]", {})->isEmpty());
+        QVERIFY(je::parseDiscussions("[]", {})->threads.isEmpty());
+    }
+
+    void pagesFollowEachOther() {
+        je::PullRequest request;
+        request.number = 7;
+        request.url = "https://github.com/o/r/pull/7";
+        QVERIFY(je::reviewThreadsArguments(request).filter(QRegularExpression("^after=")).isEmpty());
+        QCOMPARE(je::reviewThreadsArguments(request, "Y3Vyc29y").last(), QString("after=Y3Vyc29y"));
+        const auto page = [](const QByteArray& info) {
+            return je::parseReviewThreads(R"({"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":)" + info + R"(,"nodes":[]}}}}})");
+        };
+        QVERIFY(page(R"({"hasNextPage":true,"endCursor":"abc"})")->more);
+        QCOMPARE(page(R"({"hasNextPage":true,"endCursor":"abc"})")->cursor, QString("abc"));
+        QVERIFY(!page(R"({"hasNextPage":false,"endCursor":"abc"})")->more);
+        QVERIFY(!page(R"({"hasNextPage":true,"endCursor":null})")->more);
+        // GitLab 沒有說還有沒有，滿一頁就再問 / GitLab does not say whether there is more, so a full page leads to the next.
+        QVERIFY(je::mergeRequestDiscussionsArguments(7).last().endsWith("&page=1"));
+        QVERIFY(je::mergeRequestDiscussionsArguments(7, 3).last().endsWith("&page=3"));
+        QJsonArray discussions;
+        for (int i = 1; i < je::kReviewThreadsPerPage; ++i) {
+            discussions.append(QJsonObject{{"notes", QJsonArray{QJsonObject{{"id", i}, {"type", QJsonValue()}}}}});
+        }
+        QVERIFY(!je::parseDiscussions(QJsonDocument(discussions).toJson(), {})->more);
+        discussions.append(discussions.first());
+        QVERIFY(je::parseDiscussions(QJsonDocument(discussions).toJson(), {})->more);
+    }
+
+    // GitLab 說的是舊檔案的行號，審查要新檔案裡的位置 / GitLab gives the line of the old file, and the review needs the place in the new one.
+    void deletedLinesOfGitLabFindTheirPlace() {
+        const auto thread = [](const QJsonObject& range) {
+            QJsonObject position{{"old_path", "old.py"}, {"new_path", "new.py"}, {"old_line", 27}, {"new_line", QJsonValue()}};
+            if (!range.isEmpty()) {
+                position.insert("line_range", range);
+            }
+            const QJsonObject note{{"id", 5}, {"type", "DiffNote"}, {"body", "Why?"}, {"author", QJsonObject{{"username", "octo"}}}, {"position", position}};
+            return je::parseDiscussions(QJsonDocument(QJsonArray{QJsonObject{{"notes", QJsonArray{note}}}}).toJson(), "https://x")->threads.value(0);
+        };
+        const auto side = [](int oldLine) {
+            return QJsonObject{{"line_code", QStringLiteral("588440f66559714280628a4f9799f0c4eb880a4a_%1_25").arg(oldLine)}, {"type", "old"},
+                               {"old_line", oldLine}, {"new_line", QJsonValue()}};
+        };
+        const je::ReviewThread one = thread({{"start", side(27)}, {"end", side(27)}});
+        QVERIFY(one.deletedLine);
+        QCOMPARE(je::threadPlace(one), QString("new.py:25"));
+        QCOMPARE(thread({{"start", side(26)}, {"end", side(27)}}).lines, 2);
+        // 不知道位置時放在整個檔案，不猜 / Without a known place it goes to the whole file, and nothing is guessed.
+        for (const je::ReviewThread& unknown : {thread({}), thread({{"end", QJsonObject{{"line_code", "nonsense"}}}}), thread({{"end", side(30)}})}) {
+            QCOMPARE(je::threadPlace(unknown), QString("new.py"));
+            QVERIFY(!unknown.deletedLine);
+        }
     }
 
     void commentsForTheReviewKeepTheirOrigin() {

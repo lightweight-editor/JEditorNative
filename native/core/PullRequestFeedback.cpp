@@ -224,29 +224,38 @@ QString failedCheckText(const PullRequest& request, const QString& number, const
 }
 
 // 是否已解決只有 GraphQL 說得出來 / Only GraphQL tells whether a conversation is resolved.
-QStringList reviewThreadsArguments(const PullRequest& request) {
+QStringList reviewThreadsArguments(const PullRequest& request, const QString& cursor) {
     const Repository repository = repositoryOf(request);
     if (repository.name.isEmpty()) {
         return {};
     }
     const QString query = QStringLiteral(
-        "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:%1){nodes{"
-        "isResolved isOutdated path line startLine originalLine originalStartLine diffSide "
-        "comments(first:%2){nodes{author{login} body createdAt url diffHunk}}}}}}}").arg(kMaxReviewThreads).arg(kMaxThreadComments);
+        "query($owner:String!,$name:String!,$number:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$number){"
+        "reviewThreads(first:%1,after:$after){pageInfo{hasNextPage endCursor} nodes{isResolved isOutdated path line startLine originalLine originalStartLine diffSide "
+        "comments(first:%2){nodes{author{login} body createdAt url diffHunk}}}}}}}").arg(kReviewThreadsPerPage).arg(kMaxThreadComments);
     // -f 的值一律當成文字，-F 會把 @ 開頭的當成檔名 / -f takes every value as text; -F would read one that starts with @ from a file.
-    return {QStringLiteral("api"), QStringLiteral("graphql"), QStringLiteral("--hostname"), repository.host, QStringLiteral("-f"), QStringLiteral("owner=") + repository.owner,
-            QStringLiteral("-f"), QStringLiteral("name=") + repository.name, QStringLiteral("-F"), QStringLiteral("number=%1").arg(request.number),
-            QStringLiteral("-f"), QStringLiteral("query=") + query};
+    QStringList arguments{QStringLiteral("api"), QStringLiteral("graphql"), QStringLiteral("--hostname"), repository.host,
+                          QStringLiteral("-f"), QStringLiteral("owner=") + repository.owner, QStringLiteral("-f"), QStringLiteral("name=") + repository.name,
+                          QStringLiteral("-F"), QStringLiteral("number=%1").arg(request.number), QStringLiteral("-f"), QStringLiteral("query=") + query};
+    // 沒有給的變數是 null，也就是從頭開始 / A variable that is not given is null, which means from the start.
+    if (!cursor.isEmpty()) {
+        arguments << QStringLiteral("-f") << QStringLiteral("after=") + cursor;
+    }
+    return arguments;
 }
 
-std::optional<QList<ReviewThread>> parseReviewThreads(const QByteArray& output) {
+std::optional<ReviewThreadPage> parseReviewThreads(const QByteArray& output) {
     const auto document = readJson(output);
     const QJsonValue request = document ? document->object().value("data").toObject().value("repository").toObject().value("pullRequest") : QJsonValue();
     if (!request.isObject()) {
         return std::nullopt;
     }
-    QList<ReviewThread> threads;
-    for (const auto& value : request.toObject().value("reviewThreads").toObject().value("nodes").toArray()) {
+    const QJsonObject found = request.toObject().value("reviewThreads").toObject();
+    const QJsonObject position = found.value("pageInfo").toObject();
+    ReviewThreadPage page;
+    page.cursor = position.value("endCursor").toString();
+    page.more = position.value("hasNextPage").toBool() && !page.cursor.isEmpty();
+    for (const auto& value : found.value("nodes").toArray()) {
         const QJsonObject object = value.toObject();
         ReviewThread thread;
         thread.path = object.value("path").toString();
@@ -269,21 +278,42 @@ std::optional<QList<ReviewThread>> parseReviewThreads(const QByteArray& output) 
         if (thread.line > 0 && hunk.startsWith(QLatin1String("@@"))) {
             readHunkEnd(hunk, thread);
         }
-        threads.append(thread);
+        page.threads.append(thread);
     }
-    return threads;
+    return page;
 }
 
-QStringList mergeRequestDiscussionsArguments(int number) {
-    return {QStringLiteral("api"), QStringLiteral("projects/:fullpath/merge_requests/%1/discussions?per_page=%2").arg(number).arg(kMaxReviewThreads)};
+QStringList mergeRequestDiscussionsArguments(int number, int page) {
+    return {QStringLiteral("api"), QStringLiteral("projects/:fullpath/merge_requests/%1/discussions?per_page=%2&page=%3").arg(number).arg(kReviewThreadsPerPage).arg(page)};
 }
 
-std::optional<QList<ReviewThread>> parseDiscussions(const QByteArray& output, const QString& requestUrl) {
+namespace {
+
+/// GitLab 說刪除的行在舊檔案第幾行；審查要的是它在新檔案裡的位置，也就是刪除之後的那一行。
+/// 位置寫在 line_code（<路徑雜湊>_<舊行>_<新行>）裡；沒有附上時放在整個檔案，不猜行號
+/// GitLab gives the line of the old file for a deleted line, while the review wants its place in the new file: the line behind the deletion. It is
+/// in the line_code, <hash of the path>_<old line>_<new line>. Without one the comment goes to the whole file instead of to a guessed line.
+void placeDeletedLine(const QJsonObject& position, ReviewThread& thread) {
+    static const QRegularExpression code(QStringLiteral("^[0-9a-f]+_(\\d+)_(\\d+)$"));
+    const QJsonObject range = position.value("line_range").toObject();
+    const int oldLine = position.value("old_line").toInt();
+    const QRegularExpressionMatch match = code.match(range.value("end").toObject().value("line_code").toString());
+    thread.path = position.value("new_path").toString(position.value("old_path").toString());
+    thread.deletedLine = match.hasMatch() && match.captured(1).toInt() == oldLine;
+    thread.line = thread.deletedLine ? std::max(1, match.captured(2).toInt()) : 0;
+    const int first = range.value("start").toObject().value("old_line").toInt(oldLine);
+    thread.lines = thread.deletedLine ? std::max(1, oldLine - first + 1) : 1;
+}
+
+}  // namespace
+
+std::optional<ReviewThreadPage> parseDiscussions(const QByteArray& output, const QString& requestUrl) {
     const auto document = readJson(output);
     if (!document || !document->isArray()) {
         return std::nullopt;
     }
-    QList<ReviewThread> threads;
+    ReviewThreadPage page;
+    page.more = document->array().size() >= kReviewThreadsPerPage;
     for (const auto& value : document->array()) {
         const QJsonArray notes = value.toObject().value("notes").toArray();
         const QJsonObject first = notes.first().toObject();
@@ -292,12 +322,15 @@ std::optional<QList<ReviewThread>> parseDiscussions(const QByteArray& output, co
             continue;
         }
         ReviewThread thread;
-        thread.deletedLine = position.value("new_line").isNull() && !position.value("old_line").isNull();
-        thread.path = position.value(thread.deletedLine ? "old_path" : "new_path").toString();
-        const int line = position.value(thread.deletedLine ? "old_line" : "new_line").toInt();
-        const int start = thread.deletedLine ? line : position.value("line_range").toObject().value("start").toObject().value("new_line").toInt(line);
-        thread.line = std::max(line > 0 ? 1 : 0, std::min(start, line));
-        thread.lines = std::max(1, line - thread.line + 1);
+        if (position.value("new_line").toInt() == 0 && position.value("old_line").toInt() > 0) {
+            placeDeletedLine(position, thread);
+        } else {
+            thread.path = position.value("new_path").toString();
+            const int line = position.value("new_line").toInt();
+            const int start = position.value("line_range").toObject().value("start").toObject().value("new_line").toInt(line);
+            thread.line = std::max(line > 0 ? 1 : 0, std::min(start, line));
+            thread.lines = std::max(1, line - thread.line + 1);
+        }
         thread.resolved = first.value("resolved").toBool();
         thread.url = QStringLiteral("%1#note_%2").arg(requestUrl).arg(first.value("id").toInteger());
         for (const auto& note : notes) {
@@ -306,10 +339,10 @@ std::optional<QList<ReviewThread>> parseDiscussions(const QByteArray& output, co
             }
         }
         if (isProjectPath(thread.path)) {
-            threads.append(thread);
+            page.threads.append(thread);
         }
     }
-    return threads;
+    return page;
 }
 
 QString threadPlace(const ReviewThread& thread) {
