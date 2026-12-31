@@ -52,13 +52,16 @@ private slots:
         constexpr int kSpanMs = 3000;
         QElapsedTimer timer;
         timer.start();
-        while (!timer.hasExpired(kSpanMs)) {
+        // 休息的時間跟著上一次讀取花的時間走，慢的電腦上可能比這段時間還長，所以至少等到讀過一次
+        // The rest follows from how long the last reading took and can outlast the span on a slow computer, so wait for one reading at least.
+        constexpr int kLongestMs = je::GitRepository::kLongestRestMs + kGitTimeoutMs;
+        while (!timer.hasExpired(kSpanMs) || (read.isEmpty() && !timer.hasExpired(kLongestMs))) {
             repository.scheduleQuietRefresh();
             QTest::qWait(10);
         }
         // 會讀，但每次之間至少隔著延遲 / It is read, with at least the delay in between.
         QVERIFY(!read.isEmpty());
-        QVERIFY2(read.size() <= kSpanMs / je::GitRepository::kRefreshDelayMs, qPrintable(QString::number(read.size())));
+        QVERIFY2(read.size() <= timer.elapsed() / je::GitRepository::kRefreshDelayMs, qPrintable(QString::number(read.size())));
         read.clear();
         repository.scheduleQuietRefresh();
         repository.scheduleRefresh();
