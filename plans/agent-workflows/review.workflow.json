@@ -1,0 +1,28 @@
+{
+  "format": "jeditor-workflow/1",
+  "id": "refund-review",
+  "name": "請另一位代理複查退款",
+  "inputs": [
+    { "id": "focus", "label": "這次最擔心哪個情境？" }
+  ],
+  "steps": [
+    {
+      "id": "review",
+      "kind": "handoff",
+      "goal": "只讀複查退款邏輯。特別檢查 {{input.focus}}。",
+      "role": "review",
+      "scope": ["billing.py", "test_order.py"],
+      "criteria": [
+        { "id": "coverage", "text": "指出現有測試是否涵蓋兩位顧客先後交易，附檔案位置。" }
+      ]
+    },
+    {
+      "id": "tests",
+      "kind": "check",
+      "goal": "在整合樹重跑完整測試。",
+      "needs": ["review"],
+      "mode": "full",
+      "slot": "refund-tests"
+    }
+  ]
+}

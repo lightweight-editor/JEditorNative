@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>退款修正與驗收 · 工作流程提案</title>
+<style>
+:root {
+  color-scheme: dark;
+  --back: #10141a;
+  --panel: #191f28;
+  --line: #354251;
+  --light: #e9eef6;
+  --soft: #b2bece;
+  --accent: #71dec8;
+  --selected: #183933;
+  --warn: #ffca84;
+  --error: #ffaaa3;
+}
+* { box-sizing: border-box }
+body {
+  margin: 0;
+  background: var(--back);
+  color: var(--light);
+  font: 16px/1.68 "Segoe UI", "Microsoft JhengHei UI", sans-serif;
+  overflow-wrap: anywhere;
+}
+main { max-width: 1050px; margin: auto; padding: 42px 26px }
+header, footer, .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px }
+h1, h2, h3, p { margin: 0 }
+h1 { font-size: clamp(25px, 4vw, 36px); letter-spacing: .02em; font-weight: 650; margin: 6px 0 }
+h2 { font-size: 21px }
+h3 { font-size: 16px }
+p, footer, small { color: var(--soft) }
+small, footer, .tag { font-size: 14px }
+a { color: var(--accent); text-underline-offset: 4px }
+code, .num { font: .93em/1.6 Consolas, monospace }
+.num { color: var(--accent); margin-right: 12px }
+.tag { border: 1px solid var(--line); border-radius: 4px; padding: 4px 10px }
+.good { color: var(--accent) }
+.warn { color: var(--warn) }
+.bad { color: var(--error) }
+fieldset { padding: 0; border: 0; margin: 0; min-width: 0 }
+legend { padding: 0; font-weight: 600; margin-bottom: 10px }
+nav { display: grid; grid-template-columns: repeat(4, 1fr); margin: 26px 0 0; gap: 4px }
+label { display: block; cursor: pointer }
+nav label { padding: 14px 18px; color: var(--soft); border-bottom: 3px solid transparent; font-weight: 600 }
+nav label:hover, .choices label:hover { background: #273747 }
+nav input:checked + label { background: var(--panel); border-color: var(--accent); color: var(--light) }
+.sr, nav input, .choices input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+}
+input:focus-visible + label, a:focus-visible, summary:focus-visible { outline: 2px solid var(--warn); outline-offset: 2px }
+article { background: var(--panel); border: 1px solid var(--line); border-radius: 0 0 8px 8px; padding: 26px }
+article > p { margin-top: 4px }
+article, .case { display: none }
+main:has(#view1:checked) #import, main:has(#view2:checked) #assign,
+main:has(#view3:checked) #resume, main:has(#view4:checked) #verify,
+article:has(.first:checked) .a, article:has(.second:checked) .b,
+article:has(.third:checked) .c { display: block }
+.split { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 24px; margin-top: 24px }
+.choices { display: grid; gap: 8px }
+.choices label { border: 1px solid var(--line); border-radius: 5px; padding: 12px 16px }
+.choices small { display: block; margin-top: 3px }
+.choices input:checked + label { background: var(--selected); border-color: var(--accent) }
+.choices input:checked + label b { color: var(--accent) }
+.case { background: var(--back); padding: 20px; border-radius: 6px }
+.case h3 { margin: 8px 0; font-size: 19px }
+.case p + p, details { margin-top: 14px }
+.case .next { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 14px; color: var(--light) }
+summary { cursor: pointer; color: var(--accent) }
+details p { padding: 8px 0 }
+footer { margin-top: 22px; gap: 16px }
+@media (max-width: 720px) {
+  main { padding: 18px 14px }
+  .split { grid-template-columns: 1fr; gap: 14px; margin-top: 14px }
+  .choices label { padding: 9px 12px }
+  article, .case { padding: 16px }
+  nav { grid-template-columns: 1fr 1fr; margin-top: 18px }
+  nav label { padding: 10px 8px }
+  .num { margin-right: 6px }
+}
+@supports not selector(:has(*)) {
+  article, .case { display: block; margin-top: 14px }
+  nav, .choices, legend { display: none }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <span class="good">JEditor Native　/　代理協作提案</span>
+    <span class="tag">離線示意 · 不會執行或傳送資料</span>
+  </header>
+  <h1>退款修正與驗收</h1>
+  <p>選一個階段，再切換情境。查看哪些工作可以繼續，哪些需要你確認。</p>
+  <nav aria-label="流程階段">
+    <input type="radio" name="stage" id="view1" aria-controls="import" checked>
+    <label for="view1"><span class="num">01</span>匯入來源</label>
+    <input type="radio" name="stage" id="view2" aria-controls="assign">
+    <label for="view2"><span class="num">02</span>分別交辦</label>
+    <input type="radio" name="stage" id="view3" aria-controls="resume">
+    <label for="view3"><span class="num">03</span>中斷接手</label>
+    <input type="radio" name="stage" id="view4" aria-controls="verify">
+    <label for="view4"><span class="num">04</span>整合驗收</label>
+  </nav>
+  <article id="import">
+    <h2>哪些內容能帶進這次工作？</h2>
+    <p>先看來源與轉換結果。檔案中的命令、工具權限和完成紀錄不會沿用。</p>
+    <div class="split">
+      <fieldset>
+        <legend>切換來源</legend>
+        <div class="choices">
+          <input type="radio" name="import" id="import1" class="first" aria-controls="import-1" checked>
+          <label for="import1"><b>自己的清單</b><small>Markdown、YAML 或 JSON</small></label>
+          <input type="radio" name="import" id="import2" class="second" aria-controls="import-2">
+          <label for="import2"><b>代理使用的規則</b><small>AGENTS.md、SKILL.md 或指令檔</small></label>
+          <input type="radio" name="import" id="import3" class="third" aria-controls="import-3">
+          <label for="import3"><b>既有檢查</b><small>腳本、CLI 或 CI 工作</small></label>
+        </div>
+      </fieldset>
+      <section class="case a" id="import-1" aria-labelledby="import1-title">
+        <small class="good">可帶入 · 4 步</small>
+        <h3 id="import1-title">兩份交辦，一次整合，一項重驗</h3>
+        <p>甲修正幣別快取，乙補隔離測試。兩份成果都核對後，才能採用選段並重跑原順序。</p>
+        <details><summary>查看退款範例的相依關係</summary><p><code>cache</code> 和 <code>regression</code> 可並行。<code>adopt</code> 等兩者完成，<code>reproduce</code> 等待 <code>adopt</code>。</p></details>
+        <p class="next">下一步先核對兩份工作範圍，再指定本機測試組態。</p>
+      </section>
+      <section class="case b" id="import-2" aria-labelledby="import2-title">
+        <small class="warn">待決定 · 適用範圍</small>
+        <h3 id="import2-title">只把選定的條文加入草稿</h3>
+        <p>「保留使用者及其他任務的工作」可以放進整合時的核對清單。設定工具權限或推送的段落不會轉成操作。</p>
+        <p class="next">下一步選擇適用的步驟，核對會出現在草稿裡的文字。</p>
+      </section>
+      <section class="case c" id="import-3" aria-labelledby="import3-title">
+        <small class="warn">待配對 · refund-tests</small>
+        <h3 id="import3-title">需要一份本機 pytest 組態</h3>
+        <p>CI 中的測試名稱可供配對。執行環境、條件、矩陣和憑證都未移植。本機結果無法證明整套 CI 通過。</p>
+        <p class="next">下一步核對本機組態與前置工作，決定哪些差異必須另外驗證。</p>
+      </section>
+    </div>
+  </article>
+  <article id="assign">
+    <h2>這一份交給誰？</h2>
+    <p>兩位接手者各用一棵工作樹。每人只收到自己負責的要求。</p>
+    <div class="split">
+      <fieldset>
+        <legend>切換接收狀態</legend>
+        <div class="choices">
+          <input type="radio" name="assign" id="assign1" class="first" aria-controls="assign-1" checked>
+          <label for="assign1"><b>甲 · 修正幣別快取</b><small>cache · billing.py</small></label>
+          <input type="radio" name="assign" id="assign2" class="second" aria-controls="assign-2">
+          <label for="assign2"><b>乙 · 等待核准</b><small>regression · test_order.py</small></label>
+          <input type="radio" name="assign" id="assign3" class="third" aria-controls="assign-3">
+          <label for="assign3"><b>兩份工作範圍重疊</b><small>甲和乙都要求修改 billing.py</small></label>
+        </div>
+      </fieldset>
+      <section class="case a" id="assign-1" aria-labelledby="assign1-title">
+        <small class="good">草稿可供核對</small>
+        <h3 id="assign1-title">甲只改 billing.py</h3>
+        <p>核對 <code>cache</code> 的接收回合與檢查點。測試檔已指定給乙，兩份分工都需確認範圍約定。</p>
+        <details><summary>預覽甲的草稿</summary><p>讓幣別快取依顧客分開。只改 <code>billing.py</code>，保留 <code>test_order.py</code>。另一位顧客使用 JPY 後，demo-17 的退款仍應為 TWD。</p></details>
+        <p class="next">下一步由人在甲的視窗核對草稿。貼入後仍需自己按 Enter。</p>
+      </section>
+      <section class="case b" id="assign-2" aria-labelledby="assign2-title">
+        <small class="warn">暫停貼入 · 甲的收據保留</small>
+        <h3 id="assign2-title">乙的終端機正在等人確認</h3>
+        <p>這時貼入測試要求可能干擾原本的核准。流程保留乙的草稿，取消乙的交辦也不影響甲。</p>
+        <p class="next">下一步回到乙的終端機處理原請求，重新核對回合後再決定是否貼入。</p>
+      </section>
+      <section class="case c" id="assign-3" aria-labelledby="assign3-title">
+        <small class="bad">需先協調 · 一項衝突</small>
+        <h3 id="assign3-title">目前沒有唯一的主改者</h3>
+        <p>若由甲改實作，乙只需新增測試，就把 <code>billing.py</code> 列為乙的保護路徑。兩人都要改時，先約定順序。</p>
+        <p class="next">下一步確認新範圍。若已交辦，另外向原接收者傳達變更。</p>
+      </section>
+    </div>
+  </article>
+  <article id="resume">
+    <h2>重開時該從哪裡接手？</h2>
+    <p>交辦的實際結果、保存的進度和代理的回覆有時會不同。</p>
+    <div class="split">
+      <fieldset>
+        <legend>切換中斷情境</legend>
+        <div class="choices">
+          <input type="radio" name="resume" id="resume1" class="first" aria-controls="resume-1" checked>
+          <label for="resume1"><b>貼入後立刻關窗</b><small>留下準備紀錄，結果不明</small></label>
+          <input type="radio" name="resume" id="resume2" class="second" aria-controls="resume-2">
+          <label for="resume2"><b>乙交回一半，由我接手</b><small>原回覆仍屬於乙</small></label>
+          <input type="radio" name="resume" id="resume3" class="third" aria-controls="resume-3">
+          <label for="resume3"><b>找不到原始交接檔</b><small>同名檔案的內容已改變</small></label>
+        </div>
+      </fieldset>
+      <section class="case a" id="resume-1" aria-labelledby="resume1-title">
+        <small class="warn">結果待核對 · 不自動重送</small>
+        <h3 id="resume1-title">先查乙是否收到工作</h3>
+        <p>上次只來得及保存嘗試紀錄。文字可能已在終端機，也可能尚未貼入。缺少結果時不會建立成功收據。</p>
+        <p class="next">下一步回原會話核對。確認沒有交付後，才能另開一次嘗試。</p>
+      </section>
+      <section class="case b" id="resume-2" aria-labelledby="resume2-title">
+        <small class="good">已保留先前回覆</small>
+        <h3 id="resume2-title">只接手未完成的測試條件</h3>
+        <p>乙已指出修正前的失敗位置。你決定自己補完測試，仍須重新核對接手範圍、必要環境和下游結果。</p>
+        <p class="next">下一步確認接手。原回覆不會替你完成新一輪驗收。</p>
+      </section>
+      <section class="case c" id="resume-3" aria-labelledby="resume3-title">
+        <small class="bad">無法配對 · 保留舊紀錄</small>
+        <h3 id="resume3-title">檔名相同仍須重新核對</h3>
+        <p>目前的內容摘要與上次不同。舊項目編號和收據不能用來確認這一份工作。</p>
+        <p class="next">下一步尋回原檔並重新綁定證據，或另開新版工作。</p>
+      </section>
+    </div>
+  </article>
+  <article id="verify">
+    <h2>現在可以接受修正嗎？</h2>
+    <p>在 integration 核對同一組態和現版存檔內容。這裡假設其他審查條件均已符合。</p>
+    <div class="split">
+      <fieldset>
+        <legend>切換本機證據</legend>
+        <div class="choices">
+          <input type="radio" name="verify" id="verify1" class="first" aria-controls="verify-1" checked>
+          <label for="verify1"><b>只有退款單案通過</b><small>完整順序仍未確認</small></label>
+          <input type="radio" name="verify" id="verify2" class="second" aria-controls="verify-2">
+          <label for="verify2"><b>原順序與整批都通過</b><small>已核對變更的測試檔</small></label>
+          <input type="radio" name="verify" id="verify3" class="third" aria-controls="verify-3">
+          <label for="verify3"><b>通過後出現新反例</b><small>最新一次退款仍失敗</small></label>
+        </div>
+      </fieldset>
+      <section class="case a" id="verify-1" aria-labelledby="verify1-title">
+        <small class="warn">缺少證據 · 暫不能接受</small>
+        <h3 id="verify1-title">單跑沒有重現原問題</h3>
+        <p>原先只跑退款會通過，先跑幣別再跑退款才失敗。即使單案已通過，仍要核對兩個節點的實際執行順序。</p>
+        <p class="next">下一步依序跑 test_currency 和 test_refund[demo-17]，再執行完整組態。</p>
+      </section>
+      <section class="case b" id="verify-2" aria-labelledby="verify2-title">
+        <small class="good">可交由人驗收</small>
+        <h3 id="verify2-title">兩項修改合併後三案通過</h3>
+        <p>修正前確認過同序失敗。現版同序重跑兩案通過，整批三案也通過。此後沒有較新的反例。</p>
+        <p class="next">下一步由人決定是否接受。儲存前再核對一次版本和證據。</p>
+      </section>
+      <section class="case c" id="verify-3" aria-labelledby="verify3-title">
+        <small class="bad">需要重驗 · 暫不能接受</small>
+        <h3 id="verify3-title">先前通過的結果已不足</h3>
+        <p>較新的執行再次出現同一個目標失敗。舊的通過紀錄仍可查看，但不能用來關閉這次工作。</p>
+        <p class="next">下一步打開最新報告，決定要退回哪個條件，修正後再重驗。</p>
+      </section>
+    </div>
+  </article>
+  <footer>
+    <span>本頁為情境示意。各選項切換的是範例資料。</span>
+    <a href="../../AGENT_WORKFLOW_IMPORT_PLAN.md">完整提案</a>
+    <a href="format.md">匯入規則</a>
+    <a href="refund.workflow.yaml">退款範例</a>
+  </footer>
+</main>
+</body>
+</html>

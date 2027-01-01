@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "JEditor Native 可攜工作流程 v1 草案",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "id", "name", "steps"],
+  "properties": {
+    "format": { "const": "jeditor-workflow/1" },
+    "id": { "$ref": "#/$defs/id" },
+    "name": { "$ref": "#/$defs/text", "maxLength": 120 },
+    "inputs": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "label"],
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "label": { "$ref": "#/$defs/text", "maxLength": 120 }
+        }
+      }
+    },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "items": { "$ref": "#/$defs/step" }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,47}$",
+      "not": { "pattern": "[\\r\\n]" }
+    },
+    "text": {
+      "type": "string",
+      "pattern": "\\S",
+      "not": { "pattern": "[\\u0000-\\u001f\\u007f-\\u009f\\u2028-\\u202e\\u2066-\\u2069]" },
+      "maxLength": 1024
+    },
+    "criterion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "text"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "text": { "$ref": "#/$defs/text" }
+      }
+    },
+    "step": {
+      "type": "object",
+      "unevaluatedProperties": false,
+      "required": ["id", "kind", "goal"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "goal": { "$ref": "#/$defs/text" },
+        "needs": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/id" },
+          "uniqueItems": true,
+          "maxItems": 16
+        }
+      },
+      "oneOf": [
+        {
+          "properties": { "kind": { "const": "manual" } }
+        },
+        {
+          "required": ["role", "scope", "criteria"],
+          "properties": {
+            "kind": { "const": "handoff" },
+            "role": { "enum": ["fix", "test", "review"] },
+            "scope": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/text" },
+              "uniqueItems": true,
+              "minItems": 1,
+              "maxItems": 32
+            },
+            "criteria": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/criterion" },
+              "minItems": 1,
+              "maxItems": 32
+            }
+          }
+        },
+        {
+          "required": ["slot", "mode"],
+          "properties": {
+            "kind": { "const": "check" },
+            "slot": { "$ref": "#/$defs/id" },
+            "mode": { "enum": ["local", "full"] }
+          }
+        },
+        {
+          "required": ["slot", "mode", "order", "target"],
+          "properties": {
+            "kind": { "const": "check" },
+            "slot": { "$ref": "#/$defs/id" },
+            "mode": { "const": "ordered" },
+            "order": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/text" },
+              "minItems": 1,
+              "maxItems": 50
+            },
+            "target": { "type": "integer", "minimum": 1, "maximum": 50 }
+          }
+        }
+      ]
+    }
+  }
+}
