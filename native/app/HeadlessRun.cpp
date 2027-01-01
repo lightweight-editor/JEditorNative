@@ -10,6 +10,8 @@
 #include "ui/RunJobs.h"
 #include "ui/SharedDebug.h"
 
+#include <QDir>
+#include <QFileInfo>
 #include <QFutureWatcher>
 #include <QJsonDocument>
 #include <QTimer>
@@ -26,9 +28,31 @@ namespace {
 
 constexpr int kMaxSessions = 8;
 constexpr qsizetype kOutputTail = 16 * 1024;
-// 比偵錯轉接器的停止期限稍長，讓它先終止被偵錯的程序。
-// Give the debug adapter time to terminate its process before the server exits.
-constexpr int kShutdownMs = 5000;
+constexpr int kExitGraceMs = 2000;
+constexpr int kShutdownMs = DebugSession::kStopTimeoutMs + kExitGraceMs;
+
+bool localConfiguration(const RunConfig& config, const McpRunProject& project) {
+    const auto cwd = config.workingDirectory.isEmpty() ? project.root : project.resolve(config.workingDirectory);
+    if (cwd.isEmpty() || !QFileInfo(cwd).isDir() || (!config.envFile.isEmpty() && project.resolve(config.envFile).isEmpty())) {
+        return false;
+    }
+    for (const auto& task : config.beforeLaunch) {
+        if (!task.workingDirectory.isEmpty() && project.resolve(task.workingDirectory).isEmpty()) {
+            return false;
+        }
+    }
+    if (config.kind == RunConfig::Kind::Script || config.kind == RunConfig::Kind::Shell) {
+        return !project.resolve(config.target).isEmpty();
+    }
+    if (!isTestKind(config.kind) || config.target.isEmpty()) {
+        return true;
+    }
+    const auto file = QDir::fromNativeSeparators(config.target.section(QStringLiteral("::"), 0, 0));
+    if (config.kind == RunConfig::Kind::Unittest && !file.contains(u'/') && !file.endsWith(QLatin1String(".py"))) {
+        return true;
+    }
+    return !project.resolve(QDir(cwd).absoluteFilePath(file)).isEmpty();
+}
 
 void prepareLocal(QObject* owner, const McpRunProject& project, const RunConfig& config, std::function<void(RunCommand)> ready) {
     const BeforeLaunchPlan plan = planBeforeLaunch(config, project.configs);
@@ -73,7 +97,7 @@ class HeadlessTest final : public QObject {
     Q_OBJECT
 
 public:
-    HeadlessTest(int id, const QString& title, QObject* parent) : QObject(parent), work_(new QObject(this)) {
+    HeadlessTest(int id, const QString& title, QObject* parent) : QObject(parent), runContext_(new QObject(this)) {
         session_.id = id;
         session_.title = title;
     }
@@ -81,7 +105,7 @@ public:
     bool finished() const { return session_.state == TestSession::State::Finished; }
 
     void start(const McpRunProject& project, const RunConfig& config) {
-        prepareLocal(work_, project, config, [this](RunCommand command) {
+        prepareLocal(runContext_, project, config, [this](RunCommand command) {
             if (!command.error.isEmpty()) {
                 finish(command.error);
             } else {
@@ -98,9 +122,7 @@ public:
         if (process_) {
             process_->stop();
         } else {
-            // 包含還沒跑完的啟動前工作，取消後不能再開始下一步。
-            // Destroy the preparation context, including any before-launch process, before another step can start.
-            delete std::exchange(work_, nullptr);
+            delete std::exchange(runContext_, nullptr);
             finish(QStringLiteral("Stopped"));
         }
     }
@@ -128,8 +150,8 @@ signals:
 
 private:
     void prepare(const RunCommand& command) {
-        auto* watcher = new QFutureWatcher<PreparedTests>(work_);
-        connect(watcher, &QFutureWatcherBase::finished, work_, [this, watcher, command] {
+        auto* watcher = new QFutureWatcher<PreparedTests>(runContext_);
+        connect(watcher, &QFutureWatcherBase::finished, runContext_, [this, watcher, command] {
             watcher->deleteLater();
             const auto prepared = watcher->result();
             if (!prepared.invocation.error.isEmpty()) {
@@ -144,14 +166,14 @@ private:
     void launch(RunCommand command, const PreparedTests& prepared) {
         command.arguments = prepared.invocation.arguments;
         session_.state = TestSession::State::Running;
-        process_ = new ConsoleProcess(command, work_, prepared.directory);
-        connect(process_, &ConsoleProcess::received, work_, [this](const QList<ConsoleSpan>& spans) {
+        process_ = new ConsoleProcess(command, runContext_, prepared.directory);
+        connect(process_, &ConsoleProcess::received, runContext_, [this](const QList<ConsoleSpan>& spans) {
             for (const ConsoleSpan& span : spans) {
                 session_.output.append(span.text);
             }
             session_.output = session_.output.right(kOutputTail);
         });
-        connect(process_, &ConsoleProcess::finished, work_,
+        connect(process_, &ConsoleProcess::finished, runContext_,
                 [this, directory = prepared.directory, cwd = command.workingDirectory](int code, bool crashed, const QString& error) {
             process_ = nullptr;
             if (cancelled_->load() || crashed || !error.isEmpty()) {
@@ -163,8 +185,8 @@ private:
     }
 
     void readReport(const ConsoleDirectory& directory, const QString& cwd, int code) {
-        auto* watcher = new QFutureWatcher<TestReport>(work_);
-        connect(watcher, &QFutureWatcherBase::finished, work_, [this, watcher, code] {
+        auto* watcher = new QFutureWatcher<TestReport>(runContext_);
+        connect(watcher, &QFutureWatcherBase::finished, runContext_, [this, watcher, code] {
             auto report = watcher->future().takeResult();
             if (report.state == TestReport::State::TooLarge) {
                 finish(QStringLiteral("Test report exceeds the preview limit"));
@@ -190,8 +212,8 @@ private:
     }
 
     void finish(const QString& summary) {
-        if (work_) {
-            std::exchange(work_, nullptr)->deleteLater();
+        if (runContext_) {
+            std::exchange(runContext_, nullptr)->deleteLater();
         }
         session_.state = TestSession::State::Finished;
         session_.output = session_.output.trimmed();
@@ -200,7 +222,7 @@ private:
     }
 
     TestSession session_;
-    QObject* work_;
+    QObject* runContext_;
     ConsoleProcess* process_ = nullptr;
     std::shared_ptr<std::atomic_bool> cancelled_ = std::make_shared<std::atomic_bool>(false);
 };
@@ -209,8 +231,6 @@ HeadlessRun::HeadlessRun(const QString& root, McpRunProject::Resolve resolve, QO
     : QObject(parent), project_{root, {}, std::move(resolve)}, breakpoints_(new BreakpointStore(this)),
       debug_(new DebugSession(breakpoints_, this)), shared_(new SharedDebug(debug_, this)) {
     const auto settings = openSettings();
-    const auto configs = settings->value(projectKey(root, kRunConfigsKey)).toByteArray();
-    project_.configs = runConfigsFromJson(QJsonDocument::fromJson(configs).array());
     breakpoints_->load(settings->value(projectKey(root, settings_keys::kBreakpoints)).toStringList());
     for (const QString& path : breakpoints_->paths()) {
         if (project_.resolve(path).isEmpty()) {
@@ -220,6 +240,11 @@ HeadlessRun::HeadlessRun(const QString& root, McpRunProject::Resolve resolve, QO
 }
 
 bool HeadlessRun::answer(const QString& name, const QJsonObject& arguments, const McpDebugTools::Reply& reply) {
+    if (arguments.contains("configuration")) {
+        const auto configs = openSettings()->value(projectKey(project_.root, kRunConfigsKey)).toByteArray();
+        project_.configs = runConfigsFromJson(QJsonDocument::fromJson(configs).array());
+        project_.configs.removeIf([this](const RunConfig& config) { return !localConfiguration(config, project_); });
+    }
     if (name == QLatin1String("run_tests")) {
         startTests(arguments, reply);
         return true;

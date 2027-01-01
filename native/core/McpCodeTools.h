@@ -20,13 +20,12 @@ public:
     struct Hooks {
         CodeQueries::Hooks documents;
         Resolve projectPath;
-        ApplyRename applyRename;
     };
 
     McpCodeTools(LspManager* lsp, FileIndex* index, CheckpointQueue* checkpoints, Hooks hooks, QObject* parent);
 
     static bool supports(const QString& name);
-    void answer(const QString& name, const QJsonObject& arguments, const Reply& reply);
+    void answer(const QString& name, const QJsonObject& arguments, const Reply& reply, const ApplyRename& apply);
     CodeQueries* queries() { return &queries_; }
 
 private:
@@ -34,12 +33,11 @@ private:
     void answerChangedProblems(bool sinceReview, const Reply& reply);
     void answerPlaces(const QString& path, const QJsonObject& arguments, bool references, const Reply& reply);
     void answerSymbols(const QString& path, const Reply& reply);
-    void answerRename(const QString& path, const QJsonObject& arguments, bool apply, const Reply& reply);
+    void answerRename(const QString& path, const QJsonObject& arguments, const ApplyRename& apply, const Reply& reply);
 
     CodeQueries queries_;
     CheckpointQueue* checkpoints_;
     Resolve projectPath_;
-    ApplyRename applyRename_;
 };
 
 }  // namespace je

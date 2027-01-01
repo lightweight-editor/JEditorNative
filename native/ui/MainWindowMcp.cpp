@@ -223,19 +223,20 @@ void MainWindow::answerMcpQuery(const QString& name, const QJsonObject& argument
     }
     const auto buffers = usageBuffers(editors());
     const QStringList files = fileIndex_->isReady() ? fileIndex_->files() : QStringList();
-    std::function<QJsonObject()> work;
+    std::function<McpFileResult()> work;
     if (name == QLatin1String("read_file")) {
         const QString path = mcpProjectPath(arguments.value("path").toString());
-        work = [path, buffers] { return readMcpFile(path, buffers); };
+        work = [root = projectRoot_, path, buffers] { return readMcpFile(root, path, buffers); };
     } else if (name == QLatin1String("list_files")) {
         work = [files, arguments] { return listMcpFiles(files, arguments); };
     } else {
         work = [root = projectRoot_, files, buffers, arguments] { return searchMcpFiles(root, files, buffers, arguments); };
     }
-    auto* watcher = new QFutureWatcher<QJsonObject>(this);
+    auto* watcher = new QFutureWatcher<McpFileResult>(this);
     connect(watcher, &QFutureWatcherBase::finished, this, [watcher, reply = std::move(reply)] {
         watcher->deleteLater();
-        reply(watcher->result());
+        const auto result = watcher->result();
+        reply(mcpTextResult(result.text, result.error));
     });
     watcher->setFuture(QtConcurrent::run(std::move(work)));
 }

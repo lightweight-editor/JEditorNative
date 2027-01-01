@@ -53,20 +53,6 @@ bool isLink(const QFileInfo& info) {
     return info.isSymLink() || info.isJunction();
 }
 
-/// root 裡的一個路徑，途中沒有任何連結。不能只比對真正的路徑，因為 Qt 不會解開 Windows 的 junction。
-/// A path inside root with no link on the way. Comparing real paths is not enough, as Qt does not resolve junctions on Windows.
-bool isPlainPath(const QString& root, const QString& path) {
-    if (root.isEmpty() || path.isEmpty() || !QDir::isRelativePath(path) || QDir::cleanPath(path) != path || path == QStringLiteral("..") || path.startsWith(QStringLiteral("../"))) {
-        return false;
-    }
-    for (qsizetype slash = path.indexOf(u'/'); slash >= 0; slash = path.indexOf(u'/', slash + 1)) {
-        if (isLink(QFileInfo(root + u'/' + path.first(slash)))) {
-            return false;
-        }
-    }
-    return !isLink(QFileInfo(root + u'/' + path));
-}
-
 void addFile(const QString& root, const QString& path, WorktreeFiles& files) {
     const QFileInfo info(root + u'/' + path);
     if (!isLink(info) && info.isFile()) {
@@ -97,6 +83,18 @@ void addFolder(const GitContext& context, const QString& folder, const IgnorePat
 }
 
 }  // namespace
+
+bool isPlainWorktreePath(const QString& root, const QString& path) {
+    if (root.isEmpty() || path.isEmpty() || !QDir::isRelativePath(path) || QDir::cleanPath(path) != path || path == QStringLiteral("..") || path.startsWith(QStringLiteral("../"))) {
+        return false;
+    }
+    for (qsizetype slash = path.indexOf(u'/'); slash >= 0; slash = path.indexOf(u'/', slash + 1)) {
+        if (isLink(QFileInfo(root + u'/' + path.first(slash)))) {
+            return false;
+        }
+    }
+    return !isLink(QFileInfo(root + u'/' + path));
+}
 
 IgnorePatterns::IgnorePatterns(const QString& text, Qt::CaseSensitivity letters) {
     for (QString line : text.split(u'\n')) {
@@ -234,7 +232,7 @@ CopiedFiles copyWorktreeFiles(const QString& from, const QString& to, const QStr
         if (QFileInfo::exists(copy)) {
             continue;
         }
-        if (isPlainPath(source, path) && isPlainPath(target, path) && QDir().mkpath(QFileInfo(copy).absolutePath()) && QFile::copy(original, copy)) {
+        if (isPlainWorktreePath(source, path) && isPlainWorktreePath(target, path) && QDir().mkpath(QFileInfo(copy).absolutePath()) && QFile::copy(original, copy)) {
             ++result.copied;
         } else {
             result.failed.append(path);

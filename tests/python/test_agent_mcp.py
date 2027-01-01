@@ -1,4 +1,4 @@
-"""從啟動器一路測到兩個獨立的 MCP 用戶端 / Two independent MCP clients and a real editor process."""
+"""兩個 MCP 用戶端共用審查資料 / Two MCP clients share a review with or without the editor."""
 from __future__ import annotations
 
 import asyncio
@@ -126,7 +126,7 @@ async def check_replies(first: Client, second: Client, store: Path, revision: st
     assert all(row["handled"] for row in rows)
 
 
-async def exercise(tmp: Path, editor: list, helper: Path) -> None:
+async def exercise(tmp: Path, editor: list | None, helper: Path) -> None:
     project = tmp / "退款 🐳 demo"
     store, revision = prepare(tmp, project)
     env = {k: v for k, v in os.environ.items() if not k.startswith(("JEDITOR_", "QT_", "MCP_", "GIT_", "PYTHON"))}
@@ -135,6 +135,19 @@ async def exercise(tmp: Path, editor: list, helper: Path) -> None:
                GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", PYTHONDONTWRITEBYTECODE="1")
     registry = tmp / "settings/instances"
     command = [helper, "--stdio", "--project", project]
+    if editor is None:
+        command.append("--headless")
+        async with running(command, project, env) as a, running(command, project, env) as b:
+            first, second = Client(a), Client(b)
+            await check_replies(first, second, store, revision)
+            await first.call("open_file", path="main.py", line=2)
+            assert "main.py" not in await second.call("get_open_files")
+            assert not registry.exists()
+        return
+    if os.environ.get("QT_QPA_PLATFORM") == "offscreen" and not os.environ.get("JEDITOR_TEST_EDITOR"):
+        env["QT_QPA_PLATFORM"] = "offscreen"
+        if plugins := os.environ.get("QT_QPA_PLATFORM_PLUGIN_PATH"):
+            env["QT_QPA_PLATFORM_PLUGIN_PATH"] = plugins
     async with running([*editor, project], project, dict(env, JEDITOR_EXIT_AFTER_MS=str(_EXIT_MS))) as app:
         async with asyncio.timeout(_TIMEOUT):
             while not any(registry.glob("*/project")):
@@ -149,3 +162,8 @@ async def exercise(tmp: Path, editor: list, helper: Path) -> None:
 def test_two_independent_clients_share_the_same_review(tmp_path: Path) -> None:
     editor, helper = editor_and_helper()
     asyncio.run(exercise(tmp_path.resolve(), editor, helper))
+
+
+def test_headless_clients_share_reviews_but_keep_separate_sessions(tmp_path: Path) -> None:
+    _, helper = editor_and_helper()
+    asyncio.run(exercise(tmp_path.resolve(), None, helper))

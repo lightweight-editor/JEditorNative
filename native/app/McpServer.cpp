@@ -1,10 +1,9 @@
-// JEditorMcp：編輯器和 AI 用戶端之間的 MCP 橋樑，編輯器本身不載入 QtNetwork。
 // 編輯器啟動它時：工具呼叫經 stdout 交給編輯器、由 stdin 取回結果；來源是用戶端那一端的具名管道，以及使用者開啟時的 HTTP
 // （只聽 127.0.0.1，需要每次啟動產生的權杖）。AI 用戶端用 --stdio 啟動它時，見 McpRelay。
-// JEditorMcp: the MCP bridge between the editor and AI clients, so the editor never loads QtNetwork.
 // Started by the editor, it passes tool calls to it on stdout and takes the results from stdin. Calls come from the pipes of
 // client ends and, when the user turns it on, from HTTP (127.0.0.1 only, with a token made at each start). Started by an AI
 // client with --stdio, see McpRelay.
+#include "app/HeadlessMcp.h"
 #include "app/McpRelay.h"
 #include "core/AgentSessions.h"
 #include "core/AgentLimits.h"
@@ -14,6 +13,7 @@
 #include "core/ProjectRoot.h"
 #include "core/Settings.h"
 
+#include <QCommandLineParser>
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
@@ -32,6 +32,7 @@
 #include <cstdlib>
 #include <functional>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <thread>
 #ifdef _WIN32
@@ -43,11 +44,13 @@ namespace {
 
 constexpr int kCallTimeoutMs = 60000;
 constexpr int kTokenChars = 32;
+constexpr int kMaxHttpReaders = 32;
+constexpr int kReadHttpMs = 10000;
 // 編輯器一次最多收 1 MiB 的一行 / The editor takes lines of at most 1 MiB.
 constexpr qsizetype kMaxArgumentBytes = 512 * 1024;
 constexpr int kParseError = -32700;
 
-void sendToEditor(const QJsonObject& object) {
+void writeLine(const QJsonObject& object) {
     const QByteArray line = QJsonDocument(object).toJson(QJsonDocument::Compact) + '\n';
     std::fwrite(line.constData(), 1, static_cast<size_t>(line.size()), stdout);
     std::fflush(stdout);
@@ -70,10 +73,25 @@ public:
             return;
         }
         pending_.insert(number, std::move(answer));
-        sendToEditor(message);
+        writeLine(message);
         QTimer::singleShot(kCallTimeoutMs, this, [this, number] {
             finish(number, je::mcpTextResult(QStringLiteral("The editor did not answer in time."), true));
         });
+    }
+
+    void receive(const QByteArray& body, const Answer& send) {
+        QJsonParseError error;
+        const auto document = QJsonDocument::fromJson(body, &error);
+        if (error.error != QJsonParseError::NoError) {
+            send(je::mcpError(QJsonValue::Null, kParseError, QStringLiteral("Parse error")));
+            return;
+        }
+        const auto decision = je::handleMcpMessage(document.object(), access_);
+        if (decision.kind == je::McpDecision::Kind::Forward) {
+            call(decision.tool, decision.arguments, [send, id = decision.id](const QJsonObject& result) { send(je::mcpResult(id, result)); });
+        } else {
+            send(decision.reply);
+        }
     }
 
     void finish(qint64 number, const QJsonObject& result) {
@@ -165,7 +183,8 @@ private:
 
 class HttpServer final : public QObject {
 public:
-    explicit HttpServer(EditorLink& editor) : editor_(editor) {
+    using Handler = std::function<void(const QByteArray&, const EditorLink::Answer&)>;
+    explicit HttpServer(Handler handle) : handle_(std::move(handle)) {
         connect(&server_, &QTcpServer::newConnection, this, &HttpServer::accept);
     }
 
@@ -182,6 +201,10 @@ public:
     void close() {
         server_.close();
         token_.clear();
+        const auto sockets = buffers_.keys();
+        for (auto* socket : sockets) {
+            socket->abort();
+        }
     }
 
 private:
@@ -190,6 +213,18 @@ private:
             // server_ 比 buffers_ 晚解構。把連線交給接收訊號的物件，避免清理時再進入斷線回呼。
             // The server outlives buffers_. Own the socket on the receiver so teardown cannot reenter the disconnect handler.
             socket->setParent(this);
+            if (buffers_.size() >= kMaxHttpReaders) {
+                socket->abort();
+                socket->deleteLater();
+                continue;
+            }
+            buffers_.insert(socket, {});
+            socket->setReadBufferSize(je::kMaxHttpHeader + je::kMaxHttpBody);
+            QTimer::singleShot(kReadHttpMs, socket, [this, socket] {
+                if (buffers_.contains(socket)) {
+                    socket->abort();
+                }
+            });
             connect(socket, &QTcpSocket::readyRead, this, [this, socket] { read(socket); });
             // 斷線時一併丟掉未完成的請求：新連線可能拿到同一個位址，會接著舊的半截請求讀下去
             // Drop any unfinished request on disconnect: a new socket can reuse the address and would otherwise
@@ -226,6 +261,7 @@ private:
         if (parsed.state == je::HttpParse::State::Incomplete) {
             return;
         }
+        disconnect(socket, &QTcpSocket::readyRead, this, nullptr);
         buffers_.remove(socket);
         if (parsed.state != je::HttpParse::State::Complete) {
             respond(socket, parsed.state == je::HttpParse::State::TooLarge ? 413 : 400,
@@ -242,33 +278,15 @@ private:
         } else if (request.method != "POST") {
             respond(socket, 405, "Method Not Allowed", {}, {{"Allow", "POST"}});
         } else {
-            handle(socket, request.body);
-        }
-    }
-
-    void handle(QTcpSocket* socket, const QByteArray& body) {
-        QJsonParseError error;
-        const QJsonDocument document = QJsonDocument::fromJson(body, &error);
-        if (error.error != QJsonParseError::NoError) {
-            respondJson(socket, je::mcpError(QJsonValue::Null, kParseError, QStringLiteral("Parse error")));
-            return;
-        }
-        const je::McpDecision decision =
-            je::handleMcpMessage(document.isObject() ? QJsonValue(document.object()) : QJsonValue(), editor_.access());
-        if (decision.kind == je::McpDecision::Kind::Accepted) {
-            respond(socket, 202, "Accepted");
-        } else if (decision.kind == je::McpDecision::Kind::Reply) {
-            respondJson(socket, decision.reply);
-        } else {
-            editor_.call(decision.tool, decision.arguments, [this, to = QPointer<QTcpSocket>(socket), id = decision.id](const QJsonObject& result) {
+            handle_(request.body, [this, to = QPointer<QTcpSocket>(socket)](const QJsonObject& reply) {
                 if (to) {
-                    respondJson(to, je::mcpResult(id, result));
+                    reply.isEmpty() ? respond(to, 202, "Accepted") : respondJson(to, reply);
                 }
             });
         }
     }
 
-    EditorLink& editor_;
+    Handler handle_;
     QTcpServer server_;
     QByteArray token_;
     QHash<QTcpSocket*, QByteArray> buffers_;
@@ -278,7 +296,8 @@ private:
 /// The end that the editor starts. With no client and HTTP off it ends by itself, so it takes no memory.
 class EditorSide final : public QObject {
 public:
-    EditorSide() : pipes_(link_, [this] { clientsChanged(); }), http_(link_) {}
+    EditorSide() : pipes_(link_, [this] { clientsChanged(); }),
+                   http_([this](const QByteArray& body, const EditorLink::Answer& send) { link_.receive(body, send); }) {}
 
     void receive(const QByteArray& line) {
         // 已經決定結束就不再接受；編輯器沒收到確認，會交給下一個輔助程式
@@ -294,7 +313,7 @@ public:
             pipes_.announceAccess();
         } else if (message.contains("join")) {
             const QString pipe = message.value("join").toString();
-            sendToEditor({{"joined", pipe}});
+            writeLine({{"joined", pipe}});
             pipes_.join(pipe);
         } else if (message.contains("leave")) {
             pipes_.leave();
@@ -311,12 +330,12 @@ private:
             return;
         }
         const quint16 actual = token.size() < kTokenChars ? quint16{0} : http_.listen(static_cast<quint16>(port), token);
-        sendToEditor(actual != 0 ? QJsonObject{{"listening", actual}} : QJsonObject{{"error", "listen"}});
+        writeLine(actual != 0 ? QJsonObject{{"listening", actual}} : QJsonObject{{"error", "listen"}});
         endIfUnused();
     }
 
     void clientsChanged() {
-        sendToEditor({{"clients", pipes_.connected()}});
+        writeLine({{"clients", pipes_.connected()}});
         endIfUnused();
     }
 
@@ -356,6 +375,111 @@ int runClientSide(const QStringList& arguments) {
     }
     readInput(relay);
     return QCoreApplication::exec();
+}
+
+// stdin 可能還在等待。逐行交給事件迴圈，不能讓輸入快過處理速度而無限堆積。
+// Pass one line at a time to the event loop so a fast writer cannot fill an unbounded event queue.
+void readHeadlessInput(je::HeadlessMcp& session, HttpServer& http) {
+    constexpr int kLineBytes = 1024 * 1024;
+    QByteArray buffer(kLineBytes + 2, Qt::Uninitialized);
+    while (std::cin.good()) {
+        std::cin.getline(buffer.data(), buffer.size());
+        if (std::cin.bad()) {
+            break;
+        }
+        const auto size = std::cin.gcount() - (std::cin.eof() ? 0 : 1);
+        const bool truncated = std::cin.fail() && !std::cin.eof();
+        if (truncated) {
+            std::cin.clear();
+            std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+        }
+        const bool oversized = truncated || size > kLineBytes;
+        const auto line = oversized ? QByteArray() : buffer.left(size).trimmed();
+        if (!oversized && line.isEmpty()) {
+            continue;
+        }
+        QMetaObject::invokeMethod(&session, [&session, &line, oversized] {
+            if (oversized) {
+                writeLine(je::mcpError(QJsonValue::Null, -32600, QStringLiteral("Request exceeds 1 MiB.")));
+                return;
+            }
+            session.receive(je::HeadlessMcp::Transport::Stdio, line, [](const QJsonObject& reply) {
+                if (!reply.isEmpty()) {
+                    writeLine(reply);
+                }
+            });
+        }, Qt::BlockingQueuedConnection);
+    }
+    QMetaObject::invokeMethod(&session, [&session, &http] {
+        http.close();
+        session.close();
+    }, Qt::QueuedConnection);
+}
+
+int usageError(const char* message) {
+    std::fprintf(stderr, "JEditorMcp: %s\n", message);
+    return 2;
+}
+
+int serveHeadless(const QString& root, je::McpAccess access, const QCommandLineParser& parser) {
+    const auto token = qgetenv("JEDITOR_MCP_TOKEN");
+    qunsetenv("JEDITOR_MCP_TOKEN");
+    je::HeadlessMcp session(root, access);
+    HttpServer http([&session](const QByteArray& body, const EditorLink::Answer& send) {
+        session.receive(je::HeadlessMcp::Transport::Http, body, send);
+    });
+    if (parser.isSet("http")) {
+        bool ok = false;
+        const quint16 port = parser.value("http").toUShort(&ok);
+        if (!ok || token.size() < kTokenChars || !std::all_of(token.begin(), token.end(), [](char c) { return c > ' ' && c <= '~'; })) {
+            return usageError("Expected a valid port and JEDITOR_MCP_TOKEN of at least 32 visible ASCII characters.");
+        }
+        const auto actual = http.listen(port, token);
+        if (!actual) {
+            return usageError("Cannot listen on loopback.");
+        }
+        std::fprintf(stderr, "http://127.0.0.1:%d/mcp\n", actual);
+        std::fflush(stderr);
+    }
+    std::thread reader(readHeadlessInput, std::ref(session), std::ref(http));
+    const int result = QCoreApplication::exec();
+    reader.join();
+    return result;
+}
+
+int runHeadless(const QStringList& arguments) {
+    QCommandLineParser parser;
+    parser.setApplicationDescription(QStringLiteral(
+        "Use --headless for a standalone project on disk. Use --stdio without --headless to connect to the editor.\n"
+        "Example: JEditorMcp --headless --project FOLDER --access read"));
+    parser.addHelpOption();
+    parser.addOption({"headless", "Serve MCP from disk without opening or contacting the editor."});
+    parser.addOption({"stdio", "Use standard input and output (automatic with --headless)."});
+    parser.addOption({"project", "Use exactly this directory (default: current directory).", "folder"});
+    parser.addOption({"access", "Maximum permission: off, read (default), run or change. A saved project limit still applies.", "level", "read"});
+    parser.addOption({"http", "Also serve /mcp on loopback until stdin closes. Use 0 for a free port. Set JEDITOR_MCP_TOKEN to at least 32 visible ASCII characters.", "port"});
+    if (!parser.parse(arguments) || !parser.positionalArguments().isEmpty()) {
+        return usageError("Invalid headless arguments. See --help.");
+    }
+    if (parser.isSet("help") || parser.isSet("help-all")) {
+        std::fputs(qPrintable(parser.helpText()), stdout);
+        return 0;
+    }
+    for (const auto& option : {"project", "access", "http", "headless", "stdio"}) {
+        if (parser.optionNames().count(QLatin1String(option)) > 1) {
+            return usageError("Duplicate option.");
+        }
+    }
+    const QString folder = parser.isSet("project") ? parser.value("project") : QDir::currentPath();
+    const QString root = QFileInfo(folder).canonicalFilePath();
+    if (folder.isEmpty() || root.isEmpty() || !QFileInfo(root).isDir() || !QFileInfo(root).isReadable()) {
+        return usageError("--project must be a readable directory.");
+    }
+    const auto access = je::mcpAccessFromName(parser.value("access"));
+    if (je::mcpAccessName(access) != parser.value("access")) {
+        return usageError("Unknown --access level.");
+    }
+    return serveHeadless(root, access, parser);
 }
 
 int runEditorSide() {
@@ -407,6 +531,17 @@ int main(int argc, char** argv) {
 #endif
     QCoreApplication app(argc, argv);
     const QStringList arguments = QCoreApplication::arguments();
+    for (const auto& flag : {"--headless", "--help", "--help-all", "-h", "-?"}) {
+        if (arguments.contains(QLatin1String(flag))) {
+            return runHeadless(arguments);
+        }
+    }
+    for (const auto& argument : arguments) {
+        const auto option = argument.section(u'=', 0, 0);
+        if (option == QLatin1String("--access") || option == QLatin1String("--http")) {
+            return usageError("--access and --http require --headless.");
+        }
+    }
     if (arguments.contains(QStringLiteral("--stdio"))) {
         return finish(runClientSide(arguments));
     }

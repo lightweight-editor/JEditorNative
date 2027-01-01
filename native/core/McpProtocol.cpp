@@ -192,6 +192,10 @@ QString invalidField(const QJsonObject& schema, const QJsonObject& arguments) {
             return QStringLiteral("Missing argument: ") + key.toString();
         }
     }
+    if (arguments.contains("configuration") && (arguments.value("configuration").toString().trimmed().isEmpty()
+        || arguments.contains("target") || arguments.contains("parameters"))) {
+        return QStringLiteral("Choose a saved configuration or a target with its parameters.");
+    }
     const auto fields = schema.value("properties").toObject();
     for (auto it = arguments.begin(); it != arguments.end(); ++it) {
         if (!matches(it.value(), fields.value(it.key()).toObject())) {

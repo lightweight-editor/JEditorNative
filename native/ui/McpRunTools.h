@@ -28,8 +28,8 @@ struct McpRunProject {
     std::optional<RunConfig> select(Task task, const QJsonObject& arguments, QString& error) const;
 };
 
-/// MCP 指令共用一套偵錯流程。由呼叫端準備程序，視窗還能顯示求值的結果。
-/// Both MCP transports use the same debug controls. The host prepares the launch and can display evaluations.
+/// 編輯器與無頭工作階段各自準備啟動程序，只有編輯器需要顯示求值結果。
+/// The editor and headless session prepare their own launches. Only the editor displays evaluations.
 struct McpDebugTools {
     using Reply = std::function<void(const QJsonObject&)>;
 

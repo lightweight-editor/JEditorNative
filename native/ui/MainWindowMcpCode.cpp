@@ -24,9 +24,6 @@ McpCodeTools* MainWindow::mcpCodeTools() {
         };
         hooks.documents.buffers = [this] { return usageBuffers(editors()); };
         hooks.projectPath = [this](const QString& path) { return mcpProjectPath(path); };
-        hooks.applyRename = [this](const McpCodeTools::Rename& rename, const McpReply& reply) {
-            applyMcpRename(rename.edits, reply);
-        };
         mcpCode_ = new McpCodeTools(lsp_, fileIndex_, checkpoints_, std::move(hooks), this);
     }
     return mcpCode_;
@@ -40,7 +37,9 @@ bool MainWindow::answerMcpCode(const QString& name, const QJsonObject& arguments
     if (!McpCodeTools::supports(name)) {
         return false;
     }
-    mcpCodeTools()->answer(name, arguments, reply);
+    mcpCodeTools()->answer(name, arguments, reply, [this](const McpCodeTools::Rename& rename, const McpReply& done) {
+        applyMcpRename(rename.edits, done);
+    });
     return true;
 }
 

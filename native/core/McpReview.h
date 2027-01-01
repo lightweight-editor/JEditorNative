@@ -17,8 +17,8 @@ struct McpCommentReply {
     QJsonValue revision;
 };
 
-/// 沒有視窗維護記憶體裡的副本，每次都要從磁碟讀取最新一輪。
-/// With no window tracking edits in memory, read the latest round from disk for every call.
+/// 其他程序可能已更新審查回合，讀取或回覆意見前要重新載入。
+/// Another process may have updated the review round. Reload it before reading or answering comments.
 QJsonObject mcpDiskReview(const CheckpointStore& store, const QString& name, const QJsonObject& arguments);
 
 }  // namespace je

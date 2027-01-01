@@ -1,13 +1,13 @@
 #include "core/McpFiles.h"
 
 #include "core/LspTypes.h"
-#include "core/McpProtocol.h"
-#include "core/NavigationPreview.h"
 #include "core/ProjectLayout.h"
+#include "core/WorktreeFiles.h"
 
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QStringTokenizer>
 
 #include <algorithm>
 
@@ -17,7 +17,7 @@ namespace {
 
 constexpr int kDefaultLimit = 200;
 constexpr int kMaxLimit = 1000;
-constexpr qsizetype kMaxFileChars = 1024 * 1024;
+constexpr qsizetype kMaxFileSize = 1024 * 1024;
 constexpr qsizetype kMaxLineChars = 300;
 
 int limitOf(const QJsonObject& arguments) {
@@ -26,31 +26,34 @@ int limitOf(const QJsonObject& arguments) {
 
 }  // namespace
 
-// 只在工作執行緒呼叫：逐檔找含有 query 的行 / Worker only: find the lines that contain the query, file by file.
-QJsonObject searchMcpFiles(const QString& root, const QStringList& files, const QHash<QString, QString>& buffers, const QJsonObject& arguments) {
+McpFileResult searchMcpFiles(const QString& root, const QStringList& files, const QHash<QString, QString>& buffers, const QJsonObject& arguments,
+                             const std::atomic_bool* cancel) {
     const QString query = arguments.value("query").toString();
     if (query.isEmpty()) {
-        return mcpTextResult(QStringLiteral("The query is empty."), true);
+        return {QStringLiteral("The query is empty."), true};
     }
     const int limit = limitOf(arguments);
     QStringList hits;
-    const QDir base(root);
     for (const QString& relative : files) {
-        const QString text = navigationText(base.filePath(relative), buffers);
-        if (text.size() > kMaxFileChars || !text.contains(query, Qt::CaseInsensitive)) {
+        if (cancel && cancel->load()) {
+            return {};
+        }
+        const auto file = readMcpFile(root, relative, buffers);
+        if (file.error || !file.text.contains(query, Qt::CaseInsensitive)) {
             continue;
         }
-        const QStringList lines = text.split(u'\n');
-        for (qsizetype i = 0; i < lines.size() && hits.size() < limit; ++i) {
-            if (lines[i].contains(query, Qt::CaseInsensitive)) {
-                hits.append(QStringLiteral("%1:%2: %3").arg(relative).arg(i + 1).arg(lines[i].trimmed().left(kMaxLineChars)));
+        int line = 0;
+        for (const auto text : QStringView(file.text).tokenize(u'\n')) {
+            ++line;
+            if (text.contains(query, Qt::CaseInsensitive)) {
+                hits.append(QStringLiteral("%1:%2: %3").arg(relative).arg(line).arg(text.trimmed().left(kMaxLineChars)));
+                if (hits.size() == limit) {
+                    return {hits.join(u'\n')};
+                }
             }
         }
-        if (hits.size() >= limit) {
-            break;
-        }
     }
-    return mcpTextResult(hits.isEmpty() ? QStringLiteral("No matches.") : hits.join(u'\n'));
+    return {hits.isEmpty() ? QStringLiteral("No matches.") : hits.join(u'\n')};
 }
 
 QString mcpDiskPath(const QString& root, const QString& input) {
@@ -66,30 +69,37 @@ QString mcpDiskPath(const QString& root, const QString& input) {
         return {};
     }
 #endif
+    if (!isPlainWorktreePath(root, QDir(root).relativeFilePath(path))) {
+        return {};
+    }
     const auto resolved = QFileInfo(path).canonicalFilePath();
     return !resolved.isEmpty() && isInFolder(resolved, root) ? resolved : QString();
 }
 
-QJsonObject readMcpFile(const QString& path, const QHash<QString, QString>& buffers) {
-    const auto tooLarge = [] { return mcpTextResult(QStringLiteral("The file is larger than 1 MiB."), true); };
-    if (const auto it = buffers.constFind(pathKey(path)); !path.isEmpty() && it != buffers.cend()) {
-        return it->size() > kMaxFileChars ? tooLarge() : mcpTextResult(*it);
+McpFileResult readMcpFile(const QString& root, const QString& input, const QHash<QString, QString>& buffers) {
+    const McpFileResult tooLarge{QStringLiteral("The file is larger than 1 MiB."), true};
+    if (!buffers.isEmpty() && !input.isEmpty()) {
+        const auto path = QDir::cleanPath(QDir(root).absoluteFilePath(input));
+        if (const auto it = buffers.constFind(pathKey(path)); isInFolder(path, root) && it != buffers.cend()) {
+            return it->size() > kMaxFileSize ? tooLarge : McpFileResult{*it};
+        }
     }
+    const auto path = mcpDiskPath(root, input);
     QFile file(path);
     if (path.isEmpty() || !QFileInfo(path).isFile() || !file.open(QIODevice::ReadOnly)) {
-        return mcpTextResult(QStringLiteral("The path is outside the project or is not a readable file."), true);
+        return {QStringLiteral("The path is outside the project or is not a readable file."), true};
     }
-    const QByteArray bytes = file.read(kMaxFileChars + 1);
-    if (bytes.size() > kMaxFileChars) {
-        return tooLarge();
+    const QByteArray bytes = file.read(kMaxFileSize + 1);
+    if (bytes.size() > kMaxFileSize) {
+        return tooLarge;
     }
     if (file.error() != QFile::NoError || bytes.contains('\0') || !bytes.isValidUtf8()) {
-        return mcpTextResult(QStringLiteral("The file is not readable UTF-8 text."), true);
+        return {QStringLiteral("The file is not readable UTF-8 text."), true};
     }
-    return mcpTextResult(QString::fromUtf8(bytes));
+    return {QString::fromUtf8(bytes)};
 }
 
-QJsonObject listMcpFiles(const QStringList& files, const QJsonObject& arguments) {
+McpFileResult listMcpFiles(const QStringList& files, const QJsonObject& arguments) {
     const int limit = limitOf(arguments);
     const QString filter = arguments.value("filter").toString();
     QStringList matches;
@@ -101,7 +111,7 @@ QJsonObject listMcpFiles(const QStringList& files, const QJsonObject& arguments)
             }
         }
     }
-    return mcpTextResult(matches.isEmpty() ? QStringLiteral("No files match.") : matches.join(u'\n'));
+    return {matches.isEmpty() ? QStringLiteral("No files match.") : matches.join(u'\n')};
 }
 
 }  // namespace je

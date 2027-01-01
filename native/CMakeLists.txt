@@ -259,6 +259,33 @@ else()
     target_link_libraries(jeditor_core PRIVATE OpenSSL::Crypto)
 endif()
 
+add_library(jeditor_run STATIC
+    ui/RunJobs.cpp
+    ui/DebugSession.cpp
+    ui/DebugTargets.cpp
+    ui/SharedDebug.cpp
+    ui/McpRunTools.cpp
+)
+target_link_libraries(jeditor_run PUBLIC jeditor_core)
+
+add_executable(JEditorMcp app/McpServer.cpp app/McpRelay.cpp app/HeadlessMcp.cpp app/HeadlessRun.cpp app/HeadlessCode.cpp)
+target_link_libraries(JEditorMcp PRIVATE jeditor_run Qt6::Network)
+if(WIN32)
+    add_custom_command(TARGET JEditorMcp POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:Qt6::Core>" "$<TARGET_FILE:Qt6::Network>"
+                "$<TARGET_FILE_DIR:JEditorMcp>"
+        VERBATIM)
+endif()
+install(TARGETS JEditorMcp RUNTIME DESTINATION jeditor_native)
+if(JEDITOR_MCP_ONLY)
+    if(WIN32)
+        install(FILES "$<TARGET_FILE:Qt6::Core>" "$<TARGET_FILE:Qt6::Network>" DESTINATION jeditor_native)
+    else()
+        set_property(TARGET JEditorMcp PROPERTY INSTALL_RPATH_USE_LINK_PATH TRUE)
+    endif()
+    return()
+endif()
+
 # 把 Tree-sitter 的高亮查詢嵌進程式，執行時不必找檔案
 # Embed the Tree-sitter highlight query so nothing has to be found on disk at run time.
 file(READ ${JEDITOR_PYTHON_HIGHLIGHTS} _grammar_query)
@@ -319,17 +346,6 @@ add_library(jeditor_syntax STATIC
 )
 target_include_directories(jeditor_syntax PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(jeditor_syntax PUBLIC jeditor_core Qt6::Gui tree_sitter PRIVATE tree_sitter_python)
-
-# 執行、偵錯與 MCP 指令也供無頭模式使用。這個目標不連結 Qt Widgets。
-# Running, debugging and their MCP commands also serve headless clients. Keep this target free of Qt Widgets.
-add_library(jeditor_run STATIC
-    ui/RunJobs.cpp
-    ui/DebugSession.cpp
-    ui/DebugTargets.cpp
-    ui/SharedDebug.cpp
-    ui/McpRunTools.cpp
-)
-target_link_libraries(jeditor_run PUBLIC jeditor_core)
 
 add_library(jeditor_ui STATIC
     ui/Theme.cpp
@@ -706,19 +722,6 @@ if(WIN32)
         VERBATIM)
 endif()
 install(TARGETS JEditorDocs RUNTIME DESTINATION jeditor_native)
-
-# 本機 MCP 伺服器：唯一連結 QtNetwork 的程式，只在使用者開啟時啟動
-# The local MCP server: the only program linking QtNetwork, started only when the user turns it on.
-add_executable(JEditorMcp app/McpServer.cpp app/McpRelay.cpp)
-target_sources(JEditorMcp PRIVATE app/HeadlessRun.cpp app/HeadlessCode.cpp)
-target_link_libraries(JEditorMcp PRIVATE jeditor_run Qt6::Network)
-if(WIN32)
-    add_custom_command(TARGET JEditorMcp POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:Qt6::Core>" "$<TARGET_FILE:Qt6::Network>"
-                "$<TARGET_FILE_DIR:JEditorMcp>"
-        VERBATIM)
-endif()
-install(TARGETS JEditorMcp RUNTIME DESTINATION jeditor_native)
 
 # 共同編輯的網路端：同樣是獨立程式，只在使用者開始或加入工作階段時啟動
 # The network side of shared editing: also a separate program, started only when the user hosts or joins a session.

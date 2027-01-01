@@ -13,8 +13,7 @@ namespace je {
 
 namespace {
 
-// 回復需要同時保留所有檔案的新舊內容 / A rollback needs both versions of every file in memory.
-constexpr qsizetype kMaxRenameBytes = 64 * 1024 * 1024;
+constexpr qsizetype kMaxOriginalAndReplacementBytes = 64 * 1024 * 1024;
 
 struct FileChange {
     QString path;
@@ -26,8 +25,8 @@ bool stillMatches(const QByteArray& original, const QList<LspTextEdit>& edits, c
     if (isSource && text != rename.source.text) {
         return false;
     }
-    // 其他檔案可能在語言伺服器找使用處時被改過，且伺服器通常沒有傳回版本。
-    // Other files can change during a references search. Servers rarely include a version for them.
+    // 其他檔案在查詢期間可能變動，LSP 允許傳回不含版本的編輯。
+    // Other files can change during the query. LSP permits edits without document versions.
     const auto lines = QStringView(text).split(u'\n');
     for (const auto& edit : edits) {
         const auto [start, end] = edit.range;
@@ -42,9 +41,8 @@ PreparedReplacement prepareFile(const QString& path, const McpCodeTools::Rename&
     const bool isSource = pathKey(path) == pathKey(rename.source.path);
     auto edits = rename.edits.value(path);
     for (auto& edit : edits) {
-        // 只有借給伺服器的文件有可核對的版本，還要比對當時的文字。
-        // Only the lent document has a known version. Check its exact text as well.
-        if (edit.version >= 0 && (!isSource || edit.version != rename.source.version)) {
+        const bool sourceVersionMatches = isSource && edit.version == rename.source.version;
+        if (edit.version >= 0 && !sourceVersionMatches) {
             return {};
         }
         edit.version = -1;
@@ -101,7 +99,7 @@ QJsonObject applyMcpDiskRename(const McpCodeTools::Rename& rename, const McpCode
             return mcpTextResult(QStringLiteral("Cannot safely rename in %1. Check for changes and write access.").arg(path), true);
         }
         bytes += prepared.original.size() + prepared.bytes.size();
-        if (bytes > kMaxRenameBytes) {
+        if (bytes > kMaxOriginalAndReplacementBytes) {
             return mcpTextResult(QStringLiteral("Rename exceeds 64 MiB of original and replacement text."), true);
         }
         files.append({path, std::move(prepared)});

@@ -9,6 +9,10 @@
 
 namespace je {
 
+/// root 裡的相對路徑，途中沒有任何連結。Qt 在 Windows 上不會解開 junction，不能只比對標準路徑。
+/// A relative path with no links along the way. Qt's canonical paths can still cross junctions on Windows.
+bool isPlainWorktreePath(const QString& root, const QString& path);
+
 /// .gitignore 語法的規則，後面的優先。git 只能用自己的 .gitignore 判斷，這裡要用另一個檔案的規則。
 /// Rules in .gitignore syntax, where later ones win. Git only judges by its own .gitignore files, while this takes the rules of another file.
 class IgnorePatterns {

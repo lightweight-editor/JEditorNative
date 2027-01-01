@@ -22,7 +22,6 @@ namespace je {
 
 namespace {
 
-constexpr int kStopTimeoutMs = 3000;
 #ifdef Q_OS_WIN
 constexpr bool kSystemForks = false;
 #else

@@ -88,6 +88,7 @@ private:
     LspManager* lsp_;
     FileIndex* index_;
     Hooks hooks_;
+    QHash<LspClient*, QList<std::function<void(bool)>>> waitingForServer_;
 };
 
 }  // namespace je

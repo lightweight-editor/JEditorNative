@@ -105,6 +105,7 @@ class DebugSession : public QObject {
 
 public:
     enum class State { Idle, Starting, Running, Paused };
+    static constexpr int kStopTimeoutMs = 3000;
 
     using VariablesHandler = std::function<void(const QList<DebugVariable>& variables)>;
     using EvaluateHandler = std::function<void(bool ok, const QString& result)>;

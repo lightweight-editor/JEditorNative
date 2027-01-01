@@ -104,7 +104,7 @@ QJsonObject mcpDiskReview(const CheckpointStore& store, const QString& name, con
         }
     }
     const auto remaining = std::count_if(comments.cbegin(), comments.cend(), [](const auto& item) { return !item.handled; });
-    return mcpTextResult(QStringLiteral("Reported to the user. Open comments left: %1").arg(remaining));
+    return mcpTextResult(QStringLiteral("Saved reply. Open comments left: %1").arg(remaining));
 }
 
 }  // namespace je

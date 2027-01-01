@@ -22,22 +22,18 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 option(JEDITOR_BUILD_PYTHON_MODULE "Build the _core Python extension module" ON)
 option(JEDITOR_BUILD_APP "Build the standalone C++ executable (development and profiling)" ON)
 option(JEDITOR_BUILD_TESTS "Build the Qt Test suites" ON)
+option(JEDITOR_MCP_ONLY "Build just JEditorMcp and its optional headless test" OFF)
 option(JEDITOR_WARNINGS_AS_ERRORS "Treat compiler warnings as errors with GCC and Clang" OFF)
 option(JEDITOR_SANITIZE "Build with AddressSanitizer to find memory errors; for testing, never for a release" OFF)
 
-# 只用 Qt 的基本模組：不載入 QtWebEngine、QML，記憶體才壓得下來
-# Only the base Qt modules: no QtWebEngine or QML, which is what keeps memory low.
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets Concurrent)
 # QtNetwork 只給獨立的 JEditorMcp 與 JEditorShare 程式用，編輯器本身不載入
 # QtNetwork serves only the separate JEditorMcp and JEditorShare programs; the editor never loads it.
-find_package(Qt6 6.5 REQUIRED COMPONENTS Network)
-# WebEngine 只給獨立的 JEditorWidgets 用（自帶 JavaScript 的 Jupyter 元件）；沒裝就不建這個輔助程式
-# WebEngine serves only the separate JEditorWidgets program (Jupyter widgets with their own JavaScript); without it
-# the helper is simply not built.
-find_package(Qt6 6.5 QUIET COMPONENTS WebEngineWidgets WebChannel)
-# Multimedia 只給獨立的 JEditorMedia 用（音訊與影片）；沒裝就不建 / Multimedia serves only the separate JEditorMedia
-# (audio and video); without it the player is not built.
-find_package(Qt6 6.5 QUIET COMPONENTS MultimediaWidgets)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Concurrent Network)
+if(NOT JEDITOR_MCP_ONLY)
+    find_package(Qt6 6.5 REQUIRED COMPONENTS Gui Widgets)
+    find_package(Qt6 6.5 QUIET COMPONENTS WebEngineWidgets WebChannel)
+    find_package(Qt6 6.5 QUIET COMPONENTS MultimediaWidgets)
+endif()
 
 # Windows 的共同編輯加密用 CNG；其他平台用 OpenSSL 的 libcrypto（AES-256-GCM 與 ECDH）。在最上層找，
 # 子目錄裡的測試連結 jeditor_core 時才看得到這個匯入目標
@@ -80,7 +76,9 @@ if(JEDITOR_SANITIZE)
     endif()
 endif()
 
-include(cmake/Dependencies.cmake)
+if(NOT JEDITOR_MCP_ONLY)
+    include(cmake/Dependencies.cmake)
+endif()
 
 if(MSVC)
     # /MP：同一個專案的檔案同時編譯；沒有它時 Visual Studio 一次只編一個 / /MP compiles a project's files in parallel;

@@ -154,7 +154,7 @@ CodeQueries::MakeParams atSymbol(const QString& path, const QJsonObject& argumen
 
 McpCodeTools::McpCodeTools(LspManager* lsp, FileIndex* index, CheckpointQueue* checkpoints, Hooks hooks, QObject* parent)
     : QObject(parent), queries_(lsp, index, std::move(hooks.documents), this), checkpoints_(checkpoints),
-      projectPath_(std::move(hooks.projectPath)), applyRename_(std::move(hooks.applyRename)) {}
+      projectPath_(std::move(hooks.projectPath)) {}
 
 bool McpCodeTools::supports(const QString& name) {
     static const QStringList tools{QStringLiteral("get_problems"), QStringLiteral("find_references"), QStringLiteral("go_to_definition"),
@@ -162,7 +162,7 @@ bool McpCodeTools::supports(const QString& name) {
     return tools.contains(name);
 }
 
-void McpCodeTools::answer(const QString& name, const QJsonObject& arguments, const Reply& reply) {
+void McpCodeTools::answer(const QString& name, const QJsonObject& arguments, const Reply& reply, const ApplyRename& apply) {
     const QString path = arguments.contains("path") ? projectPath_(arguments.value("path").toString()) : QString();
     if (queries_.root().isEmpty()) {
         reply(mcpTextResult(QStringLiteral("No project is open."), true));
@@ -173,7 +173,7 @@ void McpCodeTools::answer(const QString& name, const QJsonObject& arguments, con
     } else if (name == QLatin1String("get_symbols")) {
         answerSymbols(path, reply);
     } else if (name == QLatin1String("preview_rename") || name == QLatin1String("rename_symbol")) {
-        answerRename(path, arguments, name == QLatin1String("rename_symbol"), reply);
+        answerRename(path, arguments, name == QLatin1String("rename_symbol") ? apply : ApplyRename(), reply);
     } else {
         answerPlaces(path, arguments, name == QLatin1String("find_references"), reply);
     }
@@ -249,7 +249,7 @@ void McpCodeTools::answerSymbols(const QString& path, const Reply& reply) {
     });
 }
 
-void McpCodeTools::answerRename(const QString& path, const QJsonObject& arguments, bool apply, const Reply& reply) {
+void McpCodeTools::answerRename(const QString& path, const QJsonObject& arguments, const ApplyRename& apply, const Reply& reply) {
     const QString newName = arguments.value("new_name").toString().trimmed();
     if (newName.isEmpty()) {
         reply(mcpTextResult(QStringLiteral("The new name is empty."), true));
@@ -274,7 +274,7 @@ void McpCodeTools::answerRename(const QString& path, const QJsonObject& argument
             }
         }
         if (apply) {
-            applyRename_({edits, answer.source, symbol.section(u'.', -1)}, reply);
+            apply({edits, answer.source, symbol.section(u'.', -1)}, reply);
             return;
         }
         const QString note = answer.justStarted ? QString::fromLatin1(kStartedNote) : QString();

@@ -23,6 +23,7 @@ namespace je {
 namespace {
 
 constexpr int kReadyMs = 20000;
+constexpr int kIndexGraceMs = 3000;
 constexpr int kAnswerMs = 20000;
 // 一次工具呼叫最多 60 秒，留時間把已有的結果送回去 / A tool call may take 60 seconds; leave time to send what there is.
 constexpr int kBatchMs = 45000;
@@ -68,16 +69,37 @@ QHash<QString, QString> CodeQueries::buffers() const {
 }
 
 void CodeQueries::whenReady(LspClient* client, std::function<void(bool)> ready) {
+    if (auto found = waitingForServer_.find(client); found != waitingForServer_.end()) {
+        found->append(std::move(ready));
+        return;
+    }
     if (client->isReady()) {
         ready(true);
         return;
     }
+    waitingForServer_[client].append(std::move(ready));
     auto* waiting = new QObject(this);
-    const auto settle = once<bool>([waiting, ready = std::move(ready)](bool ok) {
+    const auto settle = once<bool>([this, waiting, client](bool ok) {
         waiting->deleteLater();
-        ready(ok);
+        const auto callbacks = waitingForServer_.take(client);
+        for (const auto& callback : callbacks) {
+            callback(ok);
+        }
     });
-    connect(client, &LspClient::ready, waiting, [settle] { settle(true); });
+    connect(client, &LspClient::ready, waiting, [client, waiting, settle] {
+        if (client->serverName() != QLatin1String("basedpyright")) {
+            settle(true);
+            return;
+        }
+        // basedpyright 列舉完專案檔案前，跨檔重新命名可能漏掉尚未追蹤的檔案。
+        // Cross-file rename can miss untracked files until basedpyright finishes enumerating the project.
+        connect(client, &LspClient::logMessage, waiting, [settle](const QString& text) {
+            if (text.startsWith(QLatin1String("Found ")) && text.contains(QLatin1String("source file"))) {
+                settle(true);
+            }
+        });
+        QTimer::singleShot(kIndexGraceMs, waiting, [settle] { settle(true); });
+    });
     connect(client, &LspClient::stopped, waiting, [settle] { settle(false); });
     connect(client, &QObject::destroyed, waiting, [settle] { settle(false); });
     QTimer::singleShot(kReadyMs, waiting, [settle] { settle(false); });
