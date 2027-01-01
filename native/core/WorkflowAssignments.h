@@ -5,11 +5,14 @@
 
 namespace je {
 
+bool workflowAllowsEdit(const QStringList& rules, const QString& path);
+
 struct WorkflowAssignments {
     QMap<QString, QSet<int>> rows;
     QMap<QString, int> primary;
     QMap<QString, QStringList> scope;
     QMap<QString, PartRole> roles;
+    QMap<QString, QString> goals;
 
     QString owner(const HandoffTeam& team, int part) const;
     QStringList issues(const HandoffTeam& team, const QString& step) const;

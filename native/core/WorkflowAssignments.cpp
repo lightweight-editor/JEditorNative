@@ -1,6 +1,7 @@
 #include "core/WorkflowAssignments.h"
 
 #include "core/WorkflowRun.h"
+#include "core/WorkflowSensitive.h"
 
 #include <QCoreApplication>
 #include <QRegularExpression>
@@ -32,7 +33,8 @@ bool substitute(QString& text, const QMap<QString, QString>& inputs) {
         if (result.size() > kMaxText * 2) return false;
     }
     result += QStringView(text).sliced(start);
-    if (result.trimmed().isEmpty() || result.toUcs4().size() > kMaxText || !handoffFormat::safeText(result)) return false;
+    if (result.trimmed().isEmpty() || result.toUcs4().size() > kMaxText || !handoffFormat::safeText(result) ||
+        workflowSensitive(result)) return false;
     text = std::move(result);
     return true;
 }
@@ -115,7 +117,8 @@ std::optional<WorkflowDefinition> expandWorkflow(WorkflowDefinition plan, const 
     if (inputs.size() != plan.inputs.size()) return {};
     for (const auto& field : std::as_const(plan.inputs)) {
         const auto value = inputs.value(field.id);
-        if (value.trimmed().isEmpty() || !handoffFormat::safeText(value) || value.toUcs4().size() > 1024) return {};
+        if (value.trimmed().isEmpty() || !handoffFormat::safeText(value) || value.toUcs4().size() > 1024 ||
+            workflowSensitive(value)) return {};
     }
     for (auto& step : plan.steps) {
         if (!substitute(step.goal, inputs)) return {};
@@ -152,7 +155,25 @@ WorkflowStage prepareWorkflowStage(const WorkflowDefinition& plan, const QString
             }
         }
     }
+    if (stage.error.isEmpty()) {
+        for (const auto& id : ids) {
+            const int index = stage.assignments.primary.value(id);
+            stage.assignments.goals.insert(id, stage.team.parts.at(index).goal);
+        }
+    }
     return stage;
+}
+
+bool workflowAllowsEdit(const QStringList& rules, const QString& path) {
+    bool allowed = false;
+    for (const auto& rule : rules) {
+        const bool protect = rule.startsWith(u'!');
+        const auto relative = QStringView(rule).sliced(protect ? 1 : 0);
+        if (relative != path && !(relative.endsWith(u'/') && path.startsWith(relative))) continue;
+        if (protect) return false;
+        allowed = true;
+    }
+    return allowed;
 }
 
 QString WorkflowAssignments::owner(const HandoffTeam& team, int part) const {
@@ -182,10 +203,15 @@ QStringList WorkflowAssignments::issues(const HandoffTeam& team, const QString& 
     }
     for (int index : parts) {
         const auto& part = team.parts.at(index);
-        if (roles.value(step) == PartRole::Review && part.agentRole() != PartRole::Review)
-            gaps << tr("The original assignment requires independent review.");
+        if (part.agentRole() != roles.value(step) || part.goal != goals.value(step))
+            gaps << tr("Restore the original role and goal, or save a new workflow version.");
         const auto assigned = team.scopeRules(index);
-        for (const auto& path : scope.value(step)) {
+        const auto rules = scope.value(step);
+        for (const auto& path : assigned) {
+            if (!path.startsWith(u'!') && !rules.contains(path) && !workflowAllowsEdit(rules, path))
+                gaps << tr("The path %1 is outside this assignment. Edit the workflow to add it.").arg(path);
+        }
+        for (const auto& path : rules) {
             if (!assigned.contains(path)) gaps << tr("Restore the original scope rule: %1").arg(path);
         }
     }

@@ -37,6 +37,10 @@ private slots:
         check.order = {{"test_order.py::test_currency", "test_order.py::test_refund[demo-17]"}, 1};
         QVERIFY(!expandWorkflow(plan, {}));
         QVERIFY(!expandWorkflow(plan, {{"issue", "a\nb"}}));
+        QVERIFY(!expandWorkflow(plan, {{"issue", "token=example"}}));
+        auto joined = plan;
+        joined.steps[1].goal = "Authorization: Bearer {{input.issue}}";
+        QVERIFY(!expandWorkflow(joined, {{"issue", "example-session"}}));
         const auto current = expandWorkflow(plan, {{"issue", "refund"}});
         QVERIFY(current);
         QCOMPARE(current->steps.at(1).goal, QString("Investigate refund"));
@@ -54,6 +58,15 @@ private slots:
         for (const auto& conflict : reviewAssignments(team))
             QVERIFY(team.agree(conflict, conflict.leftWrites ? ScopeChoice::LeftEdits : ScopeChoice::RightEdits));
         QVERIFY(stage.assignments.issues(team, "cache").isEmpty());
+        auto altered = team;
+        altered.parts.first().goal = "Different work";
+        QVERIFY(!stage.assignments.issues(altered, "cache").isEmpty());
+        altered = team;
+        altered.parts.first().role = PartRole::Test;
+        QVERIFY(!stage.assignments.issues(altered, "cache").isEmpty());
+        altered = team;
+        QVERIFY(altered.addScope(0, "outside.py") >= 0);
+        QVERIFY(!stage.assignments.issues(altered, "cache").isEmpty());
         auto changed = team;
         const int row = changed.addScope(0, "!test_order.py");
         QVERIFY(changed.assign(0, row, false));
@@ -76,6 +89,16 @@ private slots:
         QCOMPARE(draft.criteria().size(), 2);
         QCOMPARE(draft.scope(), fix.scope);
         QVERIFY(draft.testIds().isEmpty());
+    }
+
+    void allowedFiles() {
+        const QStringList rules{"pkg/", "!pkg/private/", "tests.py", "!local.py"};
+        QVERIFY(workflowAllowsEdit(rules, "pkg/refund.py"));
+        QVERIFY(workflowAllowsEdit(rules, "tests.py"));
+        QVERIFY(!workflowAllowsEdit(rules, "pkg/private/refund.py"));
+        QVERIFY(!workflowAllowsEdit(rules, "pkg2/refund.py"));
+        QVERIFY(!workflowAllowsEdit(rules, "tests.py.bak"));
+        QVERIFY(!workflowAllowsEdit(rules, "local.py"));
     }
 
     void limitAndContext() {
