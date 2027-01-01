@@ -180,10 +180,13 @@ const char* testRunnerSource() {
     return kRunnerSource;
 }
 
+QString testRunnerPath() {
+    return QDir::temp().filePath(QStringLiteral("jeditor-native-runner/") + QLatin1StringView(kTestRunnerFileName));
+}
+
 QString ensureTestRunner() {
-    const QString directory = QDir::temp().filePath(QStringLiteral("jeditor-native-runner"));
-    QDir().mkpath(directory);
-    const QString path = QDir(directory).filePath(QLatin1StringView(kTestRunnerFileName));
+    const QString path = testRunnerPath();
+    QDir().mkpath(QFileInfo(path).absolutePath());
     const QByteArray source(kRunnerSource);
     QFile existing(path);
     if (existing.open(QIODevice::ReadOnly) && existing.readAll() == source) {

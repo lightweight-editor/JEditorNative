@@ -12,6 +12,9 @@ inline constexpr char kTestRunnerFileName[] = "jeditor_test_runner.py";
 /// does not need to tell which one runs.
 const char* testRunnerSource();
 
+/// 預覽不應建立執行器。 / A preview must not install the runner.
+QString testRunnerPath();
+
 /// 把執行器寫到暫存資料夾（內容不同才重寫）並回傳路徑；Nuitka 版不必帶額外的檔案。
 /// Write the runner to the temporary folder (only when its content differs) and return its path;
 /// the Nuitka build needs no extra file.

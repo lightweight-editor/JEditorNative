@@ -216,6 +216,14 @@ bool TestConsole::isRunning() const {
     return phase_ != Phase::Idle;
 }
 
+bool TestConsole::fullPassed() const {
+    if (isRunning() || !currentProject_ || subset_ || stopped_ || exitCode_ != 0 || results_.isEmpty()
+        || totals_.passed != results_.size() || command_.remote || !command_.nativeArguments.isEmpty()) return false;
+    const auto module = command_.arguments.indexOf("-m");
+    if (module < 0 || command_.arguments.value(module + 1) != "pytest") return true;
+    return !sequence_.deselected && sequence_.requested.isEmpty() && sequence_.reliable();
+}
+
 void TestConsole::run(const RunCommand& command, int session) {
     if (!isRunning() && !command.program.isEmpty()) {
         if (!currentProject_ || !sameLocalCommand(command_, command)) {
@@ -254,6 +262,8 @@ void TestConsole::beginRun(bool subset, int session, Phase phase) {
     subset_ = subset;
     exitCode_ = -1;
     stopped_ = false;
+    launched_ = false;
+    newerFailure_ = 0;
     began_ = QDateTime::currentDateTimeUtc();
     if (cancelFilter_) {
         cancelFilter_->store(true);
@@ -463,6 +473,7 @@ QStringList TestConsole::selectedNodeIds() const {
 }
 
 void TestConsole::onFinished(int exitCode, bool crashed, const QString& launchError) {
+    launched_ = launchError.isEmpty();
     process_->deleteLater();
     process_ = nullptr;
     if (crashed && (!launchError.isEmpty() || command_.remote || !directory_)) {
@@ -790,12 +801,22 @@ TestConsole* TestsPanel::addConsole(const QString& title) {
         emit runningChanged(isRunning());
     });
     connect(console, &TestConsole::ended, this, [this, console](int passed, int failed, const QString& summary) {
+        rememberFailure(console);
         sequences_->ended(console);
         finishHandoff(*console);
         emit sessionEnded(console->windowTitle(), passed, failed, summary);
         emit sessionSettled(console->session().id);
     });
     return console;
+}
+
+void TestsPanel::rememberFailure(const TestConsole* console) {
+    if (!console->currentProject_ || console->stopped() || !console->failed()) return;
+    for (int i = 0; i < tabs_->count(); ++i) {
+        auto* earlier = static_cast<TestConsole*>(tabs_->widget(i));
+        if (earlier->session_ < console->session_ && earlier->matches(console->command_))
+            earlier->newerFailure_ = qMax(earlier->newerFailure_, console->session_);
+    }
 }
 
 TestConsole* TestsPanel::handoffSource(int session) const {
@@ -1265,6 +1286,22 @@ std::optional<TestSession> TestsPanel::session(int id) const {
         }
     }
     return found;
+}
+
+TestConsole* TestsPanel::consoleForSession(int session) const {
+    if (session <= 0 || session < projectBoundary_) return nullptr;
+    for (int i = 0; i < tabs_->count(); ++i) {
+        auto* console = static_cast<TestConsole*>(tabs_->widget(i));
+        if (console->currentProject_ && console->session_ == session) return console;
+    }
+    return nullptr;
+}
+
+bool TestsPanel::showSession(int session) {
+    auto* console = consoleForSession(session);
+    if (!console) return false;
+    tabs_->setCurrentWidget(console);
+    return true;
 }
 
 void TestsPanel::run(const QString& title, const RunCommand& command, int session) {

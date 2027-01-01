@@ -66,6 +66,12 @@ public:
     /// session 是先前預告的編號；0 表示這時才編 / session is the number announced before; 0 numbers the run now.
     void run(const RunCommand& command, int session = 0);
     TestSession session() const;
+    bool fullPassed() const;
+    bool stopped() const { return stopped_; }
+    bool launched() const { return launched_; }
+    bool failed() const { return launched_ && (exitCode_ != 0 || !failed_.isEmpty()); }
+    int newerFailure() const { return newerFailure_; }
+    bool matches(const RunCommand& command) const { return currentProject_ && sameLocalCommand(command_, command); }
     void stop();
     bool isRunning() const;
     void rerun();
@@ -147,6 +153,9 @@ private:
     QString lastConfigurationRun_;
     /// 使用者或 AI 用戶端按了停止；程序可能以一般的結束碼結束 / Stop was asked for; the process may still end with an ordinary exit code.
     bool stopped_ = false;
+    bool launched_ = false;
+    // 其他分頁關閉後仍需重新驗證。 / A failure in another tab outlives that tab.
+    int newerFailure_ = 0;
     QDateTime began_;
     ConsoleProcess* process_ = nullptr;
     std::shared_ptr<QTemporaryDir> directory_;
@@ -184,6 +193,9 @@ public:
     /// 0 是最近一次；分頁關掉或同一個分頁又跑過之後就查不到了。
     /// 0 is the latest. A run is gone once its tab was closed or used for another run.
     std::optional<TestSession> session(int id) const;
+    TestConsole* consoleForSession(int session) const;
+    bool showSession(int session);
+    void sample(QObject* context, std::function<void(const QString&)> ready);
     bool canHandoff(int session) const;
     SequenceRuns* sequences() const { return sequences_; }
     void setHandoff(int number, int session, const QStringList& ids);
@@ -333,7 +345,6 @@ private:
     QPointer<QDialog> transfer_;
     int nextIntegration_ = 0;
     void finishHandoff(const TestConsole& console);
-    void sample(QObject* context, std::function<void(const QString&)> ready);
     void updateSample(int number, int rerun, bool atEnd, const QString& tree);
     void refreshHandoff();
     QString targetResult(Handoff& handoff) const;
@@ -347,6 +358,7 @@ private:
     QToolButton* rerunHandoffButton_;
     QLabel* handoffStatus_;
     TestConsole* addConsole(const QString& title);
+    void rememberFailure(const TestConsole* console);
     QTabWidget* tabs_;
     BeforeRemoteRun beforeRemote_;
     /// 還沒開始或沒能開始的 / Runs that have not started, or could not.

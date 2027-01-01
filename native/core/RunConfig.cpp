@@ -54,7 +54,7 @@ void applyPairs(QProcessEnvironment& environment, const QList<std::pair<QString,
     }
 }
 
-QStringList commandArguments(const RunConfig& config, const QString& projectRoot) {
+QStringList commandArguments(const RunConfig& config, const QString& projectRoot, RunPreparationMode mode) {
     QStringList arguments = QProcess::splitCommand(config.interpreterOptions);
     switch (config.kind) {
     case RunConfig::Kind::Shell: {
@@ -106,7 +106,7 @@ QStringList commandArguments(const RunConfig& config, const QString& projectRoot
     case RunConfig::Kind::Unittest:
     case RunConfig::Kind::Doctest:
         // 內嵌的執行器：和 pytest 一樣寫 JUnit XML / The embedded runner, writing JUnit XML as pytest does.
-        arguments << ensureTestRunner()
+        arguments << (mode == RunPreparationMode::Preview ? testRunnerPath() : ensureTestRunner())
                   << (config.kind == RunConfig::Kind::Doctest ? QStringLiteral("--mode=doctest") : QStringLiteral("--mode=unittest"));
         if (!config.target.isEmpty()) {
             arguments.append(config.target);
@@ -217,7 +217,7 @@ RunCommand buildRunCommand(const RunConfig& config, const QString& projectRoot, 
 }
 
 RunCommand buildRunCommand(const RunConfig& config, const ProjectLayout& layout, const QString& interpreter,
-                           const QProcessEnvironment& base, QString* error) {
+                           const QProcessEnvironment& base, QString* error, RunPreparationMode mode) {
     const QString& projectRoot = layout.root();
     RunConfig effective = config;
     const QString python = config.interpreter.isEmpty() ? interpreter : config.interpreter;
@@ -238,7 +238,7 @@ RunCommand buildRunCommand(const RunConfig& config, const ProjectLayout& layout,
     } else {
         command.program = python;
     }
-    command.arguments = commandArguments(effective, projectRoot);
+    command.arguments = commandArguments(effective, projectRoot, mode);
     command.workingDirectory =
         config.workingDirectory.isEmpty() ? projectRoot : absoluteIn(projectRoot, config.workingDirectory);
     command.environment = base;

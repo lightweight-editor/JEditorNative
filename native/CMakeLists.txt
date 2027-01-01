@@ -124,6 +124,7 @@ add_library(jeditor_core STATIC
     core/FrameworkTemplates.cpp
     core/RunAnything.cpp
     core/BeforeLaunch.cpp
+    core/WorkflowCheckPlan.cpp
     core/RemoteHost.cpp
     core/ClientProcess.cpp
     core/PlainUploads.cpp
@@ -568,6 +569,10 @@ add_library(jeditor_ui STATIC
     ui/PluginMarketplaceWidget.cpp
     ui/MainWindowTests.cpp
     ui/TestsPanel.cpp
+    ui/WorkflowChecks.cpp
+    ui/WorkflowChecks.h
+    ui/WorkflowCheckJob.cpp
+    ui/WorkflowCheckEvidence.cpp
     ui/HandoffTests.cpp
     ui/GitExtras.cpp
     ui/BreakpointDialog.cpp

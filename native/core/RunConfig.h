@@ -124,8 +124,10 @@ RunConfig::Kind runKindFromName(const QString& name);
 /// file applies first and the configuration's own variables after it.
 RunCommand buildRunCommand(const RunConfig& config, const QString& projectRoot, const QString& interpreter,
                            const QProcessEnvironment& base);
+enum class RunPreparationMode { Launch, Preview };
 RunCommand buildRunCommand(const RunConfig& config, const ProjectLayout& layout, const QString& interpreter,
-                           const QProcessEnvironment& base, QString* error = nullptr);
+                           const QProcessEnvironment& base, QString* error = nullptr,
+                           RunPreparationMode mode = RunPreparationMode::Launch);
 
 /// 解析 .env 檔：KEY=value、可加 export、單雙引號、# 註解。
 /// Parse a .env file: KEY=value, an optional export, single or double quotes, # comments.

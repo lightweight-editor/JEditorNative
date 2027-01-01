@@ -53,6 +53,7 @@ public:
     bool available(const SequenceSample& sample) const;
     bool current(int session, const QString& tree) const;
     bool busy() const { return active_.trial.session != 0; }
+    int activeSession() const { return active_.trial.session; }
     const QList<SequenceSample>& history() const { return history_; }
     SequenceSample sample(int session) const;
     QList<SequenceSample> reports() const;
