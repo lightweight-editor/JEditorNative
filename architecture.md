@@ -355,6 +355,14 @@ represents a manual decision, a role with a scope and criteria, or a request for
 a slot, never a program. Only the selected project can supply the recipient, command and evidence.
 The [v1 format](plans/agent-workflows/format.md) keeps these bindings out of exported definitions.
 
+`core/WorkflowRun` orders steps by their prerequisites and keeps each attempt under a unique id.
+The caller saves the pending attempt before an external action and records the observed outcome once.
+Only live proof for the same attempt and saved tree can satisfy a step. A newer prerequisite invalidates
+dependent confirmations. Baseline trials may precede their dependencies but cannot complete the check.
+`WorkflowRunFile` leases one run per writer under the project's settings key. It compares the previous
+bytes before atomic replacement. A second window can inspect a run without taking the lease. Run files
+contain no input values, goals, command lines or test output.
+
 **Agent state.** The files in `<config>/agents/`, one per agent, are the only source: every window and process reads the same ones.
 Two writers exist. The agent's own hooks run `JEditorMcp --agent-event NAME`, which reads the event from stdin, prints nothing and
 always succeeds, so that it can never stop the agent. `core/TerminalAgent` guesses from the title, OSC 9/777, the bell and Enter for

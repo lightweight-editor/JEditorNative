@@ -53,6 +53,8 @@ add_library(jeditor_core STATIC
     core/AgentHandoff.cpp
     core/AssignmentReview.cpp
     core/HandoffTeam.cpp
+    core/WorkflowRun.cpp
+    core/WorkflowRunFile.cpp
     core/HandoffImpact.cpp
     core/HandoffGaps.cpp
     core/HandoffPackage.cpp
