@@ -1,6 +1,6 @@
 #pragma once
 
-#include "core/WorkflowFormat.h"
+#include "core/WorkflowImport.h"
 
 #include <QDateTime>
 #include <QMap>
@@ -25,9 +25,10 @@ struct WorkflowLibrary {
     WorkflowTemplate current(const QString& id) const;
     QList<WorkflowTemplate> versions(const QString& id) const;
     WorkflowRead load(const QString& id, const QByteArray& digest) const;
+    WorkflowImportNotes notes(const QString& id, const QByteArray& digest) const;
 
     QString save(const WorkflowDefinition& plan, const QByteArray& expected,
-                 const std::optional<WorkflowDefinition>& imported = {}) const;
+                 const std::optional<WorkflowDefinition>& imported = {}, const WorkflowImportNotes& notes = {}) const;
     QString archive(const WorkflowTemplate& entry, bool archived) const;
     QString repair(const WorkflowDefinition& plan, const QByteArray& digest) const;
 };

@@ -4,6 +4,7 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLockFile>
@@ -95,6 +96,29 @@ QString locked() {
     return tr("Another window is saving this template. Refresh before continuing.");
 }
 
+QByteArray encodeNotes(const WorkflowImportNotes& notes) {
+    QJsonArray all;
+    for (const auto& source : notes.sources) {
+        if (!digestSize(source.digest)) return {};
+        QJsonArray lines;
+        for (int line : source.lines) lines.append(line);
+        all.append(QJsonObject{{"source", QString::fromLatin1(source.digest.toHex())}, {"lines", lines},
+                               {"excluded", source.excluded}, {"rewritten", source.rewritten}, {"step", source.reportStep},
+                               {"cases", source.reported}, {"failed", source.failed}, {"skipped", source.skipped}});
+    }
+    return QJsonDocument(all).toJson(QJsonDocument::Compact);
+}
+
+QString saveNotes(const QString& path, const WorkflowImportNotes& notes) {
+    if (notes.sources.isEmpty()) return {};
+    const auto data = encodeNotes(notes);
+    if (data.isEmpty() || data.size() > WorkflowLimits::kBytes || notes.sources.size() > WorkflowLimits::kSources)
+        return tr("Check the import references before saving.");
+    const auto old = read(path);
+    if (data == old) return {};
+    return write(path, data, old.isEmpty() ? QByteArray() : Hash::hash(old, Hash::Sha256));
+}
+
 }  // namespace
 
 QList<WorkflowTemplate> WorkflowLibrary::list() const {
@@ -155,8 +179,30 @@ WorkflowRead WorkflowLibrary::load(const QString& id, const QByteArray& digest) 
     return {{}, tr("This version is missing or changed. Locate the original definition to restore it.")};
 }
 
+WorkflowImportNotes WorkflowLibrary::notes(const QString& id, const QByteArray& digest) const {
+    if (!valid(config, id) || !digestSize(digest) || QFileInfo(history(config, id)).isSymLink()) return {};
+    const auto bytes = read(snapshot(config, id, digest) + QStringLiteral(".sources"));
+    const auto list = QJsonDocument::fromJson(bytes).array();
+    if (list.isEmpty() || list.size() > WorkflowLimits::kSources) return {};
+    WorkflowImportNotes notes;
+    for (const auto& item : list) {
+        const auto obj = item.toObject();
+        auto& source = notes.sources.emplaceBack();
+        source.digest = QByteArray::fromHex(obj.value("source").toString().toLatin1());
+        for (const auto& line : obj.value("lines").toArray()) source.lines.append(line.toInt());
+        source.excluded = obj.value("excluded").toInt();
+        source.rewritten = obj.value("rewritten").toInt();
+        source.reportStep = obj.value("step").toInt();
+        source.reported = obj.value("cases").toInt();
+        source.failed = obj.value("failed").toInt();
+        source.skipped = obj.value("skipped").toInt();
+    }
+    if (encodeNotes(notes) != bytes) return {};
+    return notes;
+}
+
 QString WorkflowLibrary::save(const WorkflowDefinition& plan, const QByteArray& expected,
-                              const std::optional<WorkflowDefinition>& imported) const {
+                              const std::optional<WorkflowDefinition>& imported, const WorkflowImportNotes& notes) const {
     if (!valid(config, plan.id) || (imported && imported->id != plan.id) || !QDir().mkpath(directory(config)))
         return tr("Check the workflow ID and the settings folder.");
     const auto path = head(config, plan.id);
@@ -175,6 +221,8 @@ QString WorkflowLibrary::save(const WorkflowDefinition& plan, const QByteArray& 
     }
     const auto error = store(config, plan, entry.digest);
     if (!error.isEmpty()) return error;
+    const auto problem = saveNotes(snapshot(config, plan.id, entry.digest) + QStringLiteral(".sources"), notes);
+    if (!problem.isEmpty()) return problem;
     const auto data = encode(entry);
     return Hash::hash(data, Hash::Sha256) == expected ? QString() : write(path, data, expected);
 }

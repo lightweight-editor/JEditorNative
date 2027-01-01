@@ -84,6 +84,25 @@ private slots:
         QVERIFY(!bytes.contains("command"));
     }
 
+    void reportReferencesStayLocal() {
+        QTemporaryDir dir;
+        WorkflowLibrary library{dir.path()};
+        const auto digest = workflowDigest(plan_);
+        WorkflowImportNotes notes;
+        notes.sources.append({QByteArray(32, 'b'), {1, 4}, 3, 1, 0, 5, 1, 2});
+        QVERIFY(library.save(plan_, {}, {}, notes).isEmpty());
+        QCOMPARE(library.notes(plan_.id, digest).summary(), notes.summary());
+        const auto plan = library.load(plan_.id, digest);
+        QVERIFY(plan.plan);
+        QCOMPARE(encodeWorkflow(*plan.plan), encodeWorkflow(plan_));
+        QCOMPARE(library.versions(plan_.id).size(), 1);
+        const auto current = library.current(plan_.id);
+        notes.sources[0].failed = 2;
+        QVERIFY(library.save(plan_, current.revision, {}, notes).isEmpty());
+        QCOMPARE(library.notes(plan_.id, digest).sources.first().failed, 2);
+        QCOMPARE(library.current(plan_.id).digest, digest);
+    }
+
     void mergeChangesById() {
         auto mine = plan_;
         mine.name = "Local";

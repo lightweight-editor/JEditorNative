@@ -367,6 +367,8 @@ start processes. Local source notes contain digests, line numbers and advisory c
 separate index points at the current and imported versions. Changing this pointer requires the
 revision that the user saw. `WorkflowMerge` matches steps, inputs and criteria by ID, compares display
 order separately and validates the entire merged graph. A chosen team folder is read on demand.
+Import references are local sidecars with source digests, line numbers and report counts. They do
+not change the portable version or provide evidence for a run.
 
 `core/WorkflowRun` orders steps by their prerequisites and keeps each attempt under a unique id.
 The caller saves the pending attempt before an external action and records the observed outcome once.
