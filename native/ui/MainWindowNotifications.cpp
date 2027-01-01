@@ -5,6 +5,7 @@
 
 #include "ui/MainWindow.h"
 
+#include "core/LspManager.h"
 #include "ui/NotificationCenter.h"
 #include "ui/NotificationsPanel.h"
 #include "ui/RecoveryController.h"
@@ -20,6 +21,7 @@ namespace je {
 void MainWindow::createNotifications() {
     // 在其他元件之前建立，啟動途中的通知也收得到 / Created before the other parts, so start-up notifications arrive.
     new NotificationCenter(this);
+    connect(lsp_, &LspManager::notification, this, [this](const Notification& message) { NotificationCenter::post(this, message); });
 }
 
 void MainWindow::createRecovery() {

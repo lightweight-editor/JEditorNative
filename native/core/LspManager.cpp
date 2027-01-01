@@ -1,4 +1,4 @@
-#include "ui/LspManager.h"
+#include "core/LspManager.h"
 
 #include "core/FileIndex.h"
 #include "core/Interpreter.h"
@@ -8,7 +8,6 @@
 #include "core/WorkspaceDiagnostics.h"
 #include "core/LspProviders.h"
 #include "core/Settings.h"
-#include "ui/NotificationCenter.h"
 
 #include <QCoreApplication>
 #include <QFileInfo>
@@ -314,9 +313,9 @@ void LspManager::onClientStopped(const QString& languageId, LspClient* client, c
             }
             emit guard->statusChanged(guard->statusText());
         };
-        NotificationCenter::post(this, {.group = QStringLiteral("Language Servers"), .type = NotificationType::Error,
-                                        .title = tr("%1 language server stopped unexpectedly").arg(languageId),
-                                        .actions = {{tr("Restart"), restart}}});
+        emit notification({.group = QStringLiteral("Language Servers"), .type = NotificationType::Error,
+                           .title = tr("%1 language server stopped unexpectedly").arg(languageId),
+                           .actions = {{tr("Restart"), restart}}});
     }
     emit statusChanged(statusText());
 }

@@ -1,12 +1,10 @@
-#include "ui/CodeQueries.h"
+#include "core/CodeQueries.h"
 
 #include "core/FileIndex.h"
 #include "core/LanguageServers.h"
 #include "core/LspClient.h"
+#include "core/LspManager.h"
 #include "core/Once.h"
-#include "ui/CodeEditor.h"
-#include "ui/EditorLsp.h"
-#include "ui/LspManager.h"
 
 #include <QElapsedTimer>
 #include <QFile>
@@ -41,25 +39,33 @@ struct FileText {
     QString error;
 };
 
-FileText readFile(const QString& path) {
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) {
+FileText readFile(const QString& path, const std::function<QString(const QString&)>& resolve) {
+    QFile file(resolve ? resolve(path) : path);
+    if (!QFileInfo(file).isFile() || !file.open(QIODevice::ReadOnly)) {
         return {{}, QStringLiteral("The file cannot be read.")};
     }
     if (file.size() > kMaxBytes) {
         return {{}, QStringLiteral("The file is too large to analyse.")};
     }
-    return {QString::fromUtf8(file.readAll()), {}};
-}
-
-EditorLsp* sessionOf(CodeEditor* editor) {
-    return editor == nullptr ? nullptr : editor->findChild<EditorLsp*>(QString(), Qt::FindDirectChildrenOnly);
+    const auto bytes = file.read(kMaxBytes + 1);
+    if (file.error() != QFile::NoError || bytes.size() > kMaxBytes || bytes.contains('\0')) {
+        return {{}, QStringLiteral("The file cannot be read as text.")};
+    }
+    return {QString::fromUtf8(bytes), {}};
 }
 
 }  // namespace
 
 CodeQueries::CodeQueries(LspManager* lsp, FileIndex* index, Hooks hooks, QObject* parent)
     : QObject(parent), lsp_(lsp), index_(index), hooks_(std::move(hooks)) {}
+
+QString CodeQueries::root() const {
+    return index_->root();
+}
+
+QHash<QString, QString> CodeQueries::buffers() const {
+    return hooks_.buffers ? hooks_.buffers() : QHash<QString, QString>();
+}
 
 void CodeQueries::whenReady(LspClient* client, std::function<void(bool)> ready) {
     if (client->isReady()) {
@@ -78,8 +84,8 @@ void CodeQueries::whenReady(LspClient* client, std::function<void(bool)> ready) 
 }
 
 void CodeQueries::readText(const QString& path, std::function<void(const QString&, const QString&)> ready) {
-    const QHash<QString, QString> buffers = hooks_.buffers();
-    if (const auto open = buffers.constFind(pathKey(path)); open != buffers.cend()) {
+    const auto texts = buffers();
+    if (const auto open = texts.constFind(pathKey(path)); open != texts.cend()) {
         ready(*open, {});
         return;
     }
@@ -89,7 +95,7 @@ void CodeQueries::readText(const QString& path, std::function<void(const QString
         const FileText file = watcher->result();
         ready(file.text, file.error);
     });
-    watcher->setFuture(QtConcurrent::run(&readFile, path));
+    watcher->setFuture(QtConcurrent::run(&readFile, path, hooks_.resolveOnDisk));
 }
 
 void CodeQueries::open(const QString& path, std::function<void(const Document&)> ready) {
@@ -124,7 +130,7 @@ void CodeQueries::ask(const QString& path, const QString& method, const QString&
             ready({{}, error});
             return;
         }
-        client->lend(path, languageIdForPath(path), document.text);
+        const int version = client->lend(path, languageIdForPath(path), document.text);
         const auto finish = [client, path, ready](const Answer& answer) {
             if (client) {
                 client->giveBack(path);
@@ -132,8 +138,9 @@ void CodeQueries::ask(const QString& path, const QString& method, const QString&
             ready(answer);
         };
         const auto settle = once<const Answer&>(finish);
-        client->request(method, request, this, [settle, justStarted = document.justStarted](const QJsonValue& result, const QJsonObject& failure) {
-            settle({result, failure.isEmpty() ? QString() : QStringLiteral("The language server refused: ") + failure.value("message").toString(), justStarted});
+        client->request(method, request, this, [settle, justStarted = document.justStarted, source = Snapshot{path, document.text, version}]
+                        (const QJsonValue& result, const QJsonObject& failure) {
+            settle({result, failure.isEmpty() ? QString() : QStringLiteral("The language server refused: ") + failure.value("message").toString(), justStarted, source});
         });
         QTimer::singleShot(kAnswerMs, this, [settle] { settle({{}, QStringLiteral("The language server did not answer in time. Ask again later.")}); });
     });
@@ -153,19 +160,20 @@ void CodeQueries::problems(const QStringList& paths, std::function<void(const QL
     batch->waiting = paths;
     batch->ready = std::move(ready);
     // 時間到就交出已有的，並說明哪些還沒檢查 / When time is up, hand over what there is and say what was not checked.
-    QTimer::singleShot(kBatchMs, this, [batch, paths] {
-        if (!batch->ready) {
+    QTimer::singleShot(kBatchMs, this, [pending = std::weak_ptr(batch), paths] {
+        const auto active = pending.lock();
+        if (!active || !active->ready) {
             return;
         }
         QStringList missing = paths;
-        for (const Problems& file : std::as_const(batch->done)) {
+        for (const Problems& file : std::as_const(active->done)) {
             missing.removeAll(file.path);
         }
         for (const QString& path : std::as_const(missing)) {
-            batch->done.append({path, {}, QStringLiteral("not checked in time"), {}});
+            active->done.append({path, {}, QStringLiteral("not checked in time"), {}});
         }
-        batch->waiting.clear();
-        std::exchange(batch->ready, nullptr)(batch->done);
+        active->waiting.clear();
+        std::exchange(active->ready, nullptr)(active->done);
     });
     index_->detectChanges(this, [this, batch] {
         for (int i = 0; i < kParallelFiles; ++i) {
@@ -242,9 +250,8 @@ void CodeQueries::check(const QString& path, std::function<void(const Problems&)
                 }
                 // 只會主動送結果的伺服器：重送一次內容，等它對這一版的結果 / A server that only publishes: send the content once more
                 // and wait for its result for that version.
-                if (version == 0) {
-                    EditorLsp* session = sessionOf(hooks_.editorForPath(path));
-                    version = session != nullptr ? session->resendText(client) : 0;
+                if (version == 0 && hooks_.resendText) {
+                    version = hooks_.resendText(path, client);
                 }
                 waitForPush(client, path, version, collect);
             });

@@ -16,6 +16,8 @@ add_library(jeditor_core STATIC
     core/LspProviders.cpp
     core/ExtraLanguageServers.cpp
     core/LspClient.cpp
+    core/LspManager.cpp
+    core/CodeQueries.cpp
     core/LspTypes.cpp
     core/Interpreter.cpp
     core/BackgroundTasks.cpp
@@ -71,6 +73,8 @@ add_library(jeditor_core STATIC
     core/SettingsRepository.cpp
     core/HttpMessage.cpp
     core/McpProtocol.cpp
+    core/McpCodeTools.cpp
+    core/McpDiskRename.cpp
     core/ClaudeChat.cpp
     core/ClaudeModels.cpp
     core/OpenAiChat.cpp
@@ -358,7 +362,6 @@ add_library(jeditor_ui STATIC
     ui/PythonConsolePage.cpp
     ui/ConsoleVariablesPanel.cpp
     ui/DataViewPanel.cpp
-    ui/LspManager.cpp
     ui/EditorGit.cpp
     ui/CompareDialog.cpp
     ui/DiffView.cpp
@@ -539,7 +542,6 @@ add_library(jeditor_ui STATIC
     ui/LearnPanel.cpp
     ui/DatabaseDiagram.cpp
     ui/McpBridge.cpp
-    ui/CodeQueries.cpp
     ui/MainWindowMcpCode.cpp
     ui/MainWindowMcpTests.cpp
     ui/MainWindowMcpDebug.cpp
@@ -699,6 +701,7 @@ install(TARGETS JEditorDocs RUNTIME DESTINATION jeditor_native)
 # The local MCP server: the only program linking QtNetwork, started only when the user turns it on.
 add_executable(JEditorMcp app/McpServer.cpp app/McpRelay.cpp)
 target_link_libraries(JEditorMcp PRIVATE jeditor_core Qt6::Network)
+target_sources(JEditorMcp PRIVATE app/HeadlessCode.cpp)
 if(WIN32)
     add_custom_command(TARGET JEditorMcp POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:Qt6::Core>" "$<TARGET_FILE:Qt6::Network>"
