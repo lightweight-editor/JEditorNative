@@ -16,6 +16,8 @@ add_library(jeditor_core STATIC
     core/LspProviders.cpp
     core/ExtraLanguageServers.cpp
     core/LspClient.cpp
+    core/LspManager.cpp
+    core/CodeQueries.cpp
     core/LspTypes.cpp
     core/Interpreter.cpp
     core/BackgroundTasks.cpp
@@ -73,6 +75,8 @@ add_library(jeditor_core STATIC
     core/McpFiles.cpp
     core/McpProtocol.cpp
     core/McpReview.cpp
+    core/McpCodeTools.cpp
+    core/McpDiskRename.cpp
     core/ClaudeChat.cpp
     core/ClaudeModels.cpp
     core/OpenAiChat.cpp
@@ -369,7 +373,6 @@ add_library(jeditor_ui STATIC
     ui/PythonConsolePage.cpp
     ui/ConsoleVariablesPanel.cpp
     ui/DataViewPanel.cpp
-    ui/LspManager.cpp
     ui/EditorGit.cpp
     ui/CompareDialog.cpp
     ui/DiffView.cpp
@@ -549,7 +552,6 @@ add_library(jeditor_ui STATIC
     ui/LearnPanel.cpp
     ui/DatabaseDiagram.cpp
     ui/McpBridge.cpp
-    ui/CodeQueries.cpp
     ui/MainWindowMcpCode.cpp
     ui/MainWindowMcpTests.cpp
     ui/MainWindowMcpDebug.cpp
@@ -708,7 +710,7 @@ install(TARGETS JEditorDocs RUNTIME DESTINATION jeditor_native)
 # 本機 MCP 伺服器：唯一連結 QtNetwork 的程式，只在使用者開啟時啟動
 # The local MCP server: the only program linking QtNetwork, started only when the user turns it on.
 add_executable(JEditorMcp app/McpServer.cpp app/McpRelay.cpp)
-target_sources(JEditorMcp PRIVATE app/HeadlessRun.cpp)
+target_sources(JEditorMcp PRIVATE app/HeadlessRun.cpp app/HeadlessCode.cpp)
 target_link_libraries(JEditorMcp PRIVATE jeditor_run Qt6::Network)
 if(WIN32)
     add_custom_command(TARGET JEditorMcp POST_BUILD

@@ -91,6 +91,7 @@ struct MirrorOutcome;
 class DeploymentQueue;
 class DevContainerSession;
 class McpBridge;
+class McpCodeTools;
 class CodeQueries;
 class SharedDebug;
 enum class McpAccess;
@@ -420,7 +421,7 @@ private:
     DeploymentQueue* deployment_ = nullptr;
     DevContainerSession* devContainer_ = nullptr;
     McpBridge* mcp_ = nullptr;
-    CodeQueries* queries_ = nullptr;
+    McpCodeTools* mcpCode_ = nullptr;
     QAction* mcpHttpAction_ = nullptr;
     QActionGroup* mcpAccessActions_ = nullptr;
     QToolButton* mcpStatus_ = nullptr;
@@ -683,6 +684,7 @@ private:
     void answerReviewComments(std::function<void(const QJsonObject&)> reply);
     void resolveReviewComment(const QJsonObject& arguments, std::function<void(const QJsonObject&)> reply);
     using McpReply = std::function<void(const QJsonObject&)>;
+    McpCodeTools* mcpCodeTools();
     CodeQueries* codeQueries();
     /// 不是程式碼工具時回傳 false / False when it is not one of the code tools.
     bool answerMcpCode(const QString& name, const QJsonObject& arguments, const McpReply& reply);
@@ -692,11 +694,6 @@ private:
     /// 編輯器裡還沒存檔的檔案；AI 用戶端開始的執行不替使用者存檔，只提醒 / Files not saved in the editor. A run an AI client starts
     /// does not save them for the user; it only says so.
     QString unsavedNote() const;
-    void answerProblems(const QStringList& paths, const QString& note, const McpReply& reply);
-    void answerChangedProblems(bool sinceReview, const McpReply& reply);
-    void answerPlaces(const QString& path, const QJsonObject& arguments, bool references, const McpReply& reply);
-    void answerSymbols(const QString& path, const McpReply& reply);
-    void answerRename(const QString& path, const QJsonObject& arguments, bool apply, const McpReply& reply);
     void applyMcpRename(const WorkspaceEdits& edits, const McpReply& reply);
     void answerMcpQuery(const QString& name, const QJsonObject& arguments, std::function<void(const QJsonObject&)> reply);
     void toggleTemporaryBreakpoint();
