@@ -6,11 +6,19 @@
 #include "core/RemoteRun.h"
 #include "core/Settings.h"
 #include "core/WorkerPools.h"
+#include "ui/DebugSession.h"
 
+#include <QCoreApplication>
 #include <QDir>
+#include <QFileInfo>
 #include <QFutureWatcher>
+#include <QProcess>
+#include <QTemporaryDir>
 #include <QThreadPool>
 #include <QtConcurrentRun>
+
+#include <algorithm>
+#include <utility>
 
 namespace je {
 namespace {
@@ -136,6 +144,84 @@ void prepareRun(QObject* owner, FileIndex* index, RunPreparation request, std::f
     const auto title = QObject::tr("Preparing %1…").arg(request.config.name);
     startJob(owner, index, title,
              [request = std::move(request)](const std::atomic_bool& cancel) { return prepare(request, cancel); }, std::move(ready));
+}
+
+QString testReportPath(const ConsoleDirectory& directory) {
+    return directory->filePath(QStringLiteral("results.xml"));
+}
+
+QFuture<PreparedTests> prepareTests(const QStringList& arguments, QStringList targets) {
+    return createConsoleDirectory(QStringLiteral("tests")).then(
+        QtFuture::Launch::Async, [arguments, targets = std::move(targets)](ConsoleDirectory dir) {
+            TestInvocation invocation;
+            if (dir->isValid()) {
+                invocation = prepareTestInvocation(arguments, targets, testReportPath(dir));
+            } else {
+                invocation.error = dir->errorString();
+            }
+            return PreparedTests{std::move(dir), std::move(invocation)};
+        });
+}
+
+RunConfig testConfig(const QString& target) {
+    // 照 Settings › Python Integrated Tools 的預設測試執行器：自動偵測（有 pytest 用 pytest，否則 unittest）、pytest 或
+    // unittest；原本固定用 pytest，沒裝 pytest 的專案就跑不了測試
+    // Follow the default test runner in Settings › Python Integrated Tools: autodetect (pytest when installed, else
+    // unittest), pytest or unittest. A fixed pytest left projects without pytest unable to run their tests.
+    const QString runner = openSettings()
+                               ->value(QLatin1StringView(settings_keys::kDefaultTestRunner),
+                                       QString::fromLatin1(settings_defaults::kTestRunner))
+                               .toString();
+    RunConfig config;
+    config.kind = runner == runKindName(RunConfig::Kind::Pytest)     ? RunConfig::Kind::Pytest
+                  : runner == runKindName(RunConfig::Kind::Unittest) ? RunConfig::Kind::Unittest
+                                                                     : RunConfig::Kind::Tests;
+    config.name = config.kind == RunConfig::Kind::Pytest ? QCoreApplication::translate("je::MainWindow", "pytest in %1").arg(QFileInfo(target).fileName())
+                                                         : QCoreApplication::translate("je::MainWindow", "Tests in %1").arg(QFileInfo(target).fileName());
+    config.target = target;
+    return config;
+}
+
+DebugLaunch debugLaunch(const QString& root, const RunConfig& config, const RunCommand& command) {
+    DebugLaunch launch;
+    launch.python = command.program;
+    launch.workingDirectory = command.workingDirectory;
+    launch.environment = command.environment;
+    launch.orderedCases = command.orderedCases;
+    launch.targetCase = command.targetCase;
+    launch.arguments = QProcess::splitCommand(config.parameters);
+    if (config.kind == RunConfig::Kind::Module) {
+        launch.module = config.target;
+    } else if (config.kind != RunConfig::Kind::Script) {
+        // 測試與工具沿用執行指令的模組及參數 / Debug tests and tools with the module and arguments used by Run.
+        const QStringList arguments = command.arguments;
+        // Django 從 manage.py 開始，參數裡的 -m 不是模組 / Django starts at manage.py; a -m among its arguments is no module.
+        const bool django = config.kind == RunConfig::Kind::DjangoServer || config.kind == RunConfig::Kind::DjangoManage;
+        const qsizetype module = django ? -1 : arguments.indexOf(QStringLiteral("-m"));
+        if (module >= 0 && module + 1 < arguments.size()) {
+            launch.module = arguments[module + 1];
+            launch.arguments = arguments.mid(module + 2);
+            if (!launch.orderedCases.isEmpty()) {
+                launch.pythonArguments = arguments.first(module);
+            }
+        } else {
+            const qsizetype runner = std::find_if(arguments.cbegin(), arguments.cend(),
+                                                  [](const QString& a) { return a.endsWith(QStringLiteral(".py")); })
+                                     - arguments.cbegin();
+            launch.program = arguments.value(runner);
+            launch.arguments = arguments.mid(runner + 1);
+        }
+    } else {
+        launch.program = QFileInfo(config.target).isAbsolute() ? config.target : QDir(root).filePath(config.target);
+    }
+    if (command.remote) {
+        launch.remote = command.remote;
+        launch.remoteCommand = command;
+        launch.remoteCommand->arguments = (launch.module.isEmpty() ? QStringList{launch.program}
+                                                                   : QStringList{QStringLiteral("-m"), launch.module})
+                                          + launch.arguments;
+    }
+    return launch;
 }
 
 }  // namespace je

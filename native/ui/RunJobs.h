@@ -1,7 +1,9 @@
 #pragma once
 
+#include "core/ConsoleProcess.h"
 #include "core/FrameworkRun.h"
 #include "core/ProjectLayout.h"
+#include "core/PytestResults.h"
 #include "core/RunConfig.h"
 
 #include <functional>
@@ -11,6 +13,21 @@ class QObject;
 namespace je {
 
 class FileIndex;
+struct DebugLaunch;
+
+inline constexpr char kRunConfigsKey[] = "runConfigs";
+
+struct PreparedTests {
+    ConsoleDirectory directory;
+    TestInvocation invocation;
+};
+
+QString testReportPath(const ConsoleDirectory& directory);
+QFuture<PreparedTests> prepareTests(const QStringList& arguments, QStringList targets = {});
+
+/// target 是檔案、資料夾或節點 id / target is a file, a folder or a node id.
+RunConfig testConfig(const QString& target);
+DebugLaunch debugLaunch(const QString& root, const RunConfig& config, const RunCommand& command);
 
 struct RunPreparation {
     RunConfig config;

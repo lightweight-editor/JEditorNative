@@ -322,7 +322,6 @@ private:
     void prepareCommand(const RunConfig& config, std::function<void(RunCommand)> ready, RunPlace place = RunPlace::Project,
                         const std::function<void(const QString&)>& failed = {});
     void prepareTarget(const RunConfig& target, const std::optional<RemoteHost>& host, bool mayAsk, std::function<void(RunCommand)> done);
-    DebugLaunch debugLaunch(const RunConfig& config, const RunCommand& command) const;
     void checkCoverage(const RunConfig& config, const RunCommand& command, quint64 request);
     void runSelected();
     void debugSelected();
@@ -583,8 +582,6 @@ private:
     void sendDebugStateToAgent();
     /// 代理用 MCP 寫下的一行進度 / The line about its progress that an agent wrote through MCP.
     void recordAgentProgress(const QJsonObject& arguments, std::function<void(const QJsonObject&)> reply);
-    /// target 是檔案、資料夾或節點 id / target is a file, a folder or a node id.
-    static RunConfig testConfig(const QString& target);
     void runPytest(const QString& title, const RunCommand& command);
     void addTestActions(QMenu* runMenu);
     void addDebugExtras(QMenu* runMenu);
@@ -690,11 +687,6 @@ private:
     /// 不是程式碼工具時回傳 false / False when it is not one of the code tools.
     bool answerMcpCode(const QString& name, const QJsonObject& arguments, const McpReply& reply);
     bool answerMcpDebug(const QString& name, const QJsonObject& arguments, const McpReply& reply);
-    void startMcpDebugging(const QJsonObject& arguments, const McpReply& reply);
-    void controlMcpDebugging(const QJsonObject& arguments, const McpReply& reply);
-    void evaluateForMcp(const QJsonObject& arguments, const McpReply& reply);
-    void changeMcpBreakpoint(const QJsonObject& arguments, bool remove, const McpReply& reply);
-    void replyDebugState(int frame, const McpReply& reply);
     bool answerMcpTests(const QString& name, const QJsonObject& arguments, const McpReply& reply);
     void startMcpTests(const QJsonObject& arguments, const McpReply& reply);
     /// 編輯器裡還沒存檔的檔案；AI 用戶端開始的執行不替使用者存檔，只提醒 / Files not saved in the editor. A run an AI client starts

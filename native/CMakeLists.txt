@@ -316,6 +316,17 @@ add_library(jeditor_syntax STATIC
 target_include_directories(jeditor_syntax PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(jeditor_syntax PUBLIC jeditor_core Qt6::Gui tree_sitter PRIVATE tree_sitter_python)
 
+# 執行、偵錯與 MCP 指令也供無頭模式使用。這個目標不連結 Qt Widgets。
+# Running, debugging and their MCP commands also serve headless clients. Keep this target free of Qt Widgets.
+add_library(jeditor_run STATIC
+    ui/RunJobs.cpp
+    ui/DebugSession.cpp
+    ui/DebugTargets.cpp
+    ui/SharedDebug.cpp
+    ui/McpRunTools.cpp
+)
+target_link_libraries(jeditor_run PUBLIC jeditor_core)
+
 add_library(jeditor_ui STATIC
     ui/Theme.cpp
     ui/CodeEditor.cpp
@@ -330,8 +341,6 @@ add_library(jeditor_ui STATIC
     ui/MainWindowRemote.cpp
     ui/DebugPanel.cpp
     ui/DebugTypeSource.cpp
-    ui/DebugSession.cpp
-    ui/DebugTargets.cpp
     ui/EditorLsp.cpp
     ui/EditorCompletion.cpp
     ui/EditorFormatting.cpp
@@ -519,7 +528,6 @@ add_library(jeditor_ui STATIC
     ui/PlotsPanel.cpp
     ui/PlotImages.cpp
     ui/RunConfigDialog.cpp
-    ui/RunJobs.cpp
     ui/GitLogPanel.cpp
     ui/BreakpointsListDialog.cpp
     ui/LocalHistoryDialog.cpp
@@ -545,7 +553,7 @@ add_library(jeditor_ui STATIC
     ui/MainWindowMcpCode.cpp
     ui/MainWindowMcpTests.cpp
     ui/MainWindowMcpDebug.cpp
-    ui/SharedDebug.cpp
+    ui/SharedDebugBar.cpp
     ui/MainWindowMcp.cpp
     ui/MainWindowShare.cpp
     ui/MainWindowRemoteDev.cpp
@@ -625,7 +633,7 @@ add_library(jeditor_ui STATIC
     ui/MainWindowJavaScript.cpp
     app/Application.cpp
 )
-target_link_libraries(jeditor_ui PUBLIC jeditor_syntax Qt6::Widgets)
+target_link_libraries(jeditor_ui PUBLIC jeditor_syntax jeditor_run Qt6::Widgets)
 if(WIN32)
     # SetCurrentProcessExplicitAppUserModelID：工作列圖示 / The taskbar identity.
     # dwmapi：標題列顏色與選單圓角 / dwmapi: title bar colours and rounded menus.
@@ -700,7 +708,8 @@ install(TARGETS JEditorDocs RUNTIME DESTINATION jeditor_native)
 # 本機 MCP 伺服器：唯一連結 QtNetwork 的程式，只在使用者開啟時啟動
 # The local MCP server: the only program linking QtNetwork, started only when the user turns it on.
 add_executable(JEditorMcp app/McpServer.cpp app/McpRelay.cpp)
-target_link_libraries(JEditorMcp PRIVATE jeditor_core Qt6::Network)
+target_sources(JEditorMcp PRIVATE app/HeadlessRun.cpp)
+target_link_libraries(JEditorMcp PRIVATE jeditor_run Qt6::Network)
 if(WIN32)
     add_custom_command(TARGET JEditorMcp POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:Qt6::Core>" "$<TARGET_FILE:Qt6::Network>"

@@ -1,4 +1,5 @@
 #include "ui/TestsPanel.h"
+#include "ui/RunJobs.h"
 #include "ui/SequenceRuns.h"
 
 #include "core/BackgroundTasks.h"
@@ -42,11 +43,6 @@ namespace je {
 
 namespace {
 
-struct PreparedTests {
-    ConsoleDirectory directory;
-    TestInvocation invocation;
-};
-
 constexpr int kResultRole = Qt::UserRole + 1;
 constexpr int kNameColumn = 0;
 constexpr int kTimeColumn = 1;
@@ -55,7 +51,6 @@ constexpr int kMillisecondsPerSecond = 1000;
 constexpr int kPageSize = 4096;
 constexpr int kBatchSize = 128;
 constexpr int kFilterDelayMs = 120;
-constexpr char kResultFile[] = "results.xml";
 constexpr int kOutputTailLines = 60;
 constexpr int kMaxAnnounced = 20;
 // 一次交給代理的上限，再多代理也是一個一個修 / The most that goes to an agent at once, as it fixes them one by one anyway.
@@ -310,16 +305,7 @@ void TestConsole::prepare(QStringList targets) {
             launch(prepared.invocation);
         }
     });
-    watcher->setFuture(createConsoleDirectory(QStringLiteral("tests")).then(
-        QtFuture::Launch::Async, [arguments = command_.arguments, targets = std::move(targets)](ConsoleDirectory dir) {
-            TestInvocation invocation;
-            if (dir->isValid()) {
-                invocation = prepareTestInvocation(arguments, targets, dir->filePath(QLatin1StringView(kResultFile)));
-            } else {
-                invocation.error = dir->errorString();
-            }
-            return PreparedTests{std::move(dir), std::move(invocation)};
-        }));
+    watcher->setFuture(prepareTests(command_.arguments, std::move(targets)));
 }
 
 void TestConsole::launch(const TestInvocation& invocation) {
@@ -523,7 +509,7 @@ void TestConsole::onFinished(int exitCode, bool crashed, const QString& launchEr
         toLocal = [command = command_](const QString& path) { return localOutputPath(command, path); };
     }
     watcher->setFuture(QtConcurrent::run([directory = directory_, cancel = cancel_, command = command_, began = began_, toLocal] {
-        const auto path = directory->filePath(QLatin1StringView(kResultFile));
+        const auto path = testReportPath(directory);
         auto report = readTestReport(path, *cancel, command.workingDirectory, toLocal);
         if (!report.cases.isEmpty() && !cancel->load()) {
             report.conditions = readTestConditions(path, command, began, *cancel);
