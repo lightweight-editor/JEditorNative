@@ -515,6 +515,12 @@ jeditor_add_test(test_running_agents jeditor_core)
 set_property(TEST test_running_agents APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
 jeditor_add_test(test_agent_limits jeditor_core)
 set_property(TEST test_agent_limits APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
+jeditor_add_test(test_workflow_refund jeditor_ui)
+target_compile_definitions(test_workflow_refund PRIVATE
+    JEDITOR_WORKFLOW_EXAMPLES="${CMAKE_SOURCE_DIR}/plans/agent-workflows"
+    JEDITOR_REHEARSAL_SCRIPT="${CMAKE_SOURCE_DIR}/exe/agent_rehearsal.py")
+set_tests_properties(test_workflow_refund PROPERTIES TIMEOUT 300)
+set_property(TEST test_workflow_refund APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
 jeditor_add_test(test_agent_workflows jeditor_ui)
 set_tests_properties(test_agent_workflows PROPERTIES TIMEOUT 220)
 set_property(TEST test_agent_workflows APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
