@@ -106,6 +106,9 @@ private slots:
         const auto literal = decodeWorkflow("format: jeditor-workflow/1\nid: on\nname: off\nsteps:\n- {kind: manual, id: y, goal: yes}");
         QVERIFY2(literal.plan, qPrintable(literal.error));
         QCOMPARE(literal.plan->name, "off");
+        const auto flow = decodeWorkflow("{format: jeditor-workflow/1, id: on, name: off, steps: [{kind: manual, id: y, goal: yes}]}");
+        QVERIFY2(flow.plan, qPrintable(flow.error));
+        QCOMPARE(workflowDigest(*literal.plan), workflowDigest(*flow.plan));
     }
 
     void errorsGiveLocations() {
