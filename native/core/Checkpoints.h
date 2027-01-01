@@ -130,7 +130,8 @@ public:
     ~CheckpointQueue() override;
 
     /// 換專案，空的表示沒有專案；還在排隊的工作取消 / Switch project, empty for none; queued work is cancelled.
-    void setProject(const QString& folder);
+    enum class Scope { Repository, ProjectOnly };
+    void setProject(const QString& folder, Scope scope = Scope::Repository);
     QString project() const { return git_.root; }
     bool hasProject() const { return !git_.root.isEmpty(); }
 

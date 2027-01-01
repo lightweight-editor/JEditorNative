@@ -29,9 +29,8 @@ std::optional<McpAccess> mcpToolAccess(const QString& name);
 /// 權限不足時給代理看的說明 / What an agent is told when a tool is not allowed.
 QString mcpRefusal(const QString& tool, McpAccess access);
 
-/// MCP（Model Context Protocol）的 JSON-RPC 處理：初始化、ping 與工具清單在這裡回答，工具呼叫交給編輯器。
-/// MCP (Model Context Protocol) JSON-RPC handling: initialize, ping and the tool list are answered here,
-/// and tool calls are handed to the editor.
+/// 通訊層只處理初始化、ping 與清單。工具交給編輯器或無頭工作階段。
+/// The protocol answers initialize, ping and discovery. The editor or headless session runs the tools.
 struct McpDecision {
     enum class Kind { Reply, Forward, Accepted };
     Kind kind = Kind::Reply;
@@ -43,13 +42,15 @@ struct McpDecision {
     QJsonObject arguments;
 };
 
+enum class McpMode { Editor, Headless };
+
 /// access 只決定列出哪些工具；呼叫能不能執行由編輯器判斷，免得這裡的權限比使用者剛改的舊。
 /// notifies：這個連線能收到「工具清單變了」的通知。
 /// access decides only which tools are listed. Whether a call may run is up to the editor, as the level here can be older than
 /// the one the user has just chosen. notifies: this connection can be told that the tool list changed.
-McpDecision handleMcpMessage(const QJsonValue& message, McpAccess access, bool notifies = false);
+McpDecision handleMcpMessage(const QJsonValue& message, McpAccess access, bool notifies = false, McpMode mode = McpMode::Editor);
 /// 這一級能用的工具 / The tools available at this level.
-QJsonArray mcpTools(McpAccess access);
+QJsonArray mcpTools(McpAccess access, McpMode mode = McpMode::Editor);
 QJsonObject mcpResult(const QJsonValue& id, const QJsonObject& result);
 QJsonObject mcpError(const QJsonValue& id, int code, const QString& message);
 /// 工具結果：一段文字內容 / A tool result with one text content block.

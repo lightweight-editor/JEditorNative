@@ -70,7 +70,9 @@ add_library(jeditor_core STATIC
     core/SettingsTransfer.cpp
     core/SettingsRepository.cpp
     core/HttpMessage.cpp
+    core/McpFiles.cpp
     core/McpProtocol.cpp
+    core/McpReview.cpp
     core/ClaudeChat.cpp
     core/ClaudeModels.cpp
     core/OpenAiChat.cpp

@@ -5,8 +5,8 @@
 
 #include "core/FileIndex.h"
 #include "core/LspTypes.h"
+#include "core/McpFiles.h"
 #include "core/McpProtocol.h"
-#include "core/NavigationPreview.h"
 #include "core/Settings.h"
 #include "ui/CodeEditor.h"
 #include "ui/McpBridge.h"
@@ -17,7 +17,6 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QDir>
-#include <QFileInfo>
 #include <QJsonDocument>
 #include <QFutureWatcher>
 #include <QMenu>
@@ -27,7 +26,6 @@
 #include <QToolButton>
 #include <QtConcurrentRun>
 
-#include <algorithm>
 #include <array>
 #include <limits>
 #include <utility>
@@ -38,40 +36,9 @@ namespace {
 
 constexpr int kStatusMs = 8000;
 constexpr int kDefaultPort = 64342;
-constexpr int kDefaultLimit = 200;
-constexpr int kMaxLimit = 1000;
-constexpr qsizetype kMaxFileChars = 1024 * 1024;
 constexpr qsizetype kMaxSelectionChars = 64 * 1024;
-constexpr qsizetype kMaxLineChars = 300;
 constexpr char kPortKey[] = "mcp/port";
 constexpr char kAccessKey[] = "mcpAccess";
-
-int limitOf(const QJsonObject& arguments) {
-    return std::clamp(arguments.value("limit").toInt(kDefaultLimit), 1, kMaxLimit);
-}
-
-// 只在工作執行緒呼叫：逐檔找含有 query 的行 / Worker only: find the lines that contain the query, file by file.
-QString searchProject(const QString& root, const QStringList& files, const QHash<QString, QString>& buffers, const QString& query,
-                      int limit) {
-    QStringList hits;
-    const QDir base(root);
-    for (const QString& relative : files) {
-        const QString text = navigationText(base.filePath(relative), buffers);
-        if (text.size() > kMaxFileChars || !text.contains(query, Qt::CaseInsensitive)) {
-            continue;
-        }
-        const QStringList lines = text.split(u'\n');
-        for (qsizetype i = 0; i < lines.size() && hits.size() < limit; ++i) {
-            if (lines[i].contains(query, Qt::CaseInsensitive)) {
-                hits.append(QStringLiteral("%1:%2: %3").arg(relative).arg(i + 1).arg(lines[i].trimmed().left(kMaxLineChars)));
-            }
-        }
-        if (hits.size() >= limit) {
-            break;
-        }
-    }
-    return hits.isEmpty() ? QStringLiteral("No matches.") : hits.join(u'\n');
-}
 
 }  // namespace
 
@@ -256,32 +223,14 @@ void MainWindow::answerMcpQuery(const QString& name, const QJsonObject& argument
     }
     const auto buffers = usageBuffers(editors());
     const QStringList files = fileIndex_->isReady() ? fileIndex_->files() : QStringList();
-    const int limit = limitOf(arguments);
     std::function<QJsonObject()> work;
     if (name == QLatin1String("read_file")) {
         const QString path = mcpProjectPath(arguments.value("path").toString());
-        work = [path, buffers] {
-            const QString text = path.isEmpty() ? QString() : navigationText(path, buffers);
-            if (path.isEmpty() || (text.isEmpty() && !QFileInfo(path).isFile())) {
-                return mcpTextResult(QStringLiteral("The path is outside the project or is not a readable file."), true);
-            }
-            return text.size() > kMaxFileChars ? mcpTextResult(QStringLiteral("The file is larger than 1 MiB."), true) : mcpTextResult(text);
-        };
+        work = [path, buffers] { return readMcpFile(path, buffers); };
     } else if (name == QLatin1String("list_files")) {
-        work = [files, filter = arguments.value("filter").toString(), limit] {
-            QStringList matches;
-            for (const QString& file : files) {
-                if (matches.size() < limit && file.contains(filter, Qt::CaseInsensitive)) {
-                    matches.append(file);
-                }
-            }
-            return mcpTextResult(matches.isEmpty() ? QStringLiteral("No files match.") : matches.join(u'\n'));
-        };
+        work = [files, arguments] { return listMcpFiles(files, arguments); };
     } else {
-        work = [root = projectRoot_, files, buffers, query = arguments.value("query").toString(), limit] {
-            return query.isEmpty() ? mcpTextResult(QStringLiteral("The query is empty."), true)
-                                   : mcpTextResult(searchProject(root, files, buffers, query, limit));
-        };
+        work = [root = projectRoot_, files, buffers, arguments] { return searchMcpFiles(root, files, buffers, arguments); };
     }
     auto* watcher = new QFutureWatcher<QJsonObject>(this);
     connect(watcher, &QFutureWatcherBase::finished, this, [watcher, reply = std::move(reply)] {

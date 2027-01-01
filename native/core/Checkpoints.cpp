@@ -643,7 +643,7 @@ CheckpointQueue::~CheckpointQueue() {
     }
 }
 
-void CheckpointQueue::setProject(const QString& folder) {
+void CheckpointQueue::setProject(const QString& folder, Scope scope) {
     if (git_.cancelled) {
         git_.cancelled->store(true);
     }
@@ -651,6 +651,14 @@ void CheckpointQueue::setProject(const QString& folder) {
     sinceAutomatic_.invalidate();
     pruned_ = false;
     git_ = checkpointContext(folder);
+    if (scope == Scope::ProjectOnly) {
+        // 指定子目錄不代表准許讀取上層倉庫的審查意見或快照。
+        // Selecting a subdirectory does not grant access to reviews or snapshots of its parent repository.
+        for (const char* key : {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"}) {
+            git_.environment.remove(QLatin1String(key));
+        }
+        git_.environment.insert(QStringLiteral("GIT_CEILING_DIRECTORIES"), QFileInfo(folder).absolutePath());
+    }
     store_ = std::make_shared<std::optional<CheckpointStore>>();
 }
 
