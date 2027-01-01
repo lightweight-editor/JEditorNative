@@ -81,7 +81,7 @@ private:
     void reset();
     void loadPlan(const Plan& original, Plan expanded, bool keepBindings = false);
     void preview(const Plan& original);
-    void open(const QString& id);
+    void openRun(const QString& id);
     void restore();
     void start();
     void togglePause();

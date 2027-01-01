@@ -134,7 +134,7 @@ QString bindingIssue(const WorkflowCheckContext& project, const RunConfig& confi
 struct Files {
     const std::atomic_bool& cancel;
     qint64 remaining = kReadBudget;
-    QHash<QString, QByteArray> cache;
+    QHash<QString, QByteArray> cache = {};
 
     QByteArray read(const QString& path) {
         if (cache.contains(path)) return cache.value(path);
@@ -170,8 +170,8 @@ struct Builder {
     const QProcessEnvironment inherited = QProcessEnvironment::systemEnvironment();
     QCryptographicHash config{QCryptographicHash::Sha256};
     QCryptographicHash sources{QCryptographicHash::Sha256};
-    WorkflowCheckPlan result;
-    QStringList lines;
+    WorkflowCheckPlan result = {};
+    QStringList lines = {};
 
     bool include(const QString& path, bool test) {
         const auto digest = files.read(path);

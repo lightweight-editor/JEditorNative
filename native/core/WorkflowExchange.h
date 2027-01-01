@@ -8,9 +8,9 @@ namespace je {
 struct WorkflowExchange {
     SourceRef source;
     HandoffPackage package;
-    QList<ReplySheet> replies;
-    QMap<QString, QString> decisions;
-    QMap<QString, QString> files;
+    QList<ReplySheet> replies = {};
+    QMap<QString, QString> decisions = {};
+    QMap<QString, QString> files = {};
     QString packagePath;
 
     QString add(const SourceRef& expected, const QString& original, const QString& response, const QString& project);

@@ -117,7 +117,7 @@ void AgentWorkflows::preview(const Plan& original) {
                                : tr("Preview only. Choose local check settings before starting. Nothing has run or been pasted."));
 }
 
-void AgentWorkflows::open(const QString& id) {
+void AgentWorkflows::openRun(const QString& id) {
     if (id == run().id && session_->writable()) {
         tabs_->setCurrentWidget(page_);
         if (!busy()) refresh();

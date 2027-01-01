@@ -15,7 +15,7 @@ namespace {
 
 struct SourceCheck {
     QString problem;
-    QMap<QString, QString> replies;
+    QMap<QString, QString> replies = {};
 };
 
 QString receiptTitle(const WorkflowAttempt& item) {

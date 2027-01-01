@@ -17,7 +17,7 @@ enum class WorkflowState { Waiting, Ready, Pending, Review, Retry, Stale, Comple
 struct WorkflowResult {
     WorkflowOutcome outcome = WorkflowOutcome::Pending;
     int receipt = 0;
-    SourceRef source;
+    SourceRef source = {};
     bool operator==(const WorkflowResult&) const = default;
 };
 
@@ -32,7 +32,7 @@ struct WorkflowAttempt {
 
 struct WorkflowSample {
     QString tree;
-    QSet<QString> verified;
+    QSet<QString> verified = {};
 };
 
 struct WorkflowRow {

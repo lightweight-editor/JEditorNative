@@ -26,15 +26,15 @@ struct PackageItem {
     enum Kind { Scope, Comment, Test, Criterion };
     QString id;
     Kind kind = Scope;
-    QString path;
+    QString path = {};
     int line = 0;
     int lines = 0;
     bool deleted = false;
-    QString tree;
-    QString node;
-    QString text;
-    QString link;
-    std::optional<PackageObservation> observation;
+    QString tree = {};
+    QString node = {};
+    QString text = {};
+    QString link = {};
+    std::optional<PackageObservation> observation = {};
     bool operator==(const PackageItem&) const = default;
 };
 

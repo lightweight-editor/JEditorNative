@@ -17,7 +17,7 @@ QThreadPool* progressPool() {
 
 struct Opened {
     WorkflowRun run;
-    QString error;
+    QString error = {};
     bool writable = false;
 };
 
@@ -46,7 +46,9 @@ void WorkflowSession::create(const WorkflowDefinition& plan, const QByteArray& d
 }
 
 void WorkflowSession::open(const QString& id, Done done) {
-    load({.id = id}, false, std::move(done));
+    WorkflowRun request;
+    request.id = id;
+    load(std::move(request), false, std::move(done));
 }
 
 void WorkflowSession::load(WorkflowRun run, bool create, Done done) {

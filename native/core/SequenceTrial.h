@@ -10,7 +10,7 @@ struct SequencePlan {
     static constexpr int kLimit = 50;
     QStringList nodes;
     int target = -1;
-    QSet<int> required;
+    QSet<int> required = {};
 
     bool valid() const;
     SequencePlan single() const;

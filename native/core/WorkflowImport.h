@@ -27,10 +27,10 @@ struct WorkflowSource {
     QString path;
     QByteArray digest;
     qsizetype bytes = 0;
-    QString original;
-    QString error;
-    QList<WorkflowCandidate> rows;
-    std::optional<WorkflowDefinition> plan;
+    QString original = {};
+    QString error = {};
+    QList<WorkflowCandidate> rows = {};
+    std::optional<WorkflowDefinition> plan = {};
     int reported = 0;
     int failed = 0;
     int skipped = 0;
@@ -65,7 +65,7 @@ struct WorkflowImportNotes {
         int failed = 0;
         int skipped = 0;
         // 僅供確認前重讀，不屬於本機記事。 / Only for rechecking the source before save. Never persisted.
-        QString origin;
+        QString origin = {};
         qsizetype bytes = 0;
     };
     QList<Source> sources;

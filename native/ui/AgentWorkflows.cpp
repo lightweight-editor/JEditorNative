@@ -69,7 +69,7 @@ AgentWorkflows::AgentWorkflows(QString project, QString config, AgentHandoffDial
     connectChecks();
     connect(shelf_, &WorkflowShelf::notice, this, &AgentWorkflows::notice);
     connect(shelf_, &WorkflowShelf::useRequested, this, &AgentWorkflows::preview);
-    connect(shelf_, &WorkflowShelf::openRequested, this, &AgentWorkflows::open);
+    connect(shelf_, &WorkflowShelf::openRequested, this, &AgentWorkflows::openRun);
     connect(shelf_, &WorkflowShelf::draftRequested, this, [this] { shelf_->fromDraft(link_->suggestedTemplate()); });
     connect(shelf_, &WorkflowShelf::restored, this, &AgentWorkflows::restore);
     connect(tabs_, &QTabWidget::currentChanged, this, [this](int i) {

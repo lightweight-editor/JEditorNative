@@ -340,8 +340,13 @@ private slots:
         bool loaded = false;
         w.comments.whenLoaded(w.board.get(), [&] { loaded = true; });
         QTRY_VERIFY_WITH_TIMEOUT(loaded, kWait);
-        const int id = w.comments.add({.path = "part-0.py", .line = 1, .text = "Keep this comment local",
-                                       .tree = w.run().initialTree, .written = QDateTime::currentDateTimeUtc()});
+        ReviewComment note;
+        note.path = "part-0.py";
+        note.line = 1;
+        note.text = "Keep this comment local";
+        note.tree = w.run().initialTree;
+        note.written = QDateTime::currentDateTimeUtc();
+        const int id = w.comments.add(note);
         QVERIFY(id > 0);
         QTRY_VERIFY_WITH_TIMEOUT(!w.comments.busy(), kWait);
         w.handoff->useWorkflow({id}, "part-0.py");

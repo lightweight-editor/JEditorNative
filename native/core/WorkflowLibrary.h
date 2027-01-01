@@ -9,13 +9,13 @@ namespace je {
 
 struct WorkflowTemplate {
     QString id;
-    QString name;
-    QByteArray digest;
-    QByteArray base;
-    QByteArray revision;
-    QDateTime modified;
+    QString name = {};
+    QByteArray digest = {};
+    QByteArray base = {};
+    QByteArray revision = {};
+    QDateTime modified = {};
     bool archived = false;
-    QString error;
+    QString error = {};
 };
 
 struct WorkflowLibrary {

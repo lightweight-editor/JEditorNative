@@ -16,11 +16,11 @@ struct CollaborationIssue {
     CollaborationKind kind;
     QString key;
     QString title;
-    QMap<int, QString> affected;
+    QMap<int, QString> affected = {};
     int order = 0;
     CollaborationAction action = CollaborationAction::Plan;
     int item = -1;
-    QMap<int, QString> targets;
+    QMap<int, QString> targets = {};
     bool operator==(const CollaborationIssue&) const = default;
 };
 

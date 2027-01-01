@@ -17,7 +17,10 @@ void write(const QString& path, const QByteArray& data) {
 }
 
 je::BeforeLaunchTask depends(const QString& name) {
-    return {je::BeforeLaunchTask::Kind::RunConfiguration, name};
+    je::BeforeLaunchTask task;
+    task.kind = je::BeforeLaunchTask::Kind::RunConfiguration;
+    task.configuration = name;
+    return task;
 }
 
 je::WorkflowCheckContext context(const QString& path) {

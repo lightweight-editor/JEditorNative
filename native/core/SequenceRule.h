@@ -20,7 +20,7 @@ struct SequenceRule {
     int after = 0;
     int control = 0;
     bool required = true;
-    QString reviewed;
+    QString reviewed = {};
     int previous = 0;
     bool operator==(const SequenceRule&) const = default;
 };

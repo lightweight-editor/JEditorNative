@@ -19,11 +19,11 @@ struct ReplyItem {
     QString id;
     ReplyState state = ReplyState::Unanswered;
     QString note;
-    QString path;
+    QString path = {};
     int line = 0;
     int lines = 0;
-    QString node;
-    QString observation;
+    QString node = {};
+    QString observation = {};
     bool operator==(const ReplyItem&) const = default;
 };
 
@@ -32,9 +32,9 @@ struct ReplySheet {
     static constexpr int kText = 2048;
     QString id;
     SourceRef source;
-    QString previous;
-    QString label;
-    QString tree;
+    QString previous = {};
+    QString label = {};
+    QString tree = {};
     QList<ReplyItem> items;
     bool operator==(const ReplySheet&) const = default;
 };

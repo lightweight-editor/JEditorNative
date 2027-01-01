@@ -94,7 +94,7 @@ private slots:
 
     void draftTemplateUsesRelativePathsWithoutLocalObservations() {
         using Kind = HandoffItem::Kind;
-        HandoffDraft context{.session = 12, .items = {
+        HandoffDraft context{.goal = {}, .session = 12, .items = {
             {Kind::Comment, "private-id", "private-comment", 8},
             {Kind::Failure, "private-label", "private-trace", 0, "tests/test_cart.py::test_price[private-value]"},
             {Kind::Failure, "x", "x", 0, "/private/test.py::test"},
