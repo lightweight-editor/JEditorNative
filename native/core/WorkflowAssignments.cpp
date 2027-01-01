@@ -184,7 +184,7 @@ QStringList WorkflowAssignments::issues(const HandoffTeam& team, const QString& 
         const auto& part = team.parts.at(index);
         if (roles.value(step) == PartRole::Review && part.agentRole() != PartRole::Review)
             gaps << tr("The original assignment requires independent review.");
-        const auto assigned = team.draft(index).scope();
+        const auto assigned = team.scopeRules(index);
         for (const auto& path : scope.value(step)) {
             if (!assigned.contains(path)) gaps << tr("Restore the original scope rule: %1").arg(path);
         }

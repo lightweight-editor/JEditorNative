@@ -1,5 +1,6 @@
 #include "core/WorkflowRunFile.h"
 #include "core/WorkflowAssignments.h"
+#include "core/WorkflowExchange.h"
 
 #include <QtTest>
 
@@ -96,6 +97,62 @@ private slots:
         const int row = *stage.assignments.rows.value("cache").cbegin();
         QVERIFY(noOwner.assign(0, row, false));
         QVERIFY(!stage.assignments.issues(noOwner, "cache").isEmpty());
+    }
+
+    void twoWindowsExchangeAndCorrectReplies() {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("task.json");
+        const auto order = dir.filePath("order.json");
+        const WorkflowStep step{.id = "fix", .goal = "Fix", .task = WorkflowHandoff{.scope = {"a.py"}, .criteria = {{"limit", "Check"}}}};
+        const SequencePlan plan{{"a.py::test_one", "a.py::test_two"}, 1};
+        const auto packet = workflowPacket(step, tree_, &plan);
+        QVERIFY(!writeWorkflowPacket(packet, path, path).error.isEmpty());
+        QVERIFY(!QFileInfo::exists(path));
+        const auto sent = writeWorkflowPacket(packet, path, order);
+        QVERIFY2(sent.error.isEmpty(), qPrintable(sent.error));
+        QCOMPARE(sent.source, reference(packet.package));
+        QVERIFY(!writeWorkflowPacket(packet, path, order).error.isEmpty());
+        QTemporaryDir other;
+        const auto opened = loadPackage(path, other.path());
+        QVERIFY(opened.package);
+        const auto sequence = decodeSequence(readCopy(order));
+        QVERIFY(sequence.package);
+        QVERIFY(sequenceMismatch(*opened.package, *sequence.package).isEmpty());
+        ReplySheet reply{.id = "first", .source = sent.source, .items = {
+            {.id = "limit", .state = ReplyState::Clarify, .note = "which maximum?"}}};
+        const auto first = dir.filePath("first.reply.json");
+        QVERIFY(saveNewCopy(first, encodeReply(reply)).isEmpty());
+        WorkflowExchange box;
+        auto old = sent.source;
+        old.id = "expired";
+        QVERIFY(!box.add(old, path, first, dir.path()).isEmpty());
+        QVERIFY(box.replies.isEmpty());
+        QVERIFY(box.add(sent.source, path, first, dir.path()).isEmpty());
+        QVERIFY(box.add(sent.source, path, first, dir.path()).isEmpty());
+        QCOMPARE(box.replies.size(), 1);
+        QVERIFY(!box.gaps().isEmpty());
+        reply.id = "revision";
+        reply.previous = "first";
+        reply.items[0].state = ReplyState::Changed;
+        const auto second = dir.filePath("second.reply.json");
+        QVERIFY(saveNewCopy(second, encodeReply(reply)).isEmpty());
+        QVERIFY(box.add(sent.source, path, second, dir.path()).isEmpty());
+        QVERIFY(box.gaps().isEmpty());
+        reply.previous.clear();
+        reply.id = "disagrees";
+        reply.items[0].state = ReplyState::Unneeded;
+        const auto third = dir.filePath("third.reply.json");
+        QVERIFY(saveNewCopy(third, encodeReply(reply)).isEmpty());
+        QVERIFY(box.add(sent.source, path, third, dir.path()).isEmpty());
+        QCOMPARE(box.disputed(), QStringList{"limit"});
+        box.decisions.insert("limit", "Checked locally");
+        QVERIFY(box.gaps().isEmpty());
+        QVERIFY(box.verify(dir.path()).isEmpty());
+        QVERIFY(QFile::remove(second));
+        QVERIFY(!box.verify(dir.path()).isEmpty());
+        box.forget();
+        QVERIFY(box.replies.isEmpty());
+        QVERIFY(box.verify(dir.path()).isEmpty());
     }
 
     void dependsOnProofNotReply() {

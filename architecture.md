@@ -394,6 +394,9 @@ retains it for a save retry and refuses new actions.
 copy of an empty `HandoffTeam`. The original item rows bind steps to their current owners, including
 after a partial transfer. Only the chosen recipient gets the selected draft context. Cross-window
 drafts use a fresh `HandoffPackage` with optional `SequencePackage` orders and have no local receipt.
+`WorkflowExchange` matches the last shared attempt, source ID, digest and item IDs. It rechecks
+the selected files and compares corrections using the existing handoff reply format. A reply can
+reopen a local decision but cannot make one.
 
 `ui/WorkflowLink` ties a stage to the existing handoff dialog. A linked paste waits for the workflow
 session and rechecks the draft, tree, recipient and turn at delivery. The callback records the actual
