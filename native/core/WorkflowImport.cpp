@@ -57,6 +57,8 @@ public:
         for (const auto& source : sources_) {
             auto& note = out_.notes.sources.emplaceBack();
             note.digest = source.digest;
+            note.origin = source.path;
+            note.bytes = source.bytes;
             note.excluded = static_cast<int>(source.rows.size());
         }
         if (picks_.choices.isEmpty()) fail(tr("Select the items to include."));

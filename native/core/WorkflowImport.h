@@ -64,6 +64,9 @@ struct WorkflowImportNotes {
         int reported = 0;
         int failed = 0;
         int skipped = 0;
+        // 僅供確認前重讀，不屬於本機記事。 / Only for rechecking the source before save. Never persisted.
+        QString origin;
+        qsizetype bytes = 0;
     };
     QList<Source> sources;
     QString summary() const;

@@ -90,8 +90,13 @@ private slots:
         const auto digest = workflowDigest(plan_);
         WorkflowImportNotes notes;
         notes.sources.append({QByteArray(32, 'b'), {1, 4}, 3, 1, 0, 5, 1, 2});
+        notes.sources[0].origin = dir.filePath("local-source.md");
+        notes.sources[0].bytes = 123;
         QVERIFY(library.save(plan_, {}, {}, notes).isEmpty());
-        QCOMPARE(library.notes(plan_.id, digest).summary(), notes.summary());
+        const auto saved = library.notes(plan_.id, digest);
+        QCOMPARE(saved.summary(), notes.summary());
+        QVERIFY(saved.sources.first().origin.isEmpty());
+        QCOMPARE(saved.sources.first().bytes, 0);
         const auto plan = library.load(plan_.id, digest);
         QVERIFY(plan.plan);
         QCOMPARE(encodeWorkflow(*plan.plan), encodeWorkflow(plan_));
