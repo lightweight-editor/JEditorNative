@@ -10,6 +10,7 @@ namespace je {
 
 enum class WorkflowAction { Deliver, Export, Baseline, Check, TakeOver, Confirm, Return };
 enum class WorkflowOutcome { Pending, Declined, Pasted, Shared, Passed, Failed, Stopped, Recorded, Unverified };
+enum class WorkflowRecording { Rejected, Stored, Duplicate, Conflict };
 enum class WorkflowStatus { Active, Paused, Cancelled, Accepted };
 enum class WorkflowState { Waiting, Ready, Pending, Review, Retry, Stale, Complete };
 
@@ -61,7 +62,7 @@ struct WorkflowRun {
     static WorkflowRun start(const QString& project, const WorkflowDefinition& plan, const QByteArray& digest);
     WorkflowBoard inspect(const WorkflowDefinition& plan, const WorkflowSample& sample) const;
     QString prepare(const WorkflowDefinition& plan, const QString& step, WorkflowAction action, const WorkflowSample& sample);
-    bool record(const QString& key, const WorkflowResult& result);
+    WorkflowRecording record(const QString& key, const WorkflowResult& result);
     bool accept(const WorkflowDefinition& plan, const WorkflowSample& sample);
     bool setStatus(WorkflowStatus to);
     bool pending() const;

@@ -8,6 +8,7 @@ using namespace je;
 using Action = WorkflowAction;
 using Outcome = WorkflowOutcome;
 using State = WorkflowState;
+using Record = WorkflowRecording;
 
 class TestWorkflowRun : public QObject {
     Q_OBJECT
@@ -166,9 +167,12 @@ private slots:
         const auto pasted = run.prepare(plan_, "cache", Action::Deliver, sample);
         QVERIFY(!pasted.isEmpty());
         QVERIFY(run.prepare(plan_, "cache", Action::Deliver, sample).isEmpty());
-        QVERIFY(run.record(pasted, {Outcome::Pasted, 4}));
-        QVERIFY(run.record(pasted, {Outcome::Pasted, 4}));
-        QVERIFY(!run.record(pasted, {Outcome::Pasted, 5}));
+        QCOMPARE(run.record(pasted, {Outcome::Pasted, 4}), Record::Stored);
+        QCOMPARE(run.record(pasted, {Outcome::Pasted, 4}), Record::Duplicate);
+        auto disputed = run;
+        QCOMPARE(disputed.record(pasted, {Outcome::Pasted, 5}), Record::Conflict);
+        QCOMPARE(disputed.attempts.last().result.outcome, Outcome::Unverified);
+        QVERIFY(disputed.prepare(plan_, "cache", Action::Confirm, sample).isEmpty());
         QCOMPARE(run.attempts.size(), 1);
         QCOMPARE(run.inspect(plan_, sample).rows.value("cache").state, State::Review);
         sample.verified.insert(pasted);
@@ -192,7 +196,7 @@ private slots:
         WorkflowSample sample{.tree = tree_};
         const auto baseline = run.prepare(plan, "test", Action::Baseline, sample);
         QVERIFY(!baseline.isEmpty());
-        QVERIFY(run.record(baseline, {Outcome::Passed}));
+        QCOMPARE(run.record(baseline, {Outcome::Passed}), Record::Stored);
         QVERIFY(run.last("test") == nullptr);
         for (const QString id : {"cache", "tests"}) {
             QVERIFY(!run.prepare(plan, id, Action::TakeOver, sample).isEmpty());
@@ -203,8 +207,8 @@ private slots:
         const auto test = run.prepare(plan, "test", Action::Check, sample);
         QVERIFY(!test.isEmpty());
         QVERIFY(!run.accept(plan, sample));
-        QVERIFY(!run.record(test, {Outcome::Pasted, 1}));
-        QVERIFY(run.record(test, {Outcome::Passed}));
+        QCOMPARE(run.record(test, {Outcome::Pasted, 1}), Record::Rejected);
+        QCOMPARE(run.record(test, {Outcome::Passed}), Record::Stored);
         QVERIFY(!run.accept(plan, sample));
         sample.verified.insert(test);
         QVERIFY(run.inspect(plan, sample).canAccept);
@@ -265,8 +269,8 @@ private slots:
         QVERIFY(!reopened.setStatus(WorkflowStatus::Cancelled));
         QVERIFY(reopened.setStatus(WorkflowStatus::Paused));
         QVERIFY(reopened.prepare(plan_, "tests", Action::Deliver, sample).isEmpty());
-        QVERIFY(reopened.record(key, {Outcome::Unverified}));
-        QVERIFY(!reopened.record(key, {Outcome::Pasted, 17}));
+        QCOMPARE(reopened.record(key, {Outcome::Unverified}), Record::Stored);
+        QCOMPARE(reopened.record(key, {Outcome::Pasted, 17}), Record::Rejected);
         QVERIFY(reopened.setStatus(WorkflowStatus::Active));
         QCOMPARE(reopened.inspect(plan_, sample).rows.value("cache").state, State::Review);
         QVERIFY(reopened.prepare(plan_, "cache", Action::Confirm, sample).isEmpty());

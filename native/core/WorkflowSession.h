@@ -52,6 +52,7 @@ private:
     std::optional<WorkflowRun> retry_;
     QMap<QString, WorkflowResult> results_;
     QSet<QString> permits_;
+    QSet<QString> observed_;
     bool owner_ = false;
     bool busy_ = false;
 };

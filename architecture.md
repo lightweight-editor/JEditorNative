@@ -388,7 +388,9 @@ bytes before atomic replacement. A second window can inspect a run without takin
 the starting tree, the tree for each attempt and the accepted tree. They contain no input values,
 goals, command lines or test output.
 `WorkflowSession` orders file operations on one worker. A pending entry authorizes a single live
-callback. Reopening the same file grants no callback. If saving an observed result fails, the session
+callback. A duplicate report leaves the file unchanged. Contradictory live reports for the same
+current attempt invalidate its result. Reopening the same file grants no callback. If saving an
+observed result fails, the session
 retains it for a save retry and refuses new actions.
 
 `core/WorkflowAssignments` expands input values once in goals and criteria. It builds each stage on a

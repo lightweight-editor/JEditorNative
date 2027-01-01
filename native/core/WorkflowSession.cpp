@@ -75,6 +75,7 @@ void WorkflowSession::clear() {
     run_ = {};
     owner_ = false;
     permits_.clear();
+    observed_.clear();
     retry_.reset();
     results_.clear();
 }
@@ -110,18 +111,21 @@ void WorkflowSession::prepare(const WorkflowDefinition& plan, const QString& ste
 }
 
 void WorkflowSession::settle(const QString& run, const QString& attempt, const WorkflowResult& result) {
-    if (!owner_ || run != run_.id || results_.contains(attempt)) return;
+    if (!owner_ || run != run_.id || result.outcome == WorkflowOutcome::Pending) return;
     const auto& attempts = retry_ ? retry_->attempts : run_.attempts;
-    const auto pending = std::find_if(attempts.cbegin(), attempts.cend(), [&](const auto& item) {
-        return item.id == attempt && item.result.outcome == WorkflowOutcome::Pending;
-    });
-    if (pending == attempts.cend()) return;
-    if (!permits_.contains(attempt) && result.outcome != WorkflowOutcome::Unverified) return;
-    auto candidate = *pending;
+    const auto entry = std::find_if(attempts.cbegin(), attempts.cend(), [&](const auto& item) { return item.id == attempt; });
+    if (entry == attempts.cend()) return;
+    const bool recovery = entry->result.outcome == WorkflowOutcome::Pending && result.outcome == WorkflowOutcome::Unverified;
+    if (!permits_.contains(attempt) && !observed_.contains(attempt) && !recovery) return;
+    auto candidate = *entry;
     candidate.result = result;
-    if (result.outcome == WorkflowOutcome::Pending || !validAttempt(candidate)) return;
-    permits_.remove(attempt);
-    results_.insert(attempt, result);
+    if (!validAttempt(candidate)) return;
+    // 記住本次視窗已收到的回報，以便發現矛盾。重開後不能再靠舊回呼更改進度。
+    // Only reports from a live permission can contradict each other. Reopening drops that authority.
+    if (permits_.remove(attempt)) observed_.insert(attempt);
+    if (results_.contains(attempt) && results_.value(attempt) != result)
+        results_[attempt] = {WorkflowOutcome::Unverified};
+    else results_.insert(attempt, result);
     drain();
 }
 
@@ -130,7 +134,8 @@ void WorkflowSession::drain() {
     auto next = run_;
     bool changed = false;
     for (auto it = results_.cbegin(); it != results_.cend(); ++it) {
-        if (next.record(it.key(), it.value())) changed = true;
+        const auto outcome = next.record(it.key(), it.value());
+        if (outcome == WorkflowRecording::Stored || outcome == WorkflowRecording::Conflict) changed = true;
     }
     results_.clear();
     if (changed) write(std::move(next), true, {});

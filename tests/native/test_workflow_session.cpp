@@ -55,7 +55,7 @@ private slots:
         QVERIFY(!writer.authorized(id, key));
         const auto before = encodeWorkflowRun(writer.run());
         writer.settle(id, key, {WorkflowOutcome::Passed});
-        writer.settle(id, key, {WorkflowOutcome::Failed});
+        QVERIFY(!writer.busy());
         QCOMPARE(encodeWorkflowRun(writer.run()), before);
         WorkflowSession viewer(config.path(), project);
         bool opened = false;
@@ -73,6 +73,45 @@ private slots:
         viewer.remove([&](bool ok) { removed = ok; });
         QTRY_VERIFY(removed);
         QVERIFY(WorkflowRunFile::list(config.path(), project).isEmpty());
+    }
+
+    void inconsistentLiveOutcomesCannotPass() {
+        QTemporaryDir config;
+        const auto project = config.filePath("project");
+        WorkflowSession writer(config.path(), project);
+        writer.create(plan_, digest_, sample_.tree, [](bool ok) { QVERIFY(ok); });
+        QTRY_VERIFY(writer.active());
+        const auto run = writer.run().id;
+        QString first;
+        writer.prepare(plan_, "check", WorkflowAction::Check, sample_, [&](auto attempt) { first = attempt; });
+        QTRY_VERIFY(!first.isEmpty());
+        writer.settle(run, first, {WorkflowOutcome::Passed});
+        writer.settle(run, first, {WorkflowOutcome::Failed});
+        QTRY_VERIFY(!writer.busy());
+        QCOMPARE(writer.run().attempts.first().result.outcome, WorkflowOutcome::Unverified);
+        auto sample = sample_;
+        sample.verified.insert(first);
+        QVERIFY(!writer.run().inspect(plan_, sample).canAccept);
+        QString second;
+        writer.prepare(plan_, "check", WorkflowAction::Check, sample_, [&](auto attempt) { second = attempt; });
+        QTRY_VERIFY(!second.isEmpty());
+        writer.settle(run, second, {WorkflowOutcome::Passed});
+        QTRY_VERIFY(!writer.busy());
+        sample.verified.insert(second);
+        QVERIFY(writer.run().inspect(plan_, sample).canAccept);
+        writer.settle(run, first, {WorkflowOutcome::Failed});
+        QVERIFY(!writer.busy());
+        writer.settle(run, second, {WorkflowOutcome::Failed});
+        QTRY_VERIFY(!writer.busy());
+        QVERIFY(!writer.run().inspect(plan_, sample).canAccept);
+        QVERIFY(writer.release());
+        writer.open(run, [](bool ok) { QVERIFY(ok); });
+        QTRY_VERIFY(writer.active());
+        QCOMPARE(writer.run().attempts.last().result.outcome, WorkflowOutcome::Unverified);
+        writer.settle(run, second, {WorkflowOutcome::Passed});
+        QVERIFY(!writer.busy());
+        QVERIFY(writer.release());
+        QTRY_VERIFY(!QFileInfo::exists(WorkflowRunFile(config.path(), project, run).path() + ".lock"));
     }
 
     void saveFailureNeverAuthorizesOrReplays() {
@@ -117,6 +156,8 @@ private slots:
         live.verified.insert(key);
         writer.accept(plan_, live, [](bool ok) { QVERIFY(ok); });
         QTRY_COMPARE(writer.run().status, WorkflowStatus::Accepted);
+        QVERIFY(writer.release());
+        QTRY_VERIFY(!QFileInfo::exists(file.path() + ".lock"));
     }
 
     void closingDuringReservationDropsCallback() {
@@ -131,17 +172,21 @@ private slots:
             id = writer.run().id;
             writer.prepare(plan_, "check", WorkflowAction::Check, sample_, [&](auto) { invoked = true; });
         }
-        QTRY_COMPARE(WorkflowRunFile::list(config.path(), project).first().unresolved, 1);
+        // 讓重開排在先前的寫入與釋放之後。Windows 寫入期間從別處開檔會妨礙原子取代。
+        // Queue the reopen behind the pending write and release. An overlapping reader can block replacement on Windows.
         WorkflowSession reopened(config.path(), project);
         reopened.open(id, [](bool ok) { QVERIFY(ok); });
         QTRY_VERIFY(!reopened.busy());
         QVERIFY(reopened.run().pending());
+        QCOMPARE(WorkflowRunFile::list(config.path(), project).first().unresolved, 1);
         QVERIFY(!invoked);
         const auto prior = reopened.run().last("check")->id;
         QVERIFY(!reopened.authorized(id, prior));
         reopened.settle(id, prior, {WorkflowOutcome::Unverified});
         QTRY_VERIFY(!reopened.run().pending());
         QVERIFY(!reopened.run().inspect(plan_, sample_).canAccept);
+        QVERIFY(reopened.release());
+        QTRY_VERIFY(!QFileInfo::exists(WorkflowRunFile(config.path(), project, id).path() + ".lock"));
     }
 };
 

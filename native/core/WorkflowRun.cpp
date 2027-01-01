@@ -156,18 +156,28 @@ QString WorkflowRun::prepare(const WorkflowDefinition& plan, const QString& step
     return attempt.id;
 }
 
-bool WorkflowRun::record(const QString& key, const WorkflowResult& result) {
-    if (key.isEmpty() || result.outcome == Outcome::Pending) return false;
-    for (auto& entry : attempts) {
-        if (entry.id != key) continue;
-        if (entry.result.outcome != Outcome::Pending) return entry.result == result;
-        auto completed = entry;
+WorkflowRecording WorkflowRun::record(const QString& key, const WorkflowResult& result) {
+    using Record = WorkflowRecording;
+    if (key.isEmpty() || result.outcome == Outcome::Pending || status == Status::Accepted || status == Status::Cancelled)
+        return Record::Rejected;
+    for (auto it = attempts.rbegin(); it != attempts.rend(); ++it) {
+        if (it->id != key) continue;
+        if (!external(it->action)) return Record::Rejected;
+        if (it->result == result) return Record::Duplicate;
+        auto completed = *it;
         completed.result = result;
-        if (!validAttempt(completed)) return false;
-        entry = std::move(completed);
-        return true;
+        if (!validAttempt(completed)) return Record::Rejected;
+        if (it->result.outcome != Outcome::Pending) {
+            if (it->result.outcome == Outcome::Unverified ||
+                std::any_of(attempts.rbegin(), it, [&](const auto& newer) { return newer.step == it->step; }))
+                return Record::Rejected;
+            it->result = {Outcome::Unverified};
+            return Record::Conflict;
+        }
+        it->result = result;
+        return Record::Stored;
     }
-    return false;
+    return Record::Rejected;
 }
 
 bool WorkflowRun::accept(const WorkflowDefinition& plan, const WorkflowSample& sample) {
