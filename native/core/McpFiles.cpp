@@ -73,7 +73,11 @@ QString mcpDiskPath(const QString& root, const QString& input) {
         return {};
     }
     const auto resolved = QFileInfo(path).canonicalFilePath();
-    return !resolved.isEmpty() && isInFolder(resolved, root) ? resolved : QString();
+    // macOS 的 /tmp 與 /private/tmp 指向同一處。專案下的連結仍由上面的逐層檢查排除。
+    // macOS resolves /tmp to /private/tmp. The component check above still rejects links within the project.
+    if (resolved.isEmpty() || (!isInFolder(resolved, root) &&
+                               !isInFolder(withoutSystemAlias(resolved), withoutSystemAlias(root)))) return {};
+    return resolved;
 }
 
 McpFileResult readMcpFile(const QString& root, const QString& input, const QHash<QString, QString>& buffers) {

@@ -13,7 +13,7 @@ struct McpFileResult {
     bool error = false;
 };
 
-/// root 已經是實際路徑，連結也不能越界 / The root is canonical. Links cannot lead out of it.
+/// 根目錄可使用 macOS 系統別名，專案內部不跟隨連結。 / Allow macOS system aliases for the root, never links beneath it.
 QString mcpDiskPath(const QString& root, const QString& input);
 McpFileResult readMcpFile(const QString& root, const QString& input, const QHash<QString, QString>& buffers = {});
 McpFileResult listMcpFiles(const QStringList& files, const QJsonObject& arguments);

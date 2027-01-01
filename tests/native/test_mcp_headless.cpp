@@ -1,3 +1,4 @@
+#include "core/LspTypes.h"
 #include "core/McpDiskRename.h"
 #include "core/McpFiles.h"
 #include "core/McpProtocol.h"
@@ -80,6 +81,30 @@ private slots:
         Client independent(root, {"--headless"});
         QVERIFY(independent.call("get_open_files").contains("No files"));
         QCOMPARE(QDir(instances.path()).entryList(), before);
+    }
+
+    void projectRootsKeepTheirSystemAlias() {
+#ifdef Q_OS_MACOS
+        QTemporaryDir dir("/tmp/jeditor-mcp-files-XXXXXX");
+#else
+        QTemporaryDir dir;
+#endif
+        QVERIFY(dir.isValid());
+        const auto disk = QFileInfo(dir.path()).canonicalFilePath();
+        const auto display = je::withoutSystemAlias(disk);
+#ifdef Q_OS_MACOS
+        QVERIFY(display != disk);
+#endif
+        const QString path = "source.py";
+        writeFile(disk + '/' + path, "print(42)\n");
+        for (const auto& root : {display, disk}) {
+            const auto file = root + '/' + path;
+            QCOMPARE(je::mcpDiskPath(root, path), QFileInfo(file).canonicalFilePath());
+            QCOMPARE(je::readMcpFile(root, file).text, QString("print(42)\n"));
+            QCOMPARE(je::readMcpFile(root, path, {{je::pathKey(file), "editing"}}).text, QString("editing"));
+            QCOMPARE(je::searchMcpFiles(root, {path}, {}, {{"query", "print"}}).text, QString("source.py:1: print(42)"));
+            QVERIFY(je::mcpDiskPath(root, "../other.py").isEmpty());
+        }
     }
 
     void linksStayOutsideTheSession() {
