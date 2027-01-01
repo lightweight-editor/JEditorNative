@@ -1,6 +1,6 @@
 # 第十輪代理協作｜匯入自己的工作流程，逐步交辦和接手
 
-2027-01-01 提案，依據 `eaa78c3`。**本輪尚未實作**。[第九輪](AGENT_SEQUENCE_PLAN.md)的實體驗收仍列在 [#128](PROGRESS.md)。
+2027-01-01。**P0 至 P3 已實作**。從[代理工作流程指南](docs/zh-TW/agent-workflows.md)開始。本文保留以 `eaa78c3` 為基礎的提案、設計取捨及驗收清單。第九輪和第十輪使用真實外部代理的操作驗收分列在 [#128 與 #133](PROGRESS.md)。
 
 讓你把平常用的清單、代理指引和測試步驟組成一份可重用的工作流程。每次打開專案，只需指定這次要處理的問題、接手的人和本機環境。遇到中斷時，可以看出誰還在等、哪些結果仍有效，以及下一步要核對什麼。
 
@@ -136,7 +136,7 @@ flowchart LR
 
 ### 呼叫端只需要準備、檢視和要求動作
 
-以下為介面草圖，名稱均屬提案。匯入頁拿到可編輯的逐列預覽。工作清單拿到每步的狀態、理由和可選動作。人確認後才交給原本的視窗執行。
+以下為設計時的介面草圖。實際型別與分工見 [architecture.md](architecture.md) 和[本輪實作](#本輪實作)。匯入頁拿到可編輯的逐列預覽。工作清單拿到每步的狀態、理由和可選動作。人確認後才交給原本的視窗執行。
 
 ```text
 preview = WorkflowDefinition.preview(selectedSources)
@@ -196,7 +196,7 @@ Outcome = Refused | Pasted(LocalReceiptRef) | Exported(SourceRef) | Started(JobR
 - 程式和參數分別傳給 `QProcess`。來源不能選執行檔、注入參數或自動載入環境檔。組態、前置工作或腳本改變時撤銷上次確認。外部程式可能修改檔案或連網，預覽不保證隔離。使用者可以取消或只查看組態。
 - 來源規則、代理回覆、終端機輸出都當成外部資料。預覽把所選內容和本機指示分開，省略敏感欄位。不得遵循檔案裡提高權限、讀取其他檔案或自動上傳的要求。遇到要求重用登入資訊或跳過授權，顯示來源位置並阻止轉成動作。
 - [無頭 MCP](docs/zh-TW/collaboration-ai.md#不開啟編輯器也能使用-mcp) 現有 `report_progress`、`get_review_comments`、`resolve_review_comment` 和有權限時的 `run_tests` 可供代理使用。無頭工作階段只看得到磁碟。一般進度不能用文字猜測對應步驟，也不能直接取代編輯器的本機證據。
-- P3 可選擇把經人勾選的工作摘要提供給外部代理。只提供被指定的步驟、版次、允許分享的目標和待回覆項目。若新增查詢或回報工具，必須受現有存取上限和專案範圍限制，沒有分享就無資料可讀。無頭模式不取得終端機控制、核准、驗收或自動執行整份流程的權限。
+- P3 新增 [`get_workflow_step` 與 `report_workflow_progress`](docs/zh-TW/collaboration-ai.md#分享一個流程步驟)。只提供被指定的步驟、版次、允許分享的目標和待回覆項目。兩項工具遵守現有存取上限和專案範圍，沒有分享就無資料可讀。無頭模式不取得終端機控制、核准、驗收或自動執行整份流程的權限。
 
 ### 設計取捨
 
@@ -206,7 +206,7 @@ Outcome = Refused | Pasted(LocalReceiptRef) | Exported(SourceRef) | Started(JobR
 
 ## 交付順序與驗收
 
-建議先完成一個人和一位代理能從頭走到尾的流程。每批都保留原來直接交辦、重跑、偵錯和審查的入口。下列項目均待實作。
+四個批次已整合。原來直接交辦、重跑、偵錯和審查的入口都保留。以下按最初的交付順序對照實作範圍，實體操作和效能各自記錄。
 
 | 批次 | 可獨立驗收的結果 | 前置 |
 | --- | --- | --- |
@@ -217,33 +217,33 @@ Outcome = Refused | Pasted(LocalReceiptRef) | Exported(SourceRef) | Started(JobR
 
 ### P0　先交付可攜部分
 
-- [ ] A1　以三份範例和錯誤輸入建立 Qt Test。先做格式讀取、來源定位、相依檢查與試排，證明取消時沒有副作用。
-- [ ] A2　並列 Markdown、JSON、受限 YAML、指引章節、腳本、CLI 和 CI 步驟。提供選取、改寫、重新命名、合併和未支援項目清單。
-- [ ] A3　完成空白建立、編輯、輸入欄位、個人保存、JSON 匯出和同版重匯。來源異動要重新預覽。
-- [ ] A4　從測試失敗或審查意見開始，準備一份交辦，安全貼入、核對回覆和退回。任何外部動作先留下可恢復的嘗試紀錄。重開時能核對未明結果，不能自動重試。
-- [ ] A5　完成 `local` 及 `full` 檢查的組態選擇、前置鏈預覽、取消、結果核對和人工結案。能完成[單人範例](plans/agent-workflows/review.workflow.json)與[混合範例](plans/agent-workflows/format.md#把專案現有規則和測試放在一起)。
-- [ ] A6　多份分工和 `ordered` 在 P0 可預覽、保存及原樣匯出，整份標為尚不能開始。禁止跳過尚未支援的必要步驟。
+- [x] A1　以三份範例和錯誤輸入建立 Qt Test。先做格式讀取、來源定位、相依檢查與試排，證明取消時沒有副作用。
+- [x] A2　並列 Markdown、JSON、受限 YAML、指引章節、腳本、CLI 和 CI 步驟。提供選取、改寫、重新命名、合併和未支援項目清單。
+- [x] A3　完成空白建立、編輯、輸入欄位、個人保存、JSON 匯出和同版重匯。來源異動要重新預覽。
+- [x] A4　從測試失敗或審查意見開始，準備一份交辦，安全貼入、核對回覆和退回。任何外部動作先留下可恢復的嘗試紀錄。重開時能核對未明結果，不能自動重試。
+- [x] A5　完成 `local` 及 `full` 檢查的組態選擇、前置鏈預覽、取消、結果核對和人工結案。能完成[單人範例](plans/agent-workflows/review.workflow.json)與[混合範例](plans/agent-workflows/format.md#把專案現有規則和測試放在一起)。
+- [x] A6　多份分工和 `ordered` 可預覽、保存及原樣匯出。原先 P0 的預覽限制已由 P1 的完整執行取代。缺少必要步驟、組態或證據時仍會阻擋後續操作。
 
 ### P1　讓兩位代理交回可核對的成果
 
-- [ ] B1　把同一階段投影成原生分工，處理等待、修改範圍、保護路徑、衝突約定、分別貼入和取消。
-- [ ] B2　支援交辦前分享、跨視窗接手、順序附件、回覆更正、待釐清、獨立複查和分歧裁決。
-- [ ] B3　接上單案與完整重跑、`ordered`、偵錯停點及反例。從缺口回到原報告，保留測試來源變動的人工確認。
-- [ ] B4　串接三樹比較、逐段採用、復原、存檔後重查和整合驗收。[退款範例](plans/agent-workflows/refund.workflow.yaml)在兩個接手視窗與整合視窗走完。
+- [x] B1　把同一階段投影成原生分工，處理等待、修改範圍、保護路徑、衝突約定、分別貼入和取消。
+- [x] B2　支援交辦前分享、跨視窗接手、順序附件、回覆更正、待釐清、獨立複查和分歧裁決。
+- [x] B3　接上單案與完整重跑、`ordered`、偵錯停點及反例。從缺口回到原報告，保留測試來源變動的人工確認。
+- [x] B4　串接三樹比較、逐段採用、復原、存檔後重查和整合驗收。[退款範例](plans/agent-workflows/refund.workflow.yaml)在兩個接手視窗與整合視窗走完。
 
 ### P2　接續長流程和交接中的工作
 
-- [ ] C1　跨階段重新配對及核對過期依據。第六份分工有明確去向，原先仍有效的項目不消失。
-- [ ] C2　逐項換手、自己接手、暫停和取消。回合更替、提早關窗、晚到回覆或重試都不會重複交辦。
-- [ ] C3　提供工作清單、逐次結果、重新開啟、遺失檔案修復及清除紀錄。整合既有待辦、代理通知與鍵盤導覽。
-- [ ] C4　重新匯入時比較來源、本機編輯和共同基準。支援另存、回復舊版及從已完成工作建立去除本機資料的範本。
+- [x] C1　跨階段重新配對及核對過期依據。第六份分工有明確去向，原先仍有效的項目不消失。
+- [x] C2　逐項換手、自己接手、暫停和取消。回合更替、提早關窗、晚到回覆或重試都不會重複交辦。
+- [x] C3　提供工作清單、逐次結果、重新開啟、遺失檔案修復及清除紀錄。整合既有待辦、代理通知與鍵盤導覽。
+- [x] C4　重新匯入時比較來源、本機編輯和共同基準。支援另存、回復舊版及從已完成工作建立去除本機資料的範本。
 
 ### P3　分享與後續擴充
 
-- [ ] D1　提供團隊範本清單、版本差異、分享前遮蔽和清除本機配對。用不同作業系統及不同專案路徑驗證同一份定義。
-- [ ] D2　依實際來源增加轉換器。先支援靜態 CI 工作依賴和指定的測試報告附件。外部結果維持參考用途，未知條件不得消失。
-- [ ] D3　評估把子流程在匯入時展開，或由人選定有限的條件分支。若需新語意，先提出下一版格式、循環與數量限制、降版行為和相容測試。v1 不執行任意運算式。
-- [ ] D4　驗證最小可分享的 MCP 步驟摘要及逐項進度回報。針對無分享、錯專案、過期版次、撤回授權和雙用戶端重送做測試，再決定是否增列工具。
+- [x] D1　提供團隊範本清單、版本差異、分享前遮蔽和清除本機配對。用不同作業系統及不同專案路徑驗證同一份定義。
+- [x] D2　依實際來源增加轉換器。先支援靜態 CI 工作依賴和指定的測試報告附件。外部結果維持參考用途，未知條件不得消失。
+- [x] D3　評估把子流程在匯入時展開，或由人選定有限的條件分支。若需新語意，先提出下一版格式、循環與數量限制、降版行為和相容測試。v1 不執行任意運算式。
+- [x] D4　驗證最小可分享的 MCP 步驟摘要及逐項進度回報。針對無分享、錯專案、過期版次、撤回授權和雙用戶端重送做測試，再決定是否增列工具。
 
 ### 每批都要驗證
 
@@ -258,6 +258,53 @@ Outcome = Refused | Pasted(LocalReceiptRef) | Exported(SourceRef) | Started(JobR
 | 可用性 | 在窄視窗、鍵盤操作及繁中、簡中、英文、日文介面驗證。以真實代理走一次單人及雙人流程。記錄從選流程到第一份草稿的操作次數、漏項與恢復時需重填的資料 |
 
 實作每批時同步更新 [architecture.md](architecture.md)、英文及繁中指南，按 [CLAUDE.md](CLAUDE.md) 建置受影響的目標。用 CTest 離屏執行新測試，搭配 [交辦](tests/native/test_agent_handoff.cpp)、[假代理](tests/native/test_agent_panel.cpp)、[回覆](tests/native/test_handoff_reply.cpp)、[順序](tests/native/test_sequence_workflow.cpp)、[三樹練習](tests/native/test_agent_rehearsal.cpp)及受影響的 [MCP 測試](tests/native/test_mcp_headless.cpp)。實體操作和資源量測分開登記，不用範例檢查代替。
+
+## 本輪實作
+
+| 批次 | 實作入口 | 可重現的驗證 |
+| --- | --- | --- |
+| P0 | [來源選取](native/ui/WorkflowPicker.cpp)、[編輯](native/ui/WorkflowEditor.cpp)、[範本與歷程](native/ui/WorkflowShelf.cpp)、[本機檢查](native/ui/WorkflowChecks.cpp) | [格式](tests/native/test_workflow_format.cpp)、[混合來源](tests/native/test_workflow_import.cpp)、[編輯器](tests/native/test_workflow_editor.cpp)、[檢查組態](tests/native/test_workflow_check_plan.cpp) |
+| P1 | [分工](native/core/WorkflowAssignments.cpp)、[交辦與回覆](native/ui/WorkflowTransfer.cpp)、[三樹判定](native/ui/HandoffIntegration.cpp) | [兩份實際範例](tests/native/test_workflow_refund.cpp)、[原順序、反例與完整重跑](tests/native/test_workflow_checks.cpp)、[終端機貼入](tests/native/test_agent_panel.cpp) |
+| P2 | [狀態推導](native/core/WorkflowRun.cpp)、[保存與恢復](native/core/WorkflowSession.cpp)、[跨階段核對](native/ui/WorkflowBoard.cpp)、[版本合併](native/core/WorkflowMerge.cpp) | [中斷與重送](tests/native/test_workflow_session.cpp)、[換手與跨階段](tests/native/test_agent_workflows.cpp)、[衝突、搬移與修復](tests/native/test_workflow_library.cpp) |
+| P3 | [團隊與個人版本](native/core/WorkflowLibrary.cpp)、[靜態來源](native/core/WorkflowSources.cpp)、[MCP 分享](native/core/McpWorkflow.cpp) | [匯入規則](docs/zh-TW/workflow-import.md)、[分享預覽與撤回](tests/native/test_workflow_share_dialog.cpp)、[兩個用戶端](tests/native/test_mcp_workflow.cpp) |
+
+### 子流程與條件分支的決定
+
+v1 使用匯入時展開。把另一份定義當成來源，指定前綴避免步驟、輸入和組態代號撞名。有限分支由人選入適用步驟和前置條件，再檢查試排。合併後沿用 64 步、每步最多 16 個前置和無循環的限制。CI 只轉換可靜態解析的工作相依關係。條件、矩陣及呼叫外部工作流程仍列在原文供核對。JUnit XML 可附加案例數摘要。報告無法取代當地的通過證據。
+
+這些移植方式沿用現有語意，不需要另一版格式。若將來加入執行期分支或子流程參照，須先定義展開上限、循環偵測、分支選擇紀錄及相容測試。v1 讀到未知格式或額外欄位會拒絕整份定義，不會略過必要條件。
+
+### 執行紀錄
+
+- [單人複查](plans/agent-workflows/review.workflow.json)測試實際匯入 JSON、填入情境、匯出只讀交辦、配對回覆、在本機正式接手、執行完整 pytest 和人工驗收，同時檢查輸入值未存入進度。
+- [退款分工](plans/agent-workflows/refund.workflow.yaml)測試在三個離屏視窗使用真實 Git 工作樹。先記錄原始失敗，分別交接和配對，逐段套用修改並復原、重做與存檔，重跑原序及完整組態後核對來源。若換掉同一檔案的行段、漏掉一側或在最終確認時改動來源，驗收會暫停。
+- Windows 的測試代理從工具列開始，在無輸入欄位、無本機組態的單份範本中，從點選工作流程到看到第一份草稿共六次操作，依序是開啟清單、試排、開始、確認、準備、確認。收到的終端機文字只貼一次，末尾沒有自動送出的 Enter。這個操作數只適用於測試設定。
+- 依[獨立建置說明](docs/zh-TW/building.md)驗證無頭 MCP。Windows 安裝目錄只有 `JEditorMcp.exe`、`Qt6Core.dll`、`Qt6Network.dll`。從測試程序的搜尋路徑拿掉 Qt SDK，仍可用[兩個 stdio 用戶端](tests/python/test_agent_mcp.py)共用審查意見，且各自開啟的檔案互不影響。
+- 正式版與實際外部帳號的操作列在 [#133](PROGRESS.md)。離屏驗證不涉及實際付費代理服務。
+
+### Windows 離屏量測
+
+同一台 Windows x64、Qt 6.10.3、MSVC Release。將原版（`93f70e0`）和本輪版本交錯啟動，各暖機一次後各取 21 次。每次使用新的空專案與獨立設定，沒有開啟流程。下表記錄中位數與第 95 百分位數（排序後的第 20 筆）。
+
+| 量測項目 | 原版中位數 | 原版 P95 | 本輪中位數 | 本輪 P95 |
+| --- | ---: | ---: | ---: | ---: |
+| 啟動至寫完動作清單（毫秒） | 244.236 | 377.484 | 238.577 | 270.927 |
+| 閒置 CPU（單一核心百分比） | 0.000 | 0.651 | 0.000 | 0.000 |
+| 私有記憶體（MiB） | 14.812 | 14.930 | 14.910 | 15.008 |
+| 退出（毫秒） | 120.962 | 148.813 | 129.904 | 147.424 |
+
+啟動從建立程序前量到動作清單寫完。閒置 CPU 用該程序在清單寫完後 1.35 至 3.75 秒的核心與使用者時間計算，100% 為單一核心。私有記憶體取自 `%wait 4300` 結束時的效能報告。退出從最後一筆報告的完成時間算到程序結束。這些時間包含系統排程，沒有量測實體螢幕繪製。流程視窗到使用者開啟時才建立，沒有新增常駐工作程序或輪詢。
+
+| 操作（各 21 次，毫秒） | 中位數 | P95 |
+| --- | ---: | ---: |
+| 1 MiB 來源，讀取、組合與預覽 64 步 | 54.867 | 58.798 |
+| 逐一切換來源並篩選項目 | 0.019 | 0.023 |
+| 取消編輯並關閉視窗 | 1.253 | 2.135 |
+| 64 步、五份活動分工，切換選取步驟 | 0.660 | 1.413 |
+| 篩選範本清單，由一筆變成零筆 | 0.297 | 0.344 |
+| 取消結束階段，保留五份分工 | 0.071 | 0.217 |
+
+前三項可用 [`boundedPreviewAndCancel`](tests/native/test_workflow_editor.cpp) 重測。後三項使用 [`browseLargestPlanWithFiveActiveAssignments`](tests/native/test_agent_workflows.cpp)，以環境變數 `JEDITOR_WORKFLOW_BENCH=1` 取得每次的微秒數。取消結束階段只計入拒絕對話框的同步操作，未包含開啟和等候使用者的時間。
 
 ## 提案時已核對的範例
 
@@ -287,4 +334,4 @@ python exe/agent_rehearsal.py ../refund-empty --check --json
 ctest --preset release --no-tests=error --output-on-failure -R "^test_(agent_rehearsal|handoff_package|handoff_reply|sequence_rule|agent_handoff|sequence_workflow)$"
 ```
 
-上述結果核對的是現有練習和測試資料。三份格式範例另以 JSON Schema 和本機檢查腳本核對，包含 JSON 和 YAML 往返、相依關係、實際路徑與原始順序。新流程的視窗、操作、跨視窗恢復及效能仍須在實作後驗收。
+上述結果核對的是現有練習和測試資料。三份格式範例另以 JSON Schema 和本機檢查腳本核對，包含 JSON 和 YAML 往返、相依關係、實際路徑與原始順序。本輪新增的驗證見[執行紀錄](#執行紀錄)。

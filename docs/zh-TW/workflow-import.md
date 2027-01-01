@@ -1,20 +1,26 @@
+---
+title: 匯入工作流程
+parent: 繁體中文
+nav_order: 14.2
+---
+
 # 匯入自己的工作流程
 
-[English](../workflow-import.md) · [格式規格與範例](../../plans/agent-workflows/format.md)
+[English](../workflow-import.md) · [代理協作](agent-workflows.md) · [格式規格與範例](https://github.com/lightweight-editor/JEditorNative/blob/dev/plans/agent-workflows/format.md)
 
 從**代理**視窗的工作流程範本庫匯入檔案，或建立空白草稿。編輯現有草稿時，可用**加入來源…**合併選取的項目。
 開啟專案不會搜尋這些檔案。匯入和試排期間不啟動程式、不聯絡代理，也不改寫專案。
 
 ## 試用一份完整流程
 
-1. 按**開啟檔案…**，選取[單人複查範例](../../plans/agent-workflows/review.workflow.json)。
+1. 按**開啟檔案…**，選取[單人複查範例](https://github.com/lightweight-editor/JEditorNative/blob/dev/plans/agent-workflows/review.workflow.json)。
 2. 選取一列，查看原文、用途與轉換說明。按**選取可帶入的項目**，核對草稿後按**繼續編輯**。
    複查可先開始，測試必須等複查完成。
 3. 在**輸入欄位**核對 `focus` 的標籤。這裡只宣告每次開始時要問什麼，實際答案不放進範本。
 4. 按**核對定義**，確認試排階段、缺少的路徑、待配對的本機組態和 JSON。
    按**使用這份定義**把草稿交回範本庫。按**取消**則捨棄這次編輯。
 
-也可以開啟[退款範例](../../plans/agent-workflows/refund.workflow.yaml)，查看兩份可分別進行的交辦、
+也可以開啟[退款範例](https://github.com/lightweight-editor/JEditorNative/blob/dev/plans/agent-workflows/refund.workflow.yaml)，查看兩份可分別進行的交辦、
 後續整合與順序測試。試排列出哪些工作可以一起進行。接收者、本機組態和實際動作仍由你選擇。
 
 ## 選擇需要的內容
@@ -50,7 +56,7 @@
 將 ID 分別改為 `scope` 和 `review`。第二項的**用途**選**複查 · 唯讀**。
 保留**依勾選順序串接清單項目**，讓 `review` 等待 `scope`。
 再選一條專案指引，將用途改為**加入條件**，指定 `review` 為目的步驟。
-從 [linux.yml](../../.github/workflows/linux.yml) 選取 **Python tests**。
+從 [linux.yml](https://github.com/lightweight-editor/JEditorNative/blob/dev/.github/workflows/linux.yml) 選取 **Python tests**。
 另以 **CLI 指令**貼上原有的翻譯檢查，並描述用途。
 
 確認本機要替代或略過的項目，再進入編輯器。填寫工作流程 ID 和名稱，在複查步驟逐行輸入專案相對路徑。

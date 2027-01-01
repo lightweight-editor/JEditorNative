@@ -24,7 +24,8 @@ nav_order: 18
 | Python | 3.11 以上，含標頭檔 |
 | OpenSSL | 只有 Linux 和 macOS 需要 |
 
-CMake 會下載 Tree-sitter 和它的 Python 文法，版本和 SHA-256 都固定。
+建置編輯器時，CMake 會下載 Tree-sitter、Python 文法和 libyaml 0.2.5，並核對各自固定的 SHA-256。
+[工作流程匯入器](workflow-import.md)會靜態連結 YAML 讀取器。
 
 Qt 有兩個選用部分，各會多出獨立的輔助程式。沒有安裝時，建置會略過它們。
 
@@ -35,7 +36,7 @@ Qt 有兩個選用部分，各會多出獨立的輔助程式。沒有安裝時�
 
 ## 只建置 MCP 伺服器
 
-使用[無頭模式](collaboration-ai.md#不開啟編輯器也能使用-mcp)時，可以省去 Qt Gui、Widgets、Tree-sitter 和 Python 擴充模組。
+使用[無頭模式](collaboration-ai.md#不開啟編輯器也能使用-mcp)時，可以省去 Qt Gui、Widgets、Tree-sitter、libyaml 和 Python 擴充模組。
 請安裝 Qt Core、Concurrent 和 Network。Linux 和 macOS 還需要 OpenSSL。若 CMake 找不到 Qt，請把
 `CMAKE_PREFIX_PATH` 設成 Qt 的安裝目錄。
 
@@ -48,8 +49,9 @@ cmake --install build/mcp --config Release --prefix build/mcp/install
 在 `build/mcp/install/jeditor_native` 執行 `JEditorMcp`。Windows 會把 Qt DLL 一起安裝到這個目錄。
 Linux 和 macOS 會使用電腦上安裝的 Qt 函式庫。查詢程式碼、使用 Git 審查、執行 Python 測試與偵錯時，仍需要各自的外部工具。
 
-要跑整合測試，請開啟 `JEDITOR_BUILD_TESTS`，並安裝 Qt Test、Git 和專案的開發環境。
+要跑整合測試，請設 `JEDITOR_BUILD_TESTS=ON`，並安裝 Qt Test、Git 和專案的開發環境。
 建置後執行 `ctest --test-dir build/mcp -C Release --output-on-failure`。
+這會執行 `test_mcp_headless` 和 `test_mcp_workflow`，包含兩個用戶端對同一個[已分享的流程步驟](collaboration-ai.md#分享一個流程步驟)回報進度。
 
 ## Windows
 

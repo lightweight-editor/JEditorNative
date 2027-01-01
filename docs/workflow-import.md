@@ -1,6 +1,11 @@
+---
+title: Import a workflow
+nav_order: 14.2
+---
+
 # Bring your own workflow
 
-[繁體中文](zh-TW/workflow-import.md) · [Workflow format](../plans/agent-workflows/format.md)
+[繁體中文](zh-TW/workflow-import.md) · [Work with agents](agent-workflows.md) · [Workflow format](https://github.com/lightweight-editor/JEditorNative/blob/dev/plans/agent-workflows/format.md)
 
 Use the workflow library in **Agents** to import a file or start a blank draft. In an existing draft,
 choose **Add sources…** to combine selected items with your work. Opening a project never searches for
@@ -8,7 +13,7 @@ these files. Importing and previewing do not run programs, contact agents or cha
 
 ## Try a complete workflow
 
-1. Choose **Open files…** and open [review.workflow.json](../plans/agent-workflows/review.workflow.json).
+1. Choose **Open files…** and open [review.workflow.json](https://github.com/lightweight-editor/JEditorNative/blob/dev/plans/agent-workflows/review.workflow.json).
 2. Select a row to see the original line, its destination and any conversion notes. Choose
    **Select available items**, check the draft, then **Continue to editor**. The review step depends on
    no earlier step. The test step waits for that review.
@@ -19,7 +24,7 @@ these files. Importing and previewing do not run programs, contact agents or cha
    the entire edit.
 
 To see two independent handoffs followed by integration and ordered tests, open
-[refund.workflow.yaml](../plans/agent-workflows/refund.workflow.yaml). The preview shows work that could
+[refund.workflow.yaml](https://github.com/lightweight-editor/JEditorNative/blob/dev/plans/agent-workflows/refund.workflow.yaml). The preview shows work that could
 proceed together. You still select each recipient, local configuration and action.
 
 ## Select only what belongs in the draft
@@ -57,7 +62,7 @@ Paste this as Markdown and select the two list items.
 Set their IDs to `scope` and `review`. Set the second item's **Use as** to **Review · read only**.
 Leave **Chain list items in the order selected** on to make `review` depend on `scope`.
 Add a project instruction with **Add criterion** and choose `review` as its destination.
-From [linux.yml](../.github/workflows/linux.yml), select **Python tests**. Paste an existing
+From [linux.yml](https://github.com/lightweight-editor/JEditorNative/blob/dev/.github/workflows/linux.yml), select **Python tests**. Paste an existing
 translation check separately as **CLI command** and describe its purpose.
 
 Review the local substitutions, then open the editor. Set the workflow ID and name. On the review

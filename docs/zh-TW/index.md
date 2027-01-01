@@ -48,6 +48,7 @@ JEditor Native 是 AI 寫 Python 時，人用來審查、偵錯和接手的輕�
 | 透過 SSH 或在容器裡工作 | [遠端工作](remote.md) |
 | 開發 Raspberry Pi、Pico 或 ESP32 | [嵌入式開發板](embedded.md) |
 | 多人一起編輯，或請 AI 助理幫忙 | [協作與 AI](collaboration-ai.md) |
+| 匯入自己的工作流程，分派步驟並驗收成果 | [代理工作流程](agent-workflows.md) |
 | 更換主題、按鍵、語言或外掛 | [自訂](customize.md) |
 | 排除問題 | [疑難排解](troubleshooting.md) |
 | 自己建置編輯器或參與開發 | [從原始碼建置](building.md) |

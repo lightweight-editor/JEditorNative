@@ -10,6 +10,7 @@ nav_order: 14
 - [AI 助理](#ai-助理)：詢問程式碼的問題，或讓助理修改
 - [補完這一行](#補完這一行)：線上或離線補完目前這一行
 - [MCP 伺服器](#mcp-伺服器)：讓其他 AI 程式讀取你的專案
+- [代理工作流程](agent-workflows.md)可把[既有指引和檢查](workflow-import.md)接上交辦與驗收。
 
 **代理** 面板預設會下載公開的 API 價目表。你可以在 **設定 › 一般** 關閉自動更新。
 
@@ -327,6 +328,8 @@ token 數和訂閱額度來自不同紀錄。按重新整理無法向 Claude Cod
 
 ### 把工作交給代理
 
+若要在不同專案沿用相同做法，可用[代理工作流程](agent-workflows.md)記錄前置條件、核對結果與換手情形。也可以單獨準備一份交辦草稿。
+
 **交給代理** 會把文字放進這個視窗的終端機裡、某個代理的輸入欄。你可以再補充，按 `Enter` 才會送出。有好幾個代理時，由你選要給誰。
 
 | 從哪裡 | 內容 |
@@ -423,7 +426,7 @@ token 數和訂閱額度來自不同紀錄。按重新整理無法向 Claude Cod
 
 ### 用三棵工作樹練習接手
 
-從 JEditor Native 原始碼目錄執行[練習腳本](../../exe/agent_rehearsal.py)。需要 Git 和 Python，跑案例的解譯器另需安裝 pytest。請指定一個還不存在的資料夾。
+從 JEditor Native 原始碼目錄執行[練習腳本](https://github.com/lightweight-editor/JEditorNative/blob/dev/exe/agent_rehearsal.py)。需要 Git 和 Python，跑案例的解譯器另需安裝 pytest。請指定一個還不存在的資料夾。
 
 ```sh
 python exe/agent_rehearsal.py ../refund-practice

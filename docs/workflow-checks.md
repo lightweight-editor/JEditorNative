@@ -5,6 +5,8 @@ nav_order: 14.3
 
 # Verify a workflow on this computer
 
+[繁體中文](zh-TW/workflow-checks.md) · [Agent workflows](agent-workflows.md) · [Import sources](workflow-import.md)
+
 Select a check in the workflow window. A slot such as `refund-tests` lets several steps use the same local configuration. An imported slot starts empty, even if the project has a configuration with a matching name.
 
 1. Choose a [run configuration](run-debug-test.md#run-configurations). Use **Edit configurations…** to create or change one. For a `local` step you can also select **Local program** and enter the executable, arguments and working directory separately.
@@ -24,7 +26,7 @@ The saved version follows the project checkpoint. The editor also compares the e
 
 ## Reproduce the refund failure
 
-Use the [three-worktree exercise](collaboration-ai.md#practice-with-three-worktrees) and the [refund workflow](../plans/agent-workflows/refund.workflow.yaml). In the integration project, bind `refund-tests` to local pytest with `test_order.py` as its target. Preview and confirm each action below.
+Use the [three-worktree exercise](collaboration-ai.md#practice-with-three-worktrees) and the [refund workflow](https://github.com/lightweight-editor/JEditorNative/blob/dev/plans/agent-workflows/refund.workflow.yaml). In the integration project, bind `refund-tests` to local pytest with `test_order.py` as its target. Preview and confirm each action below.
 
 1. **Match nodes with a full local run** collects a report before the handoff. A failure is expected. The editor finds each requested node in this report. It preserves duplicate occurrences and the target position.
 2. **Run target alone** and **Run target first** are optional comparisons. Both should pass in this exercise.

@@ -9,6 +9,7 @@ nav_order: 14
 - [AI Assistant](#ai-assistant): ask about your code, or let the assistant change it
 - [Line completion](#line-completion): finish the current line, online or offline
 - [MCP server](#mcp-server): let another AI program read your project
+- [Agent workflows](agent-workflows.md) combine [existing instructions and checks](workflow-import.md) with verified handoffs.
 
 The **Agents** panel downloads public API prices by default. You can turn this off in **Settings › General**.
 
@@ -365,6 +366,8 @@ its settings folder, never your prompts or the answers. The name that an agent g
 
 ### Hand work to an agent
 
+To repeat a handoff across projects, use [Agent workflows](agent-workflows.md). A run keeps track of prerequisites, verification and changes of owner. You can still use a single draft on its own.
+
 **Send to Agent** puts text in the input of an agent that runs in this window's terminals. You can add to it, and nothing is sent until you
 press `Enter`. With several agents, you choose which one gets it.
 
@@ -490,7 +493,7 @@ one draft for the intended recipient. Check the text before pasting. The editor 
 
 ### Practice with three worktrees
 
-From the JEditor Native source folder, run the [practice script](../exe/agent_rehearsal.py). You need Git and
+From the JEditor Native source folder, run the [practice script](https://github.com/lightweight-editor/JEditorNative/blob/dev/exe/agent_rehearsal.py). You need Git and
 Python. Choose an interpreter with pytest for the tests. The destination folder must be new.
 
 ```sh

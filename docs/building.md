@@ -23,7 +23,8 @@ Build the editor to contribute, or to run it on a system without a package.
 | Python | 3.11 or newer, with its headers |
 | OpenSSL | Linux and macOS only |
 
-CMake downloads Tree-sitter and its Python grammar, pinned by version and SHA-256.
+The editor build downloads Tree-sitter, its Python grammar and libyaml 0.2.5. CMake checks their pinned SHA-256 values.
+The [workflow importer](workflow-import.md) links the YAML reader statically.
 
 Two optional parts of Qt add separate helper programs. Without them the build leaves the helpers out.
 
@@ -35,7 +36,7 @@ Two optional parts of Qt add separate helper programs. Without them the build le
 ## Build only the MCP server
 
 For a [headless session](collaboration-ai.md#run-mcp-without-the-editor), you can skip Qt Gui, Widgets,
-Tree-sitter and the Python extension. Install Qt Core, Concurrent and Network, plus OpenSSL on Linux or macOS.
+Tree-sitter, libyaml and the Python extension. Install Qt Core, Concurrent and Network, plus OpenSSL on Linux or macOS.
 Set `CMAKE_PREFIX_PATH` to the Qt installation if CMake cannot find it.
 
 ```sh
@@ -48,8 +49,10 @@ Run `JEditorMcp` from `build/mcp/install/jeditor_native`. Windows installs the Q
 On Linux and macOS the server uses the Qt libraries installed on the machine. Language queries, Git reviews,
 Python tests and debugging use their respective external tools at run time.
 
-For the integration test, enable `JEDITOR_BUILD_TESTS` and install Qt Test, Git and the project's development
+For integration tests, set `JEDITOR_BUILD_TESTS=ON` and install Qt Test, Git and the project's development
 environment. After building, run `ctest --test-dir build/mcp -C Release --output-on-failure`.
+This runs `test_mcp_headless` and `test_mcp_workflow`, including two clients reporting progress on a
+[shared workflow step](collaboration-ai.md#share-one-workflow-step).
 
 ## Windows
 

@@ -393,18 +393,29 @@ current attempt invalidate its result. Reopening the same file grants no callbac
 observed result fails, the session
 retains it for a save retry and refuses new actions.
 
-`core/WorkflowAssignments` expands input values once in goals and criteria. It builds each stage on a
+`core/WorkflowAssignments` expands input values once in goals and criteria and checks the resulting
+text for likely credentials. A template suggested from a draft can use selected relative file paths.
+Comment text, failure output, node parameters and debug values stay in the local draft. An inferred scope
+starts with a read-only review. A failed test also suggests a full check that requires local binding.
+The module builds each stage on a
 copy of an empty `HandoffTeam`. The original item rows bind steps to their current owners, including
 after a partial transfer. Only the chosen recipient gets the selected draft context. Cross-window
 drafts use a fresh `HandoffPackage` with optional `SequencePackage` orders and have no local receipt.
 `WorkflowExchange` matches the last shared attempt, source ID, digest and item IDs. It rechecks
-the selected files and compares corrections using the existing handoff reply format. A reply can
-reopen a local decision but cannot make one.
+the selected files and compares corrections using the existing handoff reply format. Rematching
+identical content replaces the previous path. A missing file affects only its step and dependents.
+A reply can reopen a local decision but cannot make one.
 
 `ui/WorkflowLink` ties a stage to the existing handoff dialog. A linked paste waits for the workflow
 session and rechecks the draft, tree, recipient and turn at delivery. The callback records the actual
 local receipt. `HandoffIntegration` samples checkpoints off the UI thread and uses the same per-owner
-and per-item assessment for the workflow and the existing work plan.
+and per-item assessment for the workflow and the existing work plan. `checkIntegrationVersions`
+reports freshness separately for both sources and the destination. Each exported assignment pins
+the report items in its scope, including exact ranges, blobs, modes and decisions. Acceptance of
+multiple shared edits requires a current comparison covering their scopes and both worktrees.
+When retiring a stage, keep review rounds, sequence rules and receipt decisions in memory and
+check them again on the next sample. Independent assignments have separate inbox destinations,
+including when a shared gap groups them under one heading.
 
 `ui/WorkflowPicker` keeps per-source selections and presents conversion decisions before handing the draft
 to `ui/WorkflowEditor`. `core/WorkflowEdit` updates references when a step or input changes and computes

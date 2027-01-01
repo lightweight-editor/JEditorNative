@@ -49,6 +49,7 @@ Prefer to learn by doing? **Help › Learn IDE Features** opens five short lesso
 | Work on a server over SSH or in a container | [Remote work](remote.md) |
 | Program a Raspberry Pi, a Pico or an ESP32 | [Embedded boards](embedded.md) |
 | Edit together, or ask an AI assistant | [Collaboration and AI](collaboration-ai.md) |
+| Import your own workflow, assign steps and verify the results | [Agent workflows](agent-workflows.md) |
 | Change themes, keys, language or plugins | [Customize](customize.md) |
 | Fix something that does not work | [Troubleshooting](troubleshooting.md) |
 | Build the editor or contribute | [Build from source](building.md) |

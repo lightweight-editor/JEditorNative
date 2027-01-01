@@ -6,6 +6,8 @@ nav_order: 14.3
 
 # 在這台電腦上驗證工作流程
 
+[English](../workflow-checks.md) · [代理工作流程](agent-workflows.md) · [匯入來源](workflow-import.md)
+
 在工作流程視窗選取一個檢查步驟。多個步驟可用同一個代號（例如 `refund-tests`）共用本機組態。匯入後要親自選擇組態，即使專案中已有同名組態也一樣。
 
 1. 選擇[執行組態](run-debug-test.md#執行組態)。可按「編輯組態…」新增或調整。若是 `local` 步驟，也可選「本機程式」，分開填入執行檔、參數及工作目錄。
@@ -25,7 +27,7 @@ nav_order: 14.3
 
 ## 重現退款失敗
 
-搭配[三棵工作樹練習](collaboration-ai.md#用三棵工作樹練習接手)和[退款流程](../../plans/agent-workflows/refund.workflow.yaml)。在整合專案將 `refund-tests` 配對至目標為 `test_order.py` 的本機 pytest 組態。下列每個動作都要分別預覽、確認。
+搭配[三棵工作樹練習](collaboration-ai.md#用三棵工作樹練習接手)和[退款流程](https://github.com/lightweight-editor/JEditorNative/blob/dev/plans/agent-workflows/refund.workflow.yaml)。在整合專案將 `refund-tests` 配對至目標為 `test_order.py` 的本機 pytest 組態。下列每個動作都要分別預覽、確認。
 
 1. 交辦前選「執行完整本機組態以配對節點」。當中預期會有失敗。編輯器會從這份報告找出指定的每個節點，保留重複出現的次數和目標位置。
 2. 可選「只跑目標案例」和「先跑目標案例」作為對照。在這份練習裡，兩種跑法都會通過。
