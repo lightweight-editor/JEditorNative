@@ -26,6 +26,7 @@ struct Document {
 };
 
 QString sourceProblem(const QByteArray& bytes);
+Syntax dataSyntax(QStringView trimmed);
 Document readData(const QByteArray& bytes, Syntax syntax = Syntax::Auto);
 WorkflowRead readDefinition(const Value& root, const QString& project);
 bool validId(const QString& value);
