@@ -19,8 +19,8 @@ void fileDialog(QObject* owner, const QString& path, const QString& next = {}) {
     });
 }
 
-void bindAndStart(Window& w) {
-    const auto read = readWorkflowFile(QStringLiteral(JEDITOR_WORKFLOW_EXAMPLES "/refund.workflow.yaml"), w.project);
+void bindAndStart(Window& w, const QString& filename, int check) {
+    const auto read = readWorkflowFile(QStringLiteral(JEDITOR_WORKFLOW_EXAMPLES "/") + filename, w.project);
     QVERIFY2(read.plan, qPrintable(read.error));
     RunConfig suite;
     suite.name = "Refund tests";
@@ -29,21 +29,17 @@ void bindAndStart(Window& w) {
     suite.environment = "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1;PYTHONDONTWRITEBYTECODE=1";
     w.context.configs = {suite};
     w.preview(*read.plan);
-    chooseStep(w, 3);
+    chooseStep(w, check);
     auto* configs = w.board->findChild<QComboBox*>("workflowConfig");
     const int index = configs->findData(suite.name);
     QVERIFY(index > 0);
     configs->setCurrentIndex(index);
     w.start();
     QVERIFY(w.run().attempts.isEmpty());
-    const auto issues = w.board->issues();
-    QCOMPARE(issues.size(), 2);
-    QVERIFY(issues.first().key.endsWith("/cache"));
-    QVERIFY(issues.last().key.endsWith("/regression"));
 }
 
-void runCheck(Window& w, const QString& action) {
-    chooseStep(w, 3);
+void runCheck(Window& w, const QString& action, int check = 3) {
+    chooseStep(w, check);
     auto* checks = w.board->findChild<WorkflowChecks*>();
     auto* actions = w.board->findChild<QComboBox*>("workflowCheckAction");
     auto* details = w.board->findChild<QPlainTextEdit*>("workflowCheckDetails");
@@ -199,6 +195,50 @@ private slots:
         QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     }
 
+    void independentReviewUsesItsOwnInputAndFullRun() {
+        Window w;
+        write(w.root.filePath("billing.py"), "currency = 'TWD'\n");
+        write(w.root.filePath("test_order.py"), "def test_refund():\n    assert True\n");
+        whenModal(w.board.get(), "workflowInputs", [](QDialog* dialog) {
+            dialog->findChild<QLineEdit*>("workflowInput_focus")->setText("two customers");
+            dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        });
+        bindAndStart(w, "review.workflow.json", 1);
+        if (QTest::currentTestFailed()) return;
+        QCOMPARE(w.board->issues().size(), 1);
+        chooseStep(w, 0);
+        const auto file = w.config.filePath("review.json");
+        whenModal(w.board.get(), "workflowPacketPreview", [&](QDialog* dialog) {
+            auto* preview = dialog->findChild<QPlainTextEdit*>("workflowPacketText");
+            QVERIFY(preview->toPlainText().contains("two customers"));
+            QVERIFY(preview->toPlainText().contains("Review independently"));
+            fileDialog(w.board.get(), file);
+            dialog->accept();
+        });
+        w.action("workflowPacket")->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(w.button("workflowResample")->isEnabled(), kWait);
+        const auto opened = loadPackage(file, w.project);
+        QVERIFY2(opened.package, qPrintable(opened.error));
+        const ReplySheet reply{.id = workflowId(), .source = reference(*opened.package), .items = {
+            {.id = "coverage", .state = ReplyState::Unneeded, .note = "Only one case", .path = "test_order.py", .line = 1, .lines = 1}}};
+        QVERIFY(saveNewCopy(file + ".reply.json", encodeReply(reply)).isEmpty());
+        matchReply(w, file);
+        if (QTest::currentTestFailed()) return;
+        approve(w.board.get());
+        w.primary->click();
+        QTRY_VERIFY_WITH_TIMEOUT(w.button("workflowResample")->isEnabled(), kWait);
+        QVERIFY(!w.accept->isEnabled());
+        confirm(w, 0);
+        if (QTest::currentTestFailed()) return;
+        runCheck(w, "full", 1);
+        if (QTest::currentTestFailed()) return;
+        QTRY_VERIFY_WITH_TIMEOUT(w.accept->isEnabled(), kWait);
+        approve(w.board.get());
+        w.accept->click();
+        QTRY_COMPARE_WITH_TIMEOUT(w.run().status, WorkflowStatus::Accepted, kWait);
+        QVERIFY(!encodeWorkflowRun(w.run()).contains("two customers"));
+    }
+
     void threeWorktreesFromBeforeToAcceptance() {
         QTemporaryDir dir;
         const auto work = dir.filePath("refund team");
@@ -209,8 +249,12 @@ private slots:
         Window w(work + "/integration");
         Window cache(work + "/cache");
         Window tests(work + "/regression");
-        bindAndStart(w);
+        bindAndStart(w, "refund.workflow.yaml", 3);
         if (QTest::currentTestFailed()) return;
+        const auto issues = w.board->issues();
+        QCOMPARE(issues.size(), 2);
+        QVERIFY(issues.first().key.endsWith("/cache"));
+        QVERIFY(issues.last().key.endsWith("/regression"));
         for (const auto* action : {"discover", "single", "control", "before"}) {
             runCheck(w, action);
             if (QTest::currentTestFailed()) return;
