@@ -99,8 +99,9 @@ $env:PYTHONPATH = "src"
 
 For an unattended editor smoke test, set `JEDITOR_CONFIG_DIR` to a new test folder, `JEDITOR_EXIT_AFTER_MS`
 to `3200` and `QT_QPA_PLATFORM` to `offscreen` in the test process. Set `QT_QPA_PLATFORM_PLUGIN_PATH` to the
-matching Qt development kit's `plugins\platforms` folder containing `qoffscreen.dll`. The Windows application
-package only needs the desktop plugin. Headless MCP runs without a Qt platform plugin.
+matching Qt development kit's `plugins\platforms` folder containing `qoffscreen.dll`. If text appears as
+squares in offscreen screenshots, set `$env:QT_QPA_FONTDIR = "$env:WINDIR\Fonts"` in that PowerShell session.
+The Windows application package only needs the desktop plugin. Headless MCP runs without a Qt platform plugin.
 
 ## Linux
 
