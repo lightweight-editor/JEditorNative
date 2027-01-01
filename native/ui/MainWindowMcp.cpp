@@ -7,11 +7,13 @@
 #include "core/LspTypes.h"
 #include "core/McpFiles.h"
 #include "core/McpProtocol.h"
+#include "core/McpWorkflow.h"
 #include "core/Settings.h"
 #include "ui/CodeEditor.h"
 #include "ui/McpBridge.h"
 #include "ui/SharedDebug.h"
 #include "ui/UsagePanel.h"
+#include "ui/WorkflowShareDialog.h"
 
 #include <QActionGroup>
 #include <QApplication>
@@ -94,6 +96,9 @@ McpAccess MainWindow::mcpAccess() const {
 }
 
 void MainWindow::setMcpAccess(McpAccess access) {
+    if (access == McpAccess::Off) {
+        for (auto* dialog : findChildren<WorkflowShareDialog*>()) dialog->reject();
+    }
     if (!projectRoot_.isEmpty()) {
         openSettings()->setValue(projectKey(projectRoot_, kAccessKey), mcpAccessName(access));
     }
@@ -210,6 +215,10 @@ void MainWindow::answerMcpTool(const QString& name, const QJsonObject& arguments
         resolveReviewComment(arguments, std::move(reply));
     } else if (name == QLatin1String("report_progress")) {
         recordAgentProgress(arguments, std::move(reply));
+    } else if (isMcpWorkflowTool(name)) {
+        answerMcpWorkflow(this, projectRoot_, name, arguments, [this, root = projectRoot_, reply = std::move(reply)](const QJsonObject& result) {
+            reply(root == projectRoot_ && mcpAccess() >= McpAccess::Read ? result : mcpTextResult(QStringLiteral("Workflow access cancelled."), true));
+        });
     } else if (!answerMcpCode(name, arguments, reply) && !answerMcpTests(name, arguments, reply) && !answerMcpDebug(name, arguments, reply)) {
         answerMcpQuery(name, arguments, std::move(reply));
     }
