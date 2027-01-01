@@ -1,4 +1,5 @@
 #include "core/WorkflowImport.h"
+#include "core/WorkflowEdit.h"
 
 #include <QSaveFile>
 #include <QtTest>
@@ -37,6 +38,35 @@ class TestWorkflowImport : public QObject {
     Q_OBJECT
 
 private slots:
+    void editReferencesAndPreview() {
+        const auto input = example("review.workflow.json");
+        QVERIFY(input.plan);
+        auto plan = *input.plan;
+        std::get<WorkflowHandoff>(plan.steps[0].task).criteria[0].text = "{{input.focus}}";
+        QVERIFY(renameWorkflowInput(plan, 0, "focus-area"));
+        QVERIFY(plan.steps[0].goal.contains("{{input.focus-area}}"));
+        QCOMPARE(plan.steps[0].handoff()->criteria[0].text, "{{input.focus-area}}");
+        QVERIFY(!renameWorkflowStep(plan, 0, plan.steps.at(1).id));
+        QVERIFY(renameWorkflowStep(plan, 0, "inspection"));
+        QCOMPARE(plan.steps[1].needs, QStringList{"inspection"});
+        QCOMPARE(insertWorkflowStep(plan, 0, WorkflowInsert::Split), 1);
+        QCOMPARE(plan.steps[1].needs, QStringList{"inspection"});
+        QCOMPARE(plan.steps[2].needs, QStringList{"inspection-next"});
+        QVERIFY(!removeWorkflowStep(plan, 1, false));
+        plan.steps[1].goal = "Check each reply";
+        QCOMPARE(insertWorkflowStep(plan, 0, WorkflowInsert::Copy), 1);
+        plan.steps.move(0, 3);
+        const auto preview = previewWorkflow(plan, {}, {input});
+        QVERIFY2(preview.error.isEmpty(), qPrintable(preview.error));
+        QCOMPARE(preview.stages.size(), 3);
+        QCOMPARE(preview.stages.at(0), QStringList({"inspection-copy", "inspection"}));
+        QCOMPARE(preview.stages.at(2), QStringList{"tests"});
+        QCOMPARE(affectedWorkflowSteps(plan, 3), QStringList({"inspection-next", "tests"}));
+        QVERIFY(removeWorkflowStep(plan, 1, true));
+        QVERIFY(plan.steps.at(1).needs.isEmpty());
+        QVERIFY(!previewWorkflow(plan, {}).json.isEmpty());
+    }
+
     void listsAndInstructions() {
         const auto list = source("# Readme\n- [x] Check scope\n- [ ] Ask for review\n2. Last\n");
         QVERIFY2(list.error.isEmpty(), qPrintable(list.error));

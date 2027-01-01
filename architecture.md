@@ -403,6 +403,11 @@ session and rechecks the draft, tree, recipient and turn at delivery. The callba
 local receipt. `HandoffIntegration` samples checkpoints off the UI thread and uses the same per-owner
 and per-item assessment for the workflow and the existing work plan.
 
+`ui/WorkflowPicker` keeps per-source selections and presents conversion decisions before handing the draft
+to `ui/WorkflowEditor`. `core/WorkflowEdit` updates references when a step or input changes and computes
+the preview. The editor rechecks source bytes and project paths on a worker at preview and acceptance.
+The caller receives a reviewed definition and optional local notes only when the user accepts the draft.
+
 **Agent state.** The files in `<config>/agents/`, one per agent, are the only source: every window and process reads the same ones.
 Two writers exist. The agent's own hooks run `JEditorMcp --agent-event NAME`, which reads the event from stdin, prints nothing and
 always succeeds, so that it can never stop the agent. `core/TerminalAgent` guesses from the title, OSC 9/777, the bell and Enter for

@@ -295,6 +295,7 @@ endif()
 
 target_sources(jeditor_core PRIVATE
     core/WorkflowData.cpp
+    core/WorkflowEdit.cpp
     core/WorkflowFormat.cpp
     core/WorkflowImport.cpp
     core/WorkflowLibrary.cpp
@@ -452,6 +453,11 @@ add_library(jeditor_ui STATIC
     ui/WorktreePairs.h
     ui/AgentHandoffHistory.cpp
     ui/AgentHandoffWorkflow.cpp
+    ui/WorkflowWidgets.cpp
+    ui/WorkflowRows.cpp
+    ui/WorkflowPicker.cpp
+    ui/WorkflowEditor.cpp
+    ui/WorkflowStepForm.cpp
     ui/AgentInbox.cpp
     ui/DebugHandoff.cpp
     ui/AgentHandoffTerms.cpp
