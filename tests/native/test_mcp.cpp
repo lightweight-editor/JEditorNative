@@ -8,6 +8,7 @@
 #include "ui/MainWindow.h"
 #include "ui/McpBridge.h"
 #include "ui/NotificationCenter.h"
+#include "ui/ReviewPanel.h"
 
 #include "McpClient.h"
 #include "McpHttp.h"
@@ -55,6 +56,20 @@ QAction* actionNamed(const je::MainWindow& window, const QString& text) {
         }
     }
     return nullptr;
+}
+
+// 新專案的意見和可見的差異各自載入，兩者都完成後才能判斷舊意見有沒有跟過去。
+// Wait for both the comments and any visible diff before checking the new project for old comments.
+void verifyEmptyReview(je::MainWindow& window, je::ReviewCommentStore* store, const QString& oldPath) {
+    store->whenLoaded(&window, [] {});
+    QTRY_VERIFY(!store->busy());
+    if (auto* panel = window.findChild<je::ReviewPanel*>()) {
+        QTRY_VERIFY(!panel->isLoading());
+    }
+    QVERIFY(!store->storagePath().isEmpty() && store->storagePath() != oldPath);
+    QVERIFY(store->storageError().isEmpty());
+    QVERIFY(store->comments().isEmpty());
+    QVERIFY(store->localCopy().isEmpty());
 }
 
 }  // namespace
@@ -269,6 +284,7 @@ private slots:
         QTemporaryDir first;
         QTemporaryDir other;
         const RestoreWorkingDirectory restore;
+        writeFile(other.filePath("pyproject.toml"), "[project]\nname = 'other'\nversion = '1'\n");
         const QString target = other.filePath("other.py");
         writeFile(target, "print(1)\n");
         je::MainWindow window;
@@ -301,6 +317,9 @@ private slots:
         QVERIFY(window.isVisible() && !store->localCopy().isEmpty());
         auto* copy = window.findChild<QPushButton*>("reviewCommentsCopyLocal");
         QTRY_VERIFY(copy && copy->isVisible());
+        auto* panel = window.findChild<je::ReviewPanel*>();
+        QVERIFY(panel);
+        QTRY_VERIFY(!panel->isLoading());
         window.startWith(target);
         QCOMPARE(prompts, 2);
         QVERIFY(safeDefault);
@@ -312,8 +331,10 @@ private slots:
         choice = QMessageBox::Discard;
         window.startWith(other.path());
         QCOMPARE(prompts, 3);
+        check.stop();
         QCOMPARE(queue->project(), other.path());
         QVERIFY(store->localCopy().isEmpty());
+        verifyEmptyReview(window, store, path);
         QFile disk(path);
         QVERIFY(disk.open(QIODevice::ReadOnly));
         QCOMPARE(disk.readAll(), QByteArray("[]"));
@@ -323,6 +344,7 @@ private slots:
         QTemporaryDir first;
         QTemporaryDir other;
         const RestoreWorkingDirectory restore;
+        writeFile(other.filePath("pyproject.toml"), "[project]\nname = 'other'\nversion = '1'\n");
         const QString target = other.filePath("other.py");
         writeFile(target, "print(2)\n");
         je::MainWindow window;
@@ -341,6 +363,7 @@ private slots:
         QVERIFY(saved || queue->project() == first.path());
         QTRY_COMPARE(queue->project(), other.path());
         QVERIFY(saved);
+        verifyEmptyReview(window, store, path);
         QFile disk(path);
         QVERIFY(disk.open(QIODevice::ReadOnly));
         QCOMPARE(je::readReviewComments(disk.readAll()).value(0).note, QString("Checked"));
