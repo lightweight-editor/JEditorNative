@@ -106,7 +106,11 @@ class Client:
 
 
 async def check_replies(first: Client, second: Client, store: Path, revision: str) -> None:
-    left, right = await asyncio.gather(first.comments(), second.comments())
+    # 清理程序前，先讓兩個讀取工作結束。 / Finish both reads before either process is drained.
+    async with asyncio.TaskGroup() as clients:
+        a = clients.create_task(first.comments())
+        b = clients.create_task(second.comments())
+    left, right = a.result(), b.result()
     assert left == right
     assert [row["line"] for row in left] == [2, 3]
     assert right[1]["reply_revision"] == revision

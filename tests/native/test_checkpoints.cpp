@@ -11,6 +11,7 @@
 #include <QFuture>
 #include <QSemaphore>
 #include <QSignalSpy>
+#include <QThreadPool>
 #include <QtConcurrentRun>
 
 #include <algorithm>
@@ -304,6 +305,42 @@ private slots:
         const auto added = je::compareTrees(unborn, je::headTree(unborn), snapshot(unborn), nullptr);
         QCOMPARE(added.size(), 1);
         QCOMPARE(added.first().kind, je::TreeChange::Kind::Added);
+    }
+
+    void concurrentFirstOpenOfPrivateRepository() {
+        QTemporaryDir project;
+        QTemporaryDir settings;
+        QVERIFY(project.isValid() && settings.isValid());
+        QVERIFY(put(project.filePath("code.py"), "x = 1\n"));
+        const auto git = je::checkpointContext(project.path());
+        constexpr int kClients = 4;
+        QThreadPool pool;
+        pool.setMaxThreadCount(kClients);
+        QSemaphore ready, start;
+        QList<QFuture<QString>> results;
+        for (int i = 0; i < kClients; ++i) {
+            results.append(QtConcurrent::run(&pool, [&, folder = settings.path()] {
+                ready.release();
+                start.acquire();
+                QString error;
+                const auto store = je::openCheckpointStore(git, folder, &error);
+                if (!store.isValid() || !store.isPrivate) return error.isEmpty() ? QString("No private repository") : error;
+                for (const auto* option : {"core.autocrlf", "core.longpaths"}) {
+                    const auto result = je::runGitWorker(store.git, {"config", "--local", option});
+                    if (!result.ok || result.data.trimmed() != (qstrcmp(option, "core.autocrlf") == 0 ? "false" : "true"))
+                        return QString("Missing setting %1").arg(option);
+                }
+                return QString();
+            }));
+        }
+        ready.acquire(kClients);
+        start.release(kClients);
+        pool.waitForDone();
+        for (const auto& result : std::as_const(results)) {
+            const auto error = result.result();
+            QVERIFY2(error.isEmpty(), qPrintable(error));
+        }
+        QVERIFY(!QFileInfo::exists(project.filePath(".git")));
     }
 
     void aProjectWithoutGitWorksToo() {

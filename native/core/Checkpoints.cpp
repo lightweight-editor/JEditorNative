@@ -12,6 +12,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFutureWatcher>
+#include <QLockFile>
 #include <QSaveFile>
 #include <QSet>
 #include <QTemporaryDir>
@@ -28,6 +29,7 @@ namespace je {
 namespace {
 
 constexpr int kHashLength = 16;
+constexpr int kRepositoryWaitMs = 5000;
 constexpr qint64 kMaxNewFileBytes = 4LL * 1024 * 1024;
 constexpr int kMaxNewFiles = 20000;
 constexpr int kMaxCheckpoints = 200;
@@ -79,6 +81,13 @@ bool preparePrivateRepository(CheckpointStore& store, QString* error) {
     store.git.environment.insert(QStringLiteral("GIT_DIR"), gitDir);
     store.git.environment.insert(QStringLiteral("GIT_WORK_TREE"), store.git.root);
     store.index = gitDir + QStringLiteral("/index");
+    // 兩個用戶端可能同時開啟專案。Git 建立 HEAD 時，後面的組態還沒寫完。
+    // First opens can race across processes. Git creates HEAD before the local settings are written.
+    QLockFile lock(gitDir + QStringLiteral(".lock"));
+    if (!lock.tryLock(kRepositoryWaitMs)) {
+        setError(error, tr("The checkpoint folder is not available."));
+        return false;
+    }
     if (!QFileInfo::exists(gitDir + QStringLiteral("/HEAD"))) {
         for (const QStringList& arguments : {QStringList{"init", "--quiet"}, QStringList{"config", "core.autocrlf", "false"},
                                              QStringList{"config", "core.longpaths", "true"}}) {

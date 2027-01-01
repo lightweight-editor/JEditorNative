@@ -782,7 +782,9 @@ main menu's actions; Settings pages carry PyCharm categories and the search box 
 `<config>/checkpoints/<hash of the root>/`, runs `git add` and `git write-tree` on the copy, writes new objects there
 (`GIT_OBJECT_DIRECTORY`) and reads the existing ones through `GIT_ALTERNATE_OBJECT_DIRECTORIES`. Hooks, the split index, the file
 monitor and LFS storage are redirected, so nothing in the user's repository changes; `test_checkpoints` compares every byte. A
-project without Git gets a private repository in the same folder. A checkpoint is an empty file whose name holds the time, kind,
+project without Git gets a private repository in the same folder. The editor and headless processes
+share a per-project lock while initializing it, including the Git settings and exclusions.
+A checkpoint is an empty file whose name holds the time, kind,
 tree and label. `CheckpointQueue` runs all of it on one low-priority worker: a while after opening a project and after external
 changes, at most once a minute and for no more than a twentieth of the time.
 
