@@ -502,7 +502,8 @@ jeditor_add_test(test_agent_panel jeditor_ui)
 add_executable(fake_agent fake_agent.cpp)
 target_compile_features(fake_agent PRIVATE cxx_std_20)
 target_compile_definitions(test_agent_panel PRIVATE JEDITOR_FAKE_AGENT="$<TARGET_FILE:fake_agent>")
-add_dependencies(test_agent_panel fake_agent)
+# 狀態列測試會連接同目錄的輔助程式。 / The status line test connects the helper beside its own executable.
+add_dependencies(test_agent_panel fake_agent test_mcp_helper)
 set_property(TEST test_agent_panel APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
 
 jeditor_add_test(test_agent_rehearsal jeditor_ui)
