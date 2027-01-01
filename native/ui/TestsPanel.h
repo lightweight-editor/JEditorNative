@@ -54,26 +54,6 @@ bool sameLocalCommand(const RunCommand& a, const RunCommand& b);
 /// Before the tests of a remote project run, changed files are uploaded; done(false) means that failed and nothing runs.
 using BeforeRemoteRun = std::function<void(const RemoteHost& host, std::function<void(bool)> done)>;
 
-/// 一次測試，給 AI 用戶端用編號查詢；使用者自己開始的也有編號。
-/// One test run, which AI clients ask about by its number; runs the user starts have one too.
-struct TestSession {
-    enum class State { Preparing, Running, Finished };
-
-    int id = 0;
-    QString title;
-    State state = State::Preparing;
-    QString summary;
-    QList<TestCaseResult> cases;
-    /// 沒有結果可列時，輸出的最後幾行 / The last lines of the output when there are no results to list.
-    QString output;
-    QDateTime began;
-    /// 跑到最後並有結果 / It ran to its end and has results.
-    bool complete = false;
-    /// 指定節點的結果不能取代原組態紀錄 / A targeted rerun must not replace the configuration's record.
-    bool subset = false;
-    bool currentProject = true;
-};
-
 /// 每個執行設定有獨立的程序、測試報告與檢視。
 /// Each configuration has its own process, report and view.
 class TestConsole final : public QWidget {

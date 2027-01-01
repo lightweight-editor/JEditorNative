@@ -91,6 +91,7 @@ signals:
     void stopExpired(bool ended);
 
 private:
+    void forgetStops();
     void setControl(bool client);
     QWidget* createStepBar(QWidget* parent);
     bool isSettled() const;

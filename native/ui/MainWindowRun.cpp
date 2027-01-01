@@ -71,7 +71,6 @@ constexpr int kStatusMessageMs = 5000;
 constexpr int kSelectorWidth = 240;
 constexpr int kHeaderIconSize = 18;
 constexpr int kRunToolbarHeight = 38;
-constexpr char kRunConfigsKey[] = "runConfigs";
 constexpr char kSelectedRunKey[] = "selectedRun";
 constexpr char kImportedKey[] = "runConfigsImported";
 // 選單最後一項「編輯設定」的資料值，不可能是設定名稱 / The data of the last "Edit" item; never a configuration name.
@@ -456,49 +455,7 @@ void MainWindow::debugConfig(const RunConfig& config) {
     }
     // 網頁伺服器除錯時不用重新載入器（見 configForDebugger）/ Web servers debug without their reloader (see
     // configForDebugger).
-    prepareCommand(configForDebugger(config), [this, config](const RunCommand& command) { startDebugging(debugLaunch(config, command)); });
-}
-
-DebugLaunch MainWindow::debugLaunch(const RunConfig& config, const RunCommand& command) const {
-    DebugLaunch launch;
-    launch.python = command.program;
-    launch.workingDirectory = command.workingDirectory;
-    launch.environment = command.environment;
-    launch.orderedCases = command.orderedCases;
-    launch.targetCase = command.targetCase;
-    launch.arguments = QProcess::splitCommand(config.parameters);
-    if (config.kind == RunConfig::Kind::Module) {
-        launch.module = config.target;
-    } else if (config.kind != RunConfig::Kind::Script) {
-        // 測試與工具沿用執行指令的模組及參數 / Debug tests and tools with the module and arguments used by Run.
-        const QStringList arguments = command.arguments;
-        // Django 從 manage.py 開始，參數裡的 -m 不是模組 / Django starts at manage.py; a -m among its arguments is no module.
-        const bool django = config.kind == RunConfig::Kind::DjangoServer || config.kind == RunConfig::Kind::DjangoManage;
-        const qsizetype module = django ? -1 : arguments.indexOf(QStringLiteral("-m"));
-        if (module >= 0 && module + 1 < arguments.size()) {
-            launch.module = arguments[module + 1];
-            launch.arguments = arguments.mid(module + 2);
-            if (!launch.orderedCases.isEmpty()) {
-                launch.pythonArguments = arguments.first(module);
-            }
-        } else {
-            const qsizetype runner = std::find_if(arguments.cbegin(), arguments.cend(),
-                                                  [](const QString& a) { return a.endsWith(QStringLiteral(".py")); })
-                                     - arguments.cbegin();
-            launch.program = arguments.value(runner);
-            launch.arguments = arguments.mid(runner + 1);
-        }
-    } else {
-        launch.program = QFileInfo(config.target).isAbsolute() ? config.target : QDir(projectRoot_).filePath(config.target);
-    }
-    if (command.remote) {
-        launch.remote = command.remote;
-        launch.remoteCommand = command;
-        launch.remoteCommand->arguments = (launch.module.isEmpty() ? QStringList{launch.program}
-                                                                   : QStringList{QStringLiteral("-m"), launch.module})
-                                          + launch.arguments;
-    }
-    return launch;
+    prepareCommand(configForDebugger(config), [this, config](const RunCommand& command) { startDebugging(debugLaunch(projectRoot_, config, command)); });
 }
 
 void MainWindow::editRunConfigs() {

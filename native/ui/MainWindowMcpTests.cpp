@@ -5,6 +5,7 @@
 
 #include "core/McpProtocol.h"
 #include "ui/CodeEditor.h"
+#include "ui/McpRunTools.h"
 #include "ui/TestsPanel.h"
 
 #include <QDir>
@@ -13,7 +14,6 @@
 #include <QTextDocument>
 #include <QTimer>
 
-#include <algorithm>
 #include <optional>
 
 namespace je {
@@ -21,25 +21,6 @@ namespace je {
 namespace {
 
 constexpr int kStatusMs = 5000;
-constexpr int kDefaultFailures = 20;
-constexpr int kMaxFailures = 200;
-constexpr int kMillisecondsPerSecond = 1000;
-
-QString describeSession(const TestSession& session, int limit) {
-    QString text = QStringLiteral("Run %1, \"%2\": ").arg(session.id).arg(session.title);
-    if (session.state != TestSession::State::Finished) {
-        return text + (session.state == TestSession::State::Preparing ? QStringLiteral("still being prepared.") : QStringLiteral("still running."))
-               + QStringLiteral(" Ask again with wait_seconds.");
-    }
-    text += QStringLiteral("finished. ") + session.summary;
-    if (const QString failures = failuresText(session.cases, limit); !failures.isEmpty()) {
-        text += QStringLiteral("\n\n") + failures;
-    }
-    if (!session.output.isEmpty()) {
-        text += QStringLiteral("\n\nThe end of the output:\n") + session.output;
-    }
-    return text;
-}
 
 }  // namespace
 
@@ -64,10 +45,9 @@ bool MainWindow::answerMcpTests(const QString& name, const QJsonObject& argument
         return false;
     }
     const int id = arguments.value("run_id").toInt();
-    const int limit = std::clamp(arguments.value("limit").toInt(kDefaultFailures), 1, kMaxFailures);
-    const auto answer = [this, id, limit, reply] {
+    const auto answer = [this, id, arguments, reply] {
         const std::optional<TestSession> session = tests_->session(id);
-        reply(session ? mcpTextResult(describeSession(*session, limit))
+        reply(session ? mcpTextResult(describeMcpTests(*session, arguments))
                       : mcpTextResult(QStringLiteral("There is no such run. Its tab was closed or has been used for another run since."), true));
     };
     const std::optional<TestSession> session = tests_->session(id);
@@ -76,7 +56,7 @@ bool MainWindow::answerMcpTests(const QString& name, const QJsonObject& argument
         reply(mcpTextResult(QStringLiteral("Asked run %1 to stop.").arg(id)));
         return true;
     }
-    const int wait = stops ? 0 : std::clamp(arguments.value("wait_seconds").toInt(), 0, kMaxMcpWaitSeconds);
+    const int wait = stops ? 0 : mcpWaitMilliseconds(arguments);
     if (!session || session->state == TestSession::State::Finished || wait == 0) {
         answer();
         return true;
@@ -97,52 +77,25 @@ bool MainWindow::answerMcpTests(const QString& name, const QJsonObject& argument
             settle();
         }
     });
-    timer->start(wait * kMillisecondsPerSecond);
+    timer->start(wait);
     return true;
 }
 
 void MainWindow::startMcpTests(const QJsonObject& arguments, const McpReply& reply) {
-    if (projectRoot_.isEmpty()) {
-        reply(mcpTextResult(QStringLiteral("No project is open."), true));
+    const McpRunProject project{projectRoot_, runConfigs_, [this](const QString& path) { return mcpProjectPath(path); }};
+    QString error;
+    const auto config = project.select(McpRunProject::Task::Tests, arguments, error);
+    if (!config) {
+        reply(mcpTextResult(error, true));
         return;
     }
-    const QString wanted = arguments.value("configuration").toString();
-    const QString target = arguments.value("target").toString();
-    RunConfig config;
-    if (!wanted.isEmpty()) {
-        QStringList names;
-        const RunConfig* found = nullptr;
-        for (const RunConfig& candidate : std::as_const(runConfigs_)) {
-            if (isTestKind(candidate.kind)) {
-                names.append(candidate.name);
-                found = candidate.name == wanted ? &candidate : found;
-            }
-        }
-        if (found == nullptr) {
-            reply(mcpTextResult(QStringLiteral("There is no such test configuration. ")
-                                    + (names.isEmpty() ? QStringLiteral("The user has saved none.") : QStringLiteral("These exist: ") + names.join(QStringLiteral(", "))), true));
-            return;
-        }
-        config = *found;
-    } else {
-        // 節點 id 的檔案部分要在專案內 / The file part of a node id must be inside the project.
-        const qsizetype names = target.indexOf(QStringLiteral("::"));
-        const QString file = names < 0 ? target : target.left(names);
-        const bool whole = names < 0 && (file.isEmpty() || QDir::cleanPath(file) == u'.');
-        const QString path = whole ? projectRoot_ : mcpProjectPath(file);
-        if (path.isEmpty() || !QFileInfo::exists(path)) {
-            reply(mcpTextResult(QStringLiteral("The target is outside the project or does not exist."), true));
-            return;
-        }
-        config = testConfig(names < 0 ? path : path + target.mid(names));
-    }
-    const int id = tests_->announce(config.name);
-    statusBar()->showMessage(tr("An AI client started tests: %1").arg(config.name), kStatusMs);
+    const int id = tests_->announce(config->name);
+    statusBar()->showMessage(tr("An AI client started tests: %1").arg(config->name), kStatusMs);
     // 不把測試視窗帶到前面：代理可能就在使用者正看著的終端機裡 / The Tests window is not brought forward: the agent may be running
     // in the terminal the user is looking at.
-    prepareCommand(config, [this, id, title = config.name](const RunCommand& command) { tests_->run(title, command, id); }, RunPlace::Project,
+    prepareCommand(*config, [this, id, title = config->name](const RunCommand& command) { tests_->run(title, command, id); }, RunPlace::Project,
                    [this, id](const QString& reason) { tests_->abandon(id, reason); });
-    reply(mcpTextResult(QStringLiteral("Started run %1, \"%2\". Read its results with get_test_results.").arg(id).arg(config.name) + unsavedNote()));
+    reply(mcpTextResult(QStringLiteral("Started run %1, \"%2\". Read its results with get_test_results.").arg(id).arg(config->name) + unsavedNote()));
 }
 
 }  // namespace je

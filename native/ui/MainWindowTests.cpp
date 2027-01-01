@@ -8,6 +8,7 @@
 #include "ui/CodeEditor.h"
 #include "ui/CoveragePanel.h"
 #include "ui/ReviewPanel.h"
+#include "ui/RunJobs.h"
 #include "ui/RunPanel.h"
 #include "ui/GitExtras.h"
 #include "ui/GitIntegration.h"
@@ -74,7 +75,7 @@ void MainWindow::debugTest(const RunCommand& command) {
         if (ready && project == projectRoot_ && !occupied()) {
             RunConfig config;
             config.kind = RunConfig::Kind::Pytest;
-            DebugLaunch launch = debugLaunch(config, command);
+            DebugLaunch launch = debugLaunch(projectRoot_, config, command);
             launch.exceptionFilters = failureFilters();
             startDebugging(launch);
         }
@@ -84,25 +85,6 @@ void MainWindow::debugTest(const RunCommand& command) {
     } else if (saveAll([start] { start(true); })) {
         start(true);
     }
-}
-
-RunConfig MainWindow::testConfig(const QString& target) {
-    // 照 Settings › Python Integrated Tools 的預設測試執行器：自動偵測（有 pytest 用 pytest，否則 unittest）、pytest 或
-    // unittest；原本固定用 pytest，沒裝 pytest 的專案就跑不了測試
-    // Follow the default test runner in Settings › Python Integrated Tools: autodetect (pytest when installed, else
-    // unittest), pytest or unittest. A fixed pytest left projects without pytest unable to run their tests.
-    const QString runner = openSettings()
-                               ->value(QLatin1StringView(settings_keys::kDefaultTestRunner),
-                                       QString::fromLatin1(settings_defaults::kTestRunner))
-                               .toString();
-    RunConfig config;
-    config.kind = runner == runKindName(RunConfig::Kind::Pytest)     ? RunConfig::Kind::Pytest
-                  : runner == runKindName(RunConfig::Kind::Unittest) ? RunConfig::Kind::Unittest
-                                                                     : RunConfig::Kind::Tests;
-    config.name = config.kind == RunConfig::Kind::Pytest ? tr("pytest in %1").arg(QFileInfo(target).fileName())
-                                                         : tr("Tests in %1").arg(QFileInfo(target).fileName());
-    config.target = target;
-    return config;
 }
 
 void MainWindow::runTests(const QString& path) {

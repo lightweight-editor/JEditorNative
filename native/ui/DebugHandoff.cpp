@@ -42,8 +42,7 @@ void SharedDebug::setExpectation(DebugExpectation expected) {
 }
 
 void SharedDebug::clearComparison() {
-    history_.clear();
-    expected_ = {};
+    forgetStops();
     if (picker_) {
         picker_->reject();
     }
