@@ -350,6 +350,11 @@ Every command a client sends asks `refusal()` first, while `describe()` always w
 selected never moves. By default MCP stops scripts on uncaught exceptions. Test configurations also stop when an exception
 leaves user code because the runner can catch the failure.
 
+**Portable workflows.** `core/WorkflowDefinition` describes a checklist with explicit dependencies. A step
+represents a manual decision, a role with a scope and criteria, or a request for a local check. A check names
+a slot, never a program. Only the selected project can supply the recipient, command and evidence.
+The [v1 format](plans/agent-workflows/format.md) keeps these bindings out of exported definitions.
+
 **Agent state.** The files in `<config>/agents/`, one per agent, are the only source: every window and process reads the same ones.
 Two writers exist. The agent's own hooks run `JEditorMcp --agent-event NAME`, which reads the event from stdin, prints nothing and
 always succeeds, so that it can never stop the agent. `core/TerminalAgent` guesses from the title, OSC 9/777, the bell and Enter for
