@@ -13,7 +13,7 @@ Follow a $50 order through review and debugging, then combine changes from two G
 
 [Read the tour step by step, with shortcuts](Promo/Tour/JEditor-Native-en.md)
 
-[Windows commands in English, 繁中 and 简中](Promo/Commands/JEditor-Native-Commands-zh-TW.md) · [Try the examples](#examples)
+[Windows commands in English, 繁中 and 简中](Promo/Commands/JEditor-Native-Commands-zh-TW.md) · [Try the examples](#examples) · [Import a workflow](#turn-a-checklist-into-a-workflow) · [Headless MCP](#connect-an-mcp-client-without-opening-the-editor)
 
 ## Download
 
@@ -31,6 +31,9 @@ The Linux packages need glibc 2.38 or newer, such as Ubuntu 24.04 or Debian 13. 
 the optional programs and the differences between systems.
 
 ## Examples
+
+The workflow and headless MCP examples use features added after `v0.1.0.141`.
+[Choose a development build or build the server separately](docs/install.md#agent-workflows-and-headless-mcp).
 
 ### Review a change in a Git project
 
@@ -62,6 +65,40 @@ Press `Ctrl+Shift+F10`. The **Run** window shows `8.0` and then `0.0`. Click the
 and press `Ctrl+Shift+F9`. At the first stop, `code` is `"WELCOME10"`. Press `F9` to see it change to `"EXPIRED"`.
 The editor may offer to install `debugpy` on the first run. [First project walkthrough](docs/first-project.md)
 
+### Turn a checklist into a workflow
+
+Open a project. Choose **Tools › Agent Workflows… › Templates › Import…**. Choose **Paste text…**, select **Markdown** and paste these lines.
+
+```markdown
+- [x] Check the refund currency
+- [ ] Review the test for two customers
+```
+
+1. Choose **Select available items**. Leave **Chain list items in the order selected** checked, then choose **Continue to editor**.
+2. Enter `refund-check` as the ID and `Refund review` as the name. Choose **Review definition**.
+3. Check the two stages. The second step waits for the first. Verify the first step again, even though the checklist marked it `[x]`.
+   Choose **Use definition** and confirm to save a personal template, or cancel to discard it.
+
+| Select the steps to import | Check the order before saving |
+| --- | --- |
+| [![Two selected Markdown items with their original text](docs/assets/images/workflow-import-en.png)](docs/assets/images/workflow-import-en.png) | [![The refund review has two manual steps in separate stages](docs/assets/images/workflow-preview-en.png)](docs/assets/images/workflow-preview-en.png) |
+
+Previewing a workflow leaves project files untouched and starts no agent or command.
+Try the [independent review](plans/agent-workflows/review.workflow.json) or [two assignments](plans/agent-workflows/refund.workflow.yaml)
+with the [refund exercise](#reproduce-a-test-that-fails-only-in-a-suite). The examples use Traditional Chinese for the instructions.
+
+### Connect an MCP client without opening the editor
+
+Save your changes. In a trusted project, with `JEditorMcp` on your PATH, run the following command.
+
+```sh
+JEditorMcp --headless --project . --access read
+```
+
+The server waits for MCP messages on standard input. A client can start it with an absolute project path and
+call `list_files` to check the connection. See the [client configuration](docs/collaboration-ai.md#run-mcp-without-the-editor)
+and [tools by permission](docs/mcp-tools.md).
+
 ### Reproduce a test that fails only in a suite
 
 With Git, Python and pytest installed, run this from the JEditor Native source folder. Use a new destination.
@@ -87,11 +124,14 @@ shows how to apply the fix and a regression test from the two other worktrees. T
   [split the work](docs/collaboration-ai.md#split-a-handoff-and-check-the-combined-result) and
   [bring selected changes into the editor](docs/git.md#bring-selected-changes-into-the-editor) with one undo per file.
   [Practice with three worktrees](docs/collaboration-ai.md#practice-with-three-worktrees) offline and check both assignments before handing them off.
+- **[Use your own workflow](docs/agent-workflows.md)** to combine checklists, `SKILL.md` or `AGENTS.md` instructions and local tests.
+  [Import](docs/workflow-import.md) JSON, restricted YAML, scripts or selected CI steps. Review what transfers, connect the checks
+  to local configurations and resume a run from its history. You decide when to accept the result.
 - **See every agent and what it costs**: more than 20 coding agents, among them Claude Code, Codex, Gemini CLI, Antigravity CLI, Copilot CLI
   and OpenCode, are found on this computer without any setup. Most show their tokens and estimated cost, by model, agent, project or day.
-- **Let agents use the editor**: over MCP they get answers from the language servers, run tests and share your debugging session. You choose
-  for each project what they may do. To work from saved files [without opening a window](docs/collaboration-ai.md#run-mcp-without-the-editor),
-  use `JEditorMcp --headless --project FOLDER`.
+- **Choose what agents can do over MCP** for each project. They can query language servers, run tests and share a debugging session.
+  [Share one workflow step](docs/collaboration-ai.md#share-one-workflow-step) to collect progress reports.
+  Close the sharing dialog to revoke access. You still verify the result.
 - **Commit with Git**: compare side by side, commit or undo parts of a file, changelists, history graph, interactive rebase, three-way merge,
   shelf, submodules, GitHub pull requests and GitLab merge requests.
 - **Run and debug**: run configurations, including PyCharm's; breakpoints, watches and values in the code; pytest and unittest;
@@ -148,6 +188,7 @@ The [user guide](https://lightweight-editor.github.io/JEditorNative/) is also in
 | Begin | [Install](docs/install.md) · [Your first project](docs/first-project.md) · [The window](docs/interface.md) · [Shortcuts](docs/shortcuts.md) |
 | Write code | [Editing](docs/editing.md) · [Navigation and search](docs/navigation.md) · [Code intelligence](docs/code-intelligence.md) |
 | Run and share it | [Run, debug and test](docs/run-debug-test.md) · [Git](docs/git.md) |
+| Work with agents | [Workflows](docs/agent-workflows.md) · [Import sources](docs/workflow-import.md) · [Local checks](docs/workflow-checks.md) · [Share a step](docs/collaboration-ai.md#share-one-workflow-step) · [MCP tools](docs/mcp-tools.md) |
 | Go further | [Tools](docs/tools.md) · [Remote work](docs/remote.md) · [Embedded boards](docs/embedded.md) · [Collaboration and AI](docs/collaboration-ai.md) |
 | Look things up | [Customize](docs/customize.md) · [Settings file](docs/settings-file.md) · [Plugin format](docs/plugins.md) · [Troubleshooting](docs/troubleshooting.md) |
 

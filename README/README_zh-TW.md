@@ -13,7 +13,7 @@
 
 [逐段看完整導覽與快捷鍵](../Promo/Tour/JEditor-Native-zh-TW.md)
 
-[三語指令表與 Windows 快捷鍵](../Promo/Commands/JEditor-Native-Commands-zh-TW.md) · [操作範例](#操作範例)
+[三語指令表與 Windows 快捷鍵](../Promo/Commands/JEditor-Native-Commands-zh-TW.md) · [操作範例](#操作範例) · [匯入工作流程](#把清單變成工作流程) · [無頭 MCP](#不開啟編輯器也能連接-mcp)
 
 ## 下載
 
@@ -29,6 +29,8 @@
 Linux 封裝版需要 glibc 2.38 以上，例如 Ubuntu 24.04 或 Debian 13。詳細步驟、選用的程式和各系統的差別見[安裝](../docs/zh-TW/install.md)。
 
 ## 操作範例
+
+工作流程和無頭 MCP 範例使用 `v0.1.0.141` 之後加入的功能。可[選用開發版或單獨建置伺服器](../docs/zh-TW/install.md#代理工作流程與無頭-mcp)。
 
 ### 審查 Git 專案裡的修改
 
@@ -60,6 +62,38 @@ print(discount(80, "EXPIRED"))
 `Ctrl+Shift+F9`。第一次停下來時，`code` 是 `"WELCOME10"`。按 `F9` 繼續，第二次就會看到 `"EXPIRED"`。
 第一次偵錯時，編輯器可能會詢問是否安裝 `debugpy`。[第一個專案教學](../docs/zh-TW/first-project.md)
 
+### 把清單變成工作流程
+
+開啟專案，選擇**工具 › 代理工作流程… › 範本 › 匯入…**。按**貼上文字…**，選擇 **Markdown**，貼上這兩行。
+
+```markdown
+- [x] 核對退款幣別
+- [ ] 複查兩位顧客先後交易的測試
+```
+
+1. 按**選取可帶入的項目**，保留**依勾選順序串接清單項目**的勾選，再按**繼續編輯**。
+2. ID 填 `refund-check`，名稱填「退款複查」，按**核對定義**。
+3. 確認有兩個階段。第二步會等第一步完成，原本的 `[x]` 在這次執行仍須重新確認。
+   按**使用這份定義**並確認即可儲存為個人範本，也可以取消捨棄草稿。
+
+| 選取要匯入的步驟 | 儲存前核對順序 |
+| --- | --- |
+| [![匯入清單時並列勾選的兩項和原文](../docs/assets/images/workflow-import-zh-tw.png)](../docs/assets/images/workflow-import-zh-tw.png) | [![退款複查的兩個手動步驟分成兩個階段](../docs/assets/images/workflow-preview-zh-tw.png)](../docs/assets/images/workflow-preview-zh-tw.png) |
+
+試排不會改動專案檔案、聯絡代理或執行指令。接著可搭配[退款練習](#重現單獨執行會通過一起執行卻失敗的測試)，
+匯入[單人複查](../plans/agent-workflows/review.workflow.json)或[雙人分工](../plans/agent-workflows/refund.workflow.yaml)。
+
+### 不開啟編輯器也能連接 MCP
+
+先儲存修改。將 `JEditorMcp` 加入 PATH 後，在信任的專案資料夾執行下列指令。
+
+```sh
+JEditorMcp --headless --project . --access read
+```
+
+伺服器會等待來自標準輸入的 MCP 訊息。也可以讓用戶端指定專案絕對路徑並啟動伺服器，再呼叫 `list_files` 確認連線。
+詳見[用戶端設定](../docs/zh-TW/collaboration-ai.md#不開啟編輯器也能使用-mcp)和[工具與權限](../docs/zh-TW/mcp-tools.md)。
+
 ### 重現單獨執行會通過、一起執行卻失敗的測試
 
 先安裝 Git、Python 和 pytest。在 JEditor Native 原始碼目錄執行以下指令，練習用的 `refund-practice` 資料夾必須尚未存在。
@@ -83,10 +117,13 @@ python -m pytest -q test_order.py
   問題或偵錯器的狀態交給它。你可以[依順序重現 pytest 失敗](../docs/zh-TW/run-debug-test.md#重現與執行順序有關的失敗)、
   [分派工作與驗收](../docs/zh-TW/collaboration-ai.md#分派工作與整合驗收)，再[把選定段落帶回編輯器](../docs/zh-TW/git.md#把選定段落帶入編輯器)，每個檔案可一次復原。
   也可以[用三棵工作樹離線練習](../docs/zh-TW/collaboration-ai.md#用三棵工作樹練習接手)，在交辦前核對兩份分工。
+- **[沿用自己的工作流程](../docs/zh-TW/agent-workflows.md)**，把清單、`SKILL.md` 或 `AGENTS.md` 裡的指引和本機測試放在一起。
+  [匯入](../docs/zh-TW/workflow-import.md) JSON、受限 YAML、腳本或選定的 CI 步驟後，核對帶入的內容並配對本機組態。
+  中斷後可從歷程接續，最後由你驗收。
 - **看得到每個代理和它的花費**：不用設定就找出這台電腦上執行中的代理，支援 Claude Code、Codex、Gemini CLI、Antigravity CLI、Copilot CLI、OpenCode
   等 20 多種。大部分都看得到 token 與估計花費，並可依模型、代理、專案或日期分組。
-- **讓代理使用編輯器**：透過 MCP 取得語言伺服器的答案、執行測試、共用你的偵錯工作階段。每個專案能做到什麼程度由你決定。
-  也可以用 `JEditorMcp --headless --project 資料夾` [不開啟編輯器，直接使用磁碟上的檔案](../docs/zh-TW/collaboration-ai.md#不開啟編輯器也能使用-mcp)。
+- **設定每個專案的 MCP 權限**，讓代理查詢語言伺服器、執行測試或共用偵錯工作階段。
+  也可以[分享一個流程步驟](../docs/zh-TW/collaboration-ai.md#分享一個流程步驟)讓代理回報進度。關閉分享視窗即可撤回，成果仍由你核對。
 - **用 Git 提交**：並排比較、只提交或還原檔案的一部分、變更清單、歷史圖、互動式 rebase、三方合併、擱置、子模組、GitHub 的 Pull Request 與
   GitLab 的 Merge Request。
 - **執行與偵錯**：執行組態（可匯入 PyCharm 的）、中斷點、監看式、在程式碼裡顯示變數值、pytest 與 unittest、涵蓋範圍與效能分析。認得
@@ -141,6 +178,7 @@ python -m pytest -q test_order.py
 | 入門 | [安裝](../docs/zh-TW/install.md) · [第一個專案](../docs/zh-TW/first-project.md) · [視窗介面](../docs/zh-TW/interface.md) · [快捷鍵](../docs/zh-TW/shortcuts.md) |
 | 寫程式 | [編輯](../docs/zh-TW/editing.md) · [導覽與搜尋](../docs/zh-TW/navigation.md) · [程式碼智慧](../docs/zh-TW/code-intelligence.md) |
 | 執行與分享 | [執行、偵錯與測試](../docs/zh-TW/run-debug-test.md) · [Git](../docs/zh-TW/git.md) |
+| 代理協作 | [工作流程](../docs/zh-TW/agent-workflows.md) · [匯入來源](../docs/zh-TW/workflow-import.md) · [本機檢查](../docs/zh-TW/workflow-checks.md) · [分享步驟](../docs/zh-TW/collaboration-ai.md#分享一個流程步驟) · [MCP 工具](../docs/zh-TW/mcp-tools.md) |
 | 更多功能 | [工具](../docs/zh-TW/tools.md) · [遠端工作](../docs/zh-TW/remote.md) · [嵌入式開發板](../docs/zh-TW/embedded.md) · [協作與 AI](../docs/zh-TW/collaboration-ai.md) |
 | 查資料 | [自訂](../docs/zh-TW/customize.md) · [設定檔](../docs/zh-TW/settings-file.md) · [外掛格式](../docs/zh-TW/plugins.md) · [疑難排解](../docs/zh-TW/troubleshooting.md) |
 

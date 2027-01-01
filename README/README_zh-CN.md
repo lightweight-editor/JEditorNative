@@ -13,7 +13,7 @@
 
 [逐段查看完整介绍与快捷键](../Promo/Tour/JEditor-Native-zh-CN.md)
 
-[三语指令表与 Windows 快捷键](../Promo/Commands/JEditor-Native-Commands-zh-TW.md) · [操作示例](#操作示例)
+[三语指令表与 Windows 快捷键](../Promo/Commands/JEditor-Native-Commands-zh-TW.md) · [操作示例](#操作示例) · [导入工作流程](#把清单变成工作流程) · [无头 MCP](#不打开编辑器也能连接-mcp)
 
 ## 下载
 
@@ -29,6 +29,8 @@
 Linux 安装包需要 glibc 2.38 或更高版本，例如 Ubuntu 24.04 或 Debian 13。详细步骤、可选的程序和各系统的差别见[安装](../docs/install.md)（英文）。
 
 ## 操作示例
+
+工作流程和无头 MCP 示例使用 `v0.1.0.141` 之后加入的功能。可以[选用开发版或单独构建服务器](../docs/install.md#agent-workflows-and-headless-mcp)（英文）。
 
 ### 审查 Git 项目中的修改
 
@@ -60,6 +62,38 @@ print(discount(80, "EXPIRED"))
 `Ctrl+Shift+F9`。第一次暂停时，`code` 是 `"WELCOME10"`。按 `F9` 继续，第二次就会看到 `"EXPIRED"`。
 首次调试时，编辑器可能会询问是否安装 `debugpy`。[第一个项目教程（英文）](../docs/first-project.md)
 
+### 把清单变成工作流程
+
+打开项目，选择**工具 › 代理工作流程… › 模板 › 导入…**。点击**粘贴文本…**，选择 **Markdown**，粘贴这两行。
+
+```markdown
+- [x] 核对退款币种
+- [ ] 复查两位顾客先后交易的测试
+```
+
+1. 点击**选择可导入的项目**，保持勾选**按勾选顺序串联列表项目**，再点击**继续编辑**。
+2. ID 填 `refund-check`，名称填“退款复查”，点击**核对定义**。
+3. 确认有两个阶段。第二步会等待第一步完成，原有的 `[x]` 在本次运行中仍需重新确认。
+   点击**使用此定义**并确认即可保存为个人模板，也可以取消并放弃草稿。
+
+| 选择要导入的步骤 | 保存前核对顺序 |
+| --- | --- |
+| [![导入清单时并排显示选中的两项和原文](../docs/assets/images/workflow-import-zh-cn.png)](../docs/assets/images/workflow-import-zh-cn.png) | [![退款复查的两个手动步骤分为两个阶段](../docs/assets/images/workflow-preview-zh-cn.png)](../docs/assets/images/workflow-preview-zh-cn.png) |
+
+预演不会更改项目文件、联系代理或运行命令。接下来可以结合[退款练习](#复现单独运行能通过一起运行却失败的测试)，
+导入[单人复查](../plans/agent-workflows/review.workflow.json)或[双人分工](../plans/agent-workflows/refund.workflow.yaml)。示例中的任务说明使用繁体中文。
+
+### 不打开编辑器也能连接 MCP
+
+先保存修改。将 `JEditorMcp` 加入 PATH 后，在信任的项目文件夹中运行以下命令。
+
+```sh
+JEditorMcp --headless --project . --access read
+```
+
+服务器会等待来自标准输入的 MCP 消息。也可以让客户端指定项目绝对路径并启动服务器，再调用 `list_files` 确认连接。
+详见[客户端配置](../docs/collaboration-ai.md#run-mcp-without-the-editor)和[工具与权限](../docs/mcp-tools.md)（英文）。
+
 ### 复现单独运行能通过、一起运行却失败的测试
 
 先安装 Git、Python 和 pytest。在 JEditor Native 源代码目录中运行以下命令，练习用的 `refund-practice` 文件夹必须尚未存在。
@@ -83,10 +117,13 @@ python -m pytest -q test_order.py
   问题或调试器的状态交给它。你可以[按顺序复现 pytest 失败](../docs/run-debug-test.md#reproduce-a-failure-in-order)、
   [分配工作并验收](../docs/collaboration-ai.md#split-a-handoff-and-check-the-combined-result)，再[将选中的改动带回编辑器](../docs/git.md#bring-selected-changes-into-the-editor)，每个文件可一次撤销。
   也可以[用三个工作树离线练习](../docs/collaboration-ai.md#practice-with-three-worktrees)，在交接前核对两份分工。
+- **[沿用自己的工作流程](../docs/agent-workflows.md)**（英文），把清单、`SKILL.md` 或 `AGENTS.md` 中的指引和本地测试组合起来。
+  [导入](../docs/workflow-import.md) JSON、受限 YAML、脚本或选中的 CI 步骤后，核对导入的内容并关联本地配置。
+  中断后可从历史记录继续，最后由你验收。
 - **看得到每个代理和它的花费**：无需设置就能找出这台电脑上运行中的代理，支持 Claude Code、Codex、Gemini CLI、Antigravity CLI、Copilot CLI、OpenCode
   等 20 多种。大部分都看得到 token 与估算花费，并可按模型、代理、项目或日期分组。
-- **让代理使用编辑器**：通过 MCP 获得语言服务器的答案、运行测试、共用你的调试会话。每个项目能做到什么程度由你决定。
-  也可以用 `JEditorMcp --headless --project 文件夹` [不打开编辑器，直接使用磁盘上的文件](../docs/collaboration-ai.md#run-mcp-without-the-editor)。
+- **为每个项目设置 MCP 权限**，让代理查询语言服务器、运行测试或共用调试会话。
+  也可以[分享一个流程步骤](../docs/collaboration-ai.md#share-one-workflow-step)（英文）让代理汇报进度。关闭分享窗口即可撤回，结果仍由你核对。
 - **用 Git 提交**：并排比较、只提交或还原文件的一部分、变更列表、历史图、交互式 rebase、三方合并、搁置、子模块、GitHub 的 Pull Request 与
   GitLab 的 Merge Request。
 - **运行与调试**：运行配置（可导入 PyCharm 的）、断点、监视、在代码中显示变量值、pytest 与 unittest、覆盖率与性能分析。能识别
@@ -142,6 +179,7 @@ python -m pytest -q test_order.py
 | 入门 | [安装](../docs/install.md) · [第一个项目](../docs/first-project.md) · [窗口界面](../docs/interface.md) · [快捷键](../docs/shortcuts.md) |
 | 写代码 | [编辑](../docs/editing.md) · [导航与搜索](../docs/navigation.md) · [代码智能](../docs/code-intelligence.md) |
 | 运行与分享 | [运行、调试与测试](../docs/run-debug-test.md) · [Git](../docs/git.md) |
+| 代理协作（英文） | [工作流程](../docs/agent-workflows.md) · [导入来源](../docs/workflow-import.md) · [本地检查](../docs/workflow-checks.md) · [共享步骤](../docs/collaboration-ai.md#share-one-workflow-step) · [MCP 工具](../docs/mcp-tools.md) |
 | 更多功能 | [工具](../docs/tools.md) · [远程工作](../docs/remote.md) · [嵌入式开发板](../docs/embedded.md) · [协作与 AI](../docs/collaboration-ai.md) |
 | 查资料 | [自定义](../docs/customize.md) · [设置文件](../docs/settings-file.md) · [插件格式](../docs/plugins.md) · [故障排除](../docs/troubleshooting.md) |
 
