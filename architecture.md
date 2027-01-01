@@ -591,10 +591,10 @@ and lets the user select evidence and reruns. `HandoffIntegration` compares the 
 the full report separately. Only checked differences enter the clipboard preview. `core/HandoffGaps` traces
 a range to criteria, dependent assignments and trials. It prepares unchecked options for one chosen assignment.
 `SequenceRuns` verifies each failed trial against the live configuration, the tree and the transfer boundary.
-Before preparing a return, the checkpoint queue resamples the saved tree. The proposed assignment is installed
-only if the tree, report, revision and reviewed evidence still match. A delayed notification alone cannot
-invalidate a matching sample. Return drafts use the original agent and terminal. A session inferred from a
-terminal requires explicit selection.
+Before preparing a return or recording an integration decision, the checkpoint queue resamples the saved tree.
+The dialog applies the proposed assignments and checks only if the project, tree, report, revision and reviewed
+evidence still match. A late notification alone cannot invalidate a matching sample. Return drafts use the
+original agent and terminal. A session inferred from a terminal requires explicit selection.
 
 **Local reruns.** `RerunPlan` and `RerunDialog` use existing pytest reports in `TestsPanel` to group full node IDs
 by local configuration. Partial results guide further runs. Acceptance still checks the original full targets and

@@ -373,8 +373,9 @@ void Check::buttons(QVBoxLayout* layout) {
         connect(open, &QPushButton::clicked, this, [this, showTests] {
             if (parts->currentRow() >= 0) {
                 const auto& part = work.parts.at(parts->currentRow());
-                jump = showTests ? part.testKey() : part.receipt;
-                if (jump < 0 || assessment.history.find(jump)) {
+                const int target = showTests ? part.testKey() : part.receipt;
+                if (target < 0 || assessment.history.find(target)) {
+                    jump = target;
                     tests = showTests;
                     accept();
                 }
@@ -735,15 +736,22 @@ void AgentHandoffDialog::showTeamCheck(const QString& tree, bool integrationVali
     if (dialog.exec() != QDialog::Accepted) {
         return;
     }
+    // 只有直接套用的操作依賴快取。回交和記錄決定會重讀檔案，通知可能晚於取樣。
+    // Only immediate actions rely on the cache. Returns and decisions resample because file events can arrive late.
+    const bool applyNow = dialog.requirementsOnly || dialog.jump != 0;
     if (team_.revision() != revision || project_ != queue_->project() || report != integration_ ||
-        (!dialog.returning && tree != teamTree_)) {
+        (applyNow && tree != teamTree_)) {
         notice_ = tr("Evidence changed. Check acceptance again.");
         updatePreview();
         return;
     }
-    if (dialog.returning) {
+    if (!applyNow) {
         const auto evidence = dialog.assessment.evidence(dialog.work);
-        checkGapDraft(std::move(dialog.work), dialog.selectedRow(), tree, evidence);
+        if (dialog.returning) {
+            checkGapDraft(std::move(dialog.work), dialog.selectedRow(), tree, evidence);
+        } else {
+            recordTeamDecision(std::move(dialog.work), {tree, evidence, dialog.decision(), {}, {}}, dialog.ready);
+        }
         return;
     }
     team_ = std::move(dialog.work);
@@ -764,31 +772,31 @@ void AgentHandoffDialog::showTeamCheck(const QString& tree, bool integrationVali
         tests_->selectHandoff(dialog.jump);
         reject();
         emit testsRequested();
-        return;
-    }
-    if (dialog.jump) {
+    } else {
         selectReceipt(dialog.jump);
-        if (dialog.tests) {
-            openReceipt(dialog.jump, true);
-        }
-        return;
+        if (dialog.tests) openReceipt(dialog.jump, true);
     }
-    const auto evidence = dialog.assessment.evidence(team_);
-    const auto decision = dialog.decision();
-    sampleTeam([this, tree, report, evidence, decision, ready = dialog.ready, saved = team_.revision()](const QString& latest, bool current) {
+}
+
+void AgentHandoffDialog::recordTeamDecision(HandoffTeam work, TeamDecision decision, bool ready) {
+    sampleTeam([this, work = std::move(work), decision = std::move(decision), ready, revision = team_.revision(),
+                report = integration_](const QString& latest, bool current) mutable {
         const Assessment after{history_, *comments_, *tests_, report.get(), latest, current};
-        if (tree != latest || report != integration_ || saved != team_.revision() || evidence != after.evidence(team_) ||
-            (decision == HandoffDecision::Accepted && (!ready || latest.isEmpty()))) {
+        const bool accepting = decision.choice == HandoffDecision::Accepted;
+        if (latest != decision.tree || revision != team_.revision() || project_ != queue_->project() ||
+            report != integration_ || decision.evidence != after.evidence(work) || (accepting && (!ready || latest.isEmpty()))) {
             notice_ = tr("Evidence changed. Check acceptance again.");
-        } else {
-            team_.last = {tree, evidence, decision, QDateTime::currentDateTime(), after.snapshot(team_)};
-            if (decision == HandoffDecision::Accepted) {
-                team_.accepted = team_.last;
-            }
-            team_.changed();
-            notice_ = tr("Recorded: %1").arg(decisionName(decision));
-            emit receiptsChanged();
+            updatePreview();
+            return;
         }
+        decision.time = QDateTime::currentDateTime();
+        decision.details = after.snapshot(work);
+        work.last = std::move(decision);
+        if (accepting) work.accepted = work.last;
+        team_ = std::move(work);
+        team_.changed();
+        notice_ = tr("Recorded: %1").arg(decisionName(team_.last.choice));
+        emit receiptsChanged();
         updatePreview();
     });
 }

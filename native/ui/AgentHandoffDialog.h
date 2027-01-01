@@ -113,6 +113,7 @@ private:
     void opinions();
     void checkTeam();
     void showTeamCheck(const QString& tree, bool integrationValid, int focusRow = -1);
+    void recordTeamDecision(HandoffTeam work, TeamDecision decision, bool ready);
     void checkGapDraft(HandoffTeam work, int row, const QString& tree, const QStringList& evidence);
     void returnGaps(int row, const QString& tree, bool current);
     void preparePart(int index, const QString& tree);

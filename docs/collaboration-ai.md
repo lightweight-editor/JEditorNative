@@ -444,7 +444,9 @@ The summary includes your criteria and omits the original draft, debugger values
    In **Compare opinions…**, record each reply against the version reviewed. Write down the reason for your decision.
 4. In the destination window, open **Check integration…**. Select the parts and the evidence each item needs.
    Pick one recipient for each shared issue. Review the summary before accepting or preparing a return.
-   If a source expires or the saved version changes, check the affected items again.
+   When you save a decision, the editor rechecks the files on disk, assignments and evidence.
+   If you see **Evidence changed**, reopen **Check integration…** and review the affected items.
+   The previous decision and requirements stay in place until you save successfully.
 
 #### Change an assignment
 

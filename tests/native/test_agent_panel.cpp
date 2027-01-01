@@ -68,6 +68,7 @@ using Phase = je::AgentSession::Phase;
 namespace {
 
 constexpr int kTimeoutMs = 20000;
+constexpr int kReproductionColumn = 2;
 
 /// 把收到的位元組逐次寫進檔案的假代理 / A stand-in for an agent that writes every byte it gets to a file.
 constexpr char kAgentScript[] = "import os, sys\n"
@@ -218,6 +219,41 @@ void addPart(QDialog* plan, const QString& name, const QList<int>& rows) {
     }
 }
 
+void planSelfCheck(je::AgentHandoffDialog* draft) {
+    QTimer::singleShot(0, draft, [draft] {
+        draft->findChild<QLineEdit*>("handoffCondition")->setText("Check totals");
+        draft->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+    });
+    draft->findChild<QPushButton*>("handoffTerms")->click();
+    onDialog(draft, "teamName", [draft](QDialog* plan) {
+        plan->findChild<QComboBox*>("teamRole")->setCurrentIndex(static_cast<int>(je::PartRole::Self));
+        addPart(plan, "My check", {0});
+        plan->findChild<QPushButton*>("teamConfirm")->click();
+        draft->invalidateTeamReview();
+        plan->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Save)->click();
+    });
+    draft->findChild<QPushButton*>("handoffTeam")->click();
+}
+
+void chooseDecision(QDialog* dialog, je::HandoffDecision decision) {
+    auto* choice = dialog->findChild<QComboBox*>("integrationChoice");
+    choice->setCurrentIndex(choice->findData(static_cast<int>(decision)));
+}
+
+void saveIntegration(je::AgentHandoffDialog* draft, je::HandoffDecision decision, std::function<void(QDialog*)> beforeSave) {
+    onDialog(draft, "integrationChoice", [decision, beforeSave = std::move(beforeSave)](QDialog* dialog) {
+        chooseDecision(dialog, decision);
+        beforeSave(dialog);
+        auto* save = dialog->findChild<QPushButton*>("integrationSave");
+        if (!save->isEnabled()) {
+            dialog->reject();
+            QFAIL("The reviewed version should allow this decision");
+        }
+        save->click();
+    });
+    draft->findChild<QPushButton*>("handoffIntegration")->click();
+}
+
 void acceptPlanRelease(QMessageBox::StandardButton answer) {
     QTimer::singleShot(0, [answer] {
         if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
@@ -256,7 +292,7 @@ je::TerminalWidget* startAgent(Window& w, const QString& name) {
 
 void askForGaps(je::AgentHandoffDialog* draft, const QString& changedFile = {}) {
     onDialog(draft, "integrationRows", [draft, changedFile](QDialog* check) {
-        check->findChild<QTreeWidget*>("integrationRows")->topLevelItem(0)->setCheckState(2, Qt::Checked);
+        check->findChild<QTreeWidget*>("integrationRows")->topLevelItem(0)->setCheckState(kReproductionColumn, Qt::Checked);
         for (auto* combo : check->findChildren<QComboBox*>()) {
             const int owner = combo->findText("Original");
             if (owner > 0) {
@@ -1292,63 +1328,54 @@ private slots:
         QVERIFY(!je::satisfiesChanges(report, first.links));
     }
 
+    void integrationNeedsCurrentConfirmation_data() {
+        QTest::addColumn<bool>("editRequirements");
+        QTest::newRow("accept") << false;
+        QTest::newRow("revise requirements") << true;
+    }
+
     void integrationNeedsCurrentConfirmation() {
+        QFETCH(bool, editRequirements);
         Window w;
         write(w.root + "/one.py", "one = 1\n");
         w.find<QToolButton>("agentHandoff")->click();
         auto* draft = w.window.findChild<je::AgentHandoffDialog*>();
-        QTimer::singleShot(0, draft, [draft] {
-            draft->findChild<QLineEdit*>("handoffCondition")->setText("Check totals");
-            draft->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
-        });
-        draft->findChild<QPushButton*>("handoffTerms")->click();
-        QTimer timer;
-        int step = 0;
-        bool allowed = false;
-        connect(&timer, &QTimer::timeout, draft, [&] {
-            if (auto* name = draft->findChild<QLineEdit*>("teamName"); name && name->isVisible()) {
-                name->setText("My check");
-                draft->findChild<QComboBox*>("teamRole")->setCurrentIndex(3);
-                draft->findChild<QPushButton*>("teamAdd")->click();
-                draft->findChild<QTreeWidget*>("teamItems")->topLevelItem(0)->setCheckState(0, Qt::Checked);
-                draft->findChild<QPushButton*>("teamConfirm")->click();
-                draft->invalidateTeamReview();
-                ++step;
-                name->window()->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Save)->click();
-            } else if (auto* choice = draft->findChild<QComboBox*>("integrationChoice"); choice && choice->isVisible()) {
-                auto* window = qobject_cast<QDialog*>(choice->window());
-                auto* save = window->findChild<QPushButton*>("integrationSave");
-                choice->setCurrentIndex(2);
-                allowed = save->isEnabled();
-                ++step;
-                if (step == 3) {
-                    write(w.root + "/one.py", "one = 2\n");
-                }
-                if (step <= 3 && allowed) {
-                    save->click();
-                } else {
-                    window->reject();
-                }
-            }
-        });
-        timer.start(20);
-        draft->findChild<QPushButton*>("handoffTeam")->click();
-        QTRY_COMPARE_WITH_TIMEOUT(step, 1, kTimeoutMs);
-        auto* check = draft->findChild<QPushButton*>("handoffIntegration");
+        planSelfCheck(draft);
         QTRY_VERIFY_WITH_TIMEOUT(draft->teamSummary().contains("My check"), kTimeoutMs);
+        auto* check = draft->findChild<QPushButton*>("handoffIntegration");
         QVERIFY(check->isEnabled());
-        check->click();
-        QTRY_COMPARE_WITH_TIMEOUT(step, 2, kTimeoutMs);
-        QVERIFY(allowed);
         auto* status = draft->findChild<QLabel*>("handoffStatusMessage");
-        QTRY_VERIFY_WITH_TIMEOUT(status->text().contains("Recorded"), kTimeoutMs);
-        check->click();
-        QTRY_COMPARE_WITH_TIMEOUT(step, 3, kTimeoutMs);
-        QVERIFY(allowed);
+        saveIntegration(draft, je::HandoffDecision::Accepted, [draft](QDialog*) {
+            // 初次寫入的通知可能在確認視窗開啟後才送達。
+            // The first write's notification may arrive while the confirmation dialog is open.
+            draft->invalidateTeamReview();
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(status->text().contains("Recorded") || status->text().contains("Evidence changed"), kTimeoutMs);
+        QVERIFY2(status->text().contains("Recorded"), qPrintable(status->text()));
+
+        const auto decision = editRequirements ? je::HandoffDecision::Revise : je::HandoffDecision::Accepted;
+        saveIntegration(draft, decision, [&](QDialog* dialog) {
+            if (editRequirements) {
+                auto* row = dialog->findChild<QTreeWidget*>("integrationRows")->topLevelItem(0);
+                row->setCheckState(kReproductionColumn, Qt::Checked);
+            }
+            write(w.root + "/one.py", "one = 2\n");
+        });
         QTRY_VERIFY_WITH_TIMEOUT(status->text().contains("Evidence changed"), kTimeoutMs);
+
+        bool reopened = false;
+        onDialog(draft, "integrationChoice", [&](QDialog* dialog) {
+            chooseDecision(dialog, je::HandoffDecision::Accepted);
+            auto* row = dialog->findChild<QTreeWidget*>("integrationRows")->topLevelItem(0);
+            const bool enabled = dialog->findChild<QPushButton*>("integrationSave")->isEnabled();
+            const auto required = row->checkState(kReproductionColumn);
+            dialog->reject();
+            reopened = true;
+            QVERIFY(!enabled);
+            QCOMPARE(required, Qt::Unchecked);
+        });
         check->click();
-        QTRY_COMPARE_WITH_TIMEOUT(step, 4, kTimeoutMs);
-        QVERIFY(!allowed);
+        QTRY_VERIFY_WITH_TIMEOUT(reopened, kTimeoutMs);
         draft->reject();
     }
 
