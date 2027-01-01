@@ -65,6 +65,9 @@ bool appendTasks(WorkflowStage& stage, const WorkflowDefinition& plan, const QSt
         if (id == recipient) {
             for (const auto& item : context.items) {
                 if (!item.included || item.kind == Kind::Scope) continue;
+                const auto& criteria = step->handoff()->criteria;
+                if (item.kind == Kind::Criterion && !item.commentId && item.nodeId.isEmpty() &&
+                    std::any_of(criteria.cbegin(), criteria.cend(), [&](const auto& c) { return c.text == item.body; })) continue;
                 rows.insert(static_cast<int>(seed.items.size()));
                 seed.items.append(item);
             }
@@ -145,7 +148,7 @@ WorkflowStage prepareWorkflowStage(const WorkflowDefinition& plan, const QString
             stage.error = tr("Cannot combine these assignments. Check the draft, dependencies and scope limits.");
         } else if (!context.empty()) {
             auto& part = stage.team.parts[stage.assignments.primary.value(recipient)];
-            if (!context.goal.isEmpty()) part.goal += QStringLiteral("\n\n") + context.goal;
+            if (!context.goal.isEmpty() && context.goal != part.goal) part.goal += QStringLiteral("\n\n") + context.goal;
             for (const auto& item : context.items) {
                 if (item.included && item.kind == Kind::Scope &&
                     stage.team.addScope(stage.assignments.primary.value(recipient), item.body) < 0) {
@@ -162,6 +165,38 @@ WorkflowStage prepareWorkflowStage(const WorkflowDefinition& plan, const QString
         }
     }
     return stage;
+}
+
+WorkflowDefinition workflowDraftTemplate(const HandoffDraft& draft, const QMap<int, QString>& commentPaths) {
+    if (draft.empty()) return {};
+    WorkflowDefinition plan{.id = "new-workflow", .name = tr("My workflow")};
+    WorkflowHandoff task;
+    task.scope = draft.scope();
+    if (task.scope.isEmpty()) {
+        task.role = PartRole::Review;
+        for (const auto& item : draft.items) {
+            if (!item.included) continue;
+            QString path;
+            if (item.kind == Kind::Comment) path = commentPaths.value(item.commentId);
+            if (item.kind == Kind::Path && !item.external) path = item.body;
+            if (item.kind == Kind::Failure && item.nodeId.contains("::")) path = item.nodeId.section("::", 0, 0);
+            if (!path.startsWith('!') && validScopePath(path) && handoffFormat::safePath(path) && !workflowSensitive(path)
+                && !task.scope.contains(path)) task.scope << path;
+        }
+    }
+    for (const auto& item : draft.criteria())
+        task.criteria.append({QStringLiteral("criterion-%1").arg(task.criteria.size() + 1), item.text});
+    if (task.criteria.isEmpty())
+        task.criteria.append({"findings", tr("Describe the finding and cite the relevant file or test.")});
+    auto goal = draft.goal;
+    if (goal.trimmed().isEmpty()) goal = draft.includes(Kind::Failure) ? tr("Investigate the selected test failures.")
+                                                                      : tr("Review the selected changes.");
+    plan.steps.append({.id = "handoff", .goal = goal, .task = task});
+    if (draft.includes(Kind::Failure)) {
+        plan.steps.append({.id = "verify", .goal = tr("Rerun the full test configuration."), .needs = {"handoff"},
+                           .task = WorkflowCheck{.slot = "tests", .mode = WorkflowCheck::Mode::Full}});
+    }
+    return plan;
 }
 
 bool workflowAllowsEdit(const QStringList& rules, const QString& path) {

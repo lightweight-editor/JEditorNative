@@ -374,14 +374,8 @@ void WorkflowShelf::newTemplate(const Plan& initial) {
     if (auto edited = editWorkflow(tabs_, project_, initial, false, &notes)) propose(*edited, {}, notes);
 }
 
-void WorkflowShelf::fromDraft(const HandoffDraft& draft) {
-    if (draft.empty()) return emit notice(tr("First select a problem, comment or test and open its handoff draft."));
-    Plan plan{.id = "new-workflow", .name = tr("My workflow")};
-    WorkflowHandoff task;
-    task.scope = draft.scope();
-    for (const auto& item : draft.criteria())
-        task.criteria.append({QStringLiteral("criterion-%1").arg(task.criteria.size() + 1), item.text});
-    plan.steps.append({.id = "handoff", .goal = draft.goal, .task = task});
+void WorkflowShelf::fromDraft(const Plan& plan) {
+    if (plan.steps.isEmpty()) return emit notice(tr("First select a problem, comment or test and open its handoff draft."));
     newTemplate(plan);
 }
 

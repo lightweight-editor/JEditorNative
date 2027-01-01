@@ -1,6 +1,7 @@
 #include "core/WorkflowRunFile.h"
 #include "core/WorkflowAssignments.h"
 #include "core/WorkflowExchange.h"
+#include "core/WorkflowFormat.h"
 
 #include <QtTest>
 
@@ -89,6 +90,38 @@ private slots:
         QCOMPARE(draft.criteria().size(), 2);
         QCOMPARE(draft.scope(), fix.scope);
         QVERIFY(draft.testIds().isEmpty());
+    }
+
+    void draftTemplateUsesRelativePathsWithoutLocalObservations() {
+        using Kind = HandoffItem::Kind;
+        HandoffDraft context{.session = 12, .items = {
+            {Kind::Comment, "private-id", "private-comment", 8},
+            {Kind::Failure, "private-label", "private-trace", 0, "tests/test_cart.py::test_price[private-value]"},
+            {Kind::Failure, "x", "x", 0, "/private/test.py::test"},
+            {Kind::Path, "x", "ignored.py", 0, {}, false, false},
+            {Kind::DebugStop, "x", "private-stop"}}};
+        const auto plan = workflowDraftTemplate(context, {{8, "cart.py"}});
+        QCOMPARE(plan.steps.size(), 2);
+        const auto* work = plan.steps.first().handoff();
+        QVERIFY(work);
+        QCOMPARE(work->role, PartRole::Review);
+        QCOMPARE(work->scope, (QStringList{"cart.py", "tests/test_cart.py"}));
+        QVERIFY(!work->criteria.isEmpty());
+        QCOMPARE(plan.steps.last().check()->mode, WorkflowCheck::Mode::Full);
+        QCOMPARE(plan.steps.last().needs, QStringList{plan.steps.first().id});
+        QVERIFY(workflowProblem(plan).isEmpty());
+        QVERIFY(!encodeWorkflow(plan).contains("private"));
+        context.goal = "Investigate";
+        context.items.append({Kind::Scope, {}, "src/"});
+        context.items.append({Kind::Criterion, {}, "Preserve rounding"});
+        const auto explicitPlan = workflowDraftTemplate(context, {});
+        const auto stage = prepareWorkflowStage(explicitPlan, {"handoff"}, {}, context, "handoff");
+        QVERIFY(!stage.error.isEmpty());
+        context.items.removeIf([](const auto& item) { return item.kind != Kind::Criterion && item.kind != Kind::Scope; });
+        const auto allowed = prepareWorkflowStage(explicitPlan, {"handoff"}, {}, context, "handoff");
+        QVERIFY2(allowed.error.isEmpty(), qPrintable(allowed.error));
+        QCOMPARE(allowed.team.draft(0).goal, context.goal);
+        QCOMPARE(allowed.team.draft(0).criteria().size(), 1);
     }
 
     void allowedFiles() {

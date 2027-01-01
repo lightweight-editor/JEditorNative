@@ -266,6 +266,28 @@ private slots:
         QVERIFY(!w.run().last("part-5"));
     }
 
+    void fromDraftSuggestsAnIndependentReviewWithoutSavingIt() {
+        Window w;
+        write(w.root.filePath("billing.py"), "price = 1\n");
+        w.handoff->useWorkflow({}, "billing.py");
+        w.board->display();
+        auto* button = w.button("workflowFromDraft");
+        QTRY_VERIFY_WITH_TIMEOUT(button->isEnabled(), kWait);
+        bool checked = false;
+        whenModal(w.board.get(), "workflowEditor", [&](QDialog* dialog) {
+            QCOMPARE(dialog->findChild<QPlainTextEdit*>("workflowScope")->toPlainText(), QString("billing.py"));
+            QCOMPARE(dialog->findChild<QComboBox*>("workflowRole")->currentData().toInt(), int(PartRole::Review));
+            QVERIFY(!dialog->findChild<QPlainTextEdit*>("workflowGoal")->toPlainText().isEmpty());
+            checked = true;
+            dialog->reject();
+        });
+        button->click();
+        QVERIFY(checked);
+        QVERIFY(!w.session->active());
+        QVERIFY(w.library.current("new-workflow").digest.isEmpty());
+        QVERIFY(!w.board->findChild<WorkflowLink*>()->context().empty());
+    }
+
     void keepVerifiedWorkIntoTheNextStage() {
         Window w;
         w.preview(assignments(7));

@@ -5,6 +5,7 @@
 
 namespace je {
 
+WorkflowDefinition workflowDraftTemplate(const HandoffDraft& draft, const QMap<int, QString>& commentPaths);
 bool workflowAllowsEdit(const QStringList& rules, const QString& path);
 
 struct WorkflowAssignments {

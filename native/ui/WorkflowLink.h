@@ -56,6 +56,7 @@ public:
     WorkflowEvidence evidence(const QString& id, const WorkflowSnapshot& sample) const;
     WorkflowEvidence recheckRetired(WorkflowEvidence proof, const QString& tree, bool takenOver) const;
     HandoffDraft context() const;
+    WorkflowDefinition suggestedTemplate() const;
     QString stage(const WorkflowDefinition& plan, const QStringList& ids, const QString& includeContextFor);
     QString prepare(const QString& step, const QString& tree);
     void openPlan(const QString& step);

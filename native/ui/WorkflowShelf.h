@@ -24,7 +24,7 @@ class WorkflowShelf final : public QObject {
 public:
     WorkflowShelf(QTabWidget* tabs, QString project, QString config);
     void refresh(const QString& select = {});
-    void fromDraft(const HandoffDraft& draft);
+    void fromDraft(const WorkflowDefinition& plan);
     void copy(const WorkflowDefinition& plan);
     void edit(const WorkflowDefinition& plan);
     void share(const WorkflowDefinition& plan);

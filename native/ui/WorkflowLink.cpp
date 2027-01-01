@@ -1,5 +1,6 @@
 #include "ui/WorkflowLink.h"
 
+#include "core/ReviewComments.h"
 #include "ui/AgentHandoffDialog.h"
 
 #include <QComboBox>
@@ -39,6 +40,15 @@ WorkflowLink::WorkflowLink(AgentHandoffDialog* dialog, QObject* parent) : QObjec
 HandoffDraft WorkflowLink::context() const {
     if (!dialog_ || dialog_->activePart_ >= 0 || dialog_->replyGuard_ || dialog_->gapsUnchanged_) return {};
     return dialog_->draft_;
+}
+
+WorkflowDefinition WorkflowLink::suggestedTemplate() const {
+    const auto draft = context();
+    QMap<int, QString> paths;
+    for (int id : draft.commentIds()) {
+        if (const auto* comment = dialog_->comments_->find(id)) paths.insert(id, comment->path);
+    }
+    return workflowDraftTemplate(draft, paths);
 }
 
 QString WorkflowLink::stage(const WorkflowDefinition& plan, const QStringList& ids, const QString& includeContextFor) {
