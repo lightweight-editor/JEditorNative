@@ -55,6 +55,7 @@ add_library(jeditor_core STATIC
     core/HandoffTeam.cpp
     core/WorkflowRun.cpp
     core/WorkflowRunFile.cpp
+    core/WorkflowSession.cpp
     core/WorkflowAssignments.cpp
     core/HandoffImpact.cpp
     core/HandoffGaps.cpp

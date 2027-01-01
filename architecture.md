@@ -375,6 +375,9 @@ dependent confirmations. Baseline trials may precede their dependencies but cann
 `WorkflowRunFile` leases one run per writer under the project's settings key. It compares the previous
 bytes before atomic replacement. A second window can inspect a run without taking the lease. Run files
 contain no input values, goals, command lines or test output.
+`WorkflowSession` orders file operations on one worker. A pending entry authorizes a single live
+callback. Reopening the same file grants no callback. If saving an observed result fails, the session
+retains it for a save retry and refuses new actions.
 
 `core/WorkflowAssignments` expands input values once in goals and criteria. It builds each stage on a
 copy of an empty `HandoffTeam`. The original item rows bind steps to their current owners, including
