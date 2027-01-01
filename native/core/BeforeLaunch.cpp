@@ -34,7 +34,8 @@ struct Planner {
     bool expand(const RunConfig& config) {
         stack.append(config.name);
         for (const BeforeLaunchTask& task : config.beforeLaunch) {
-            if (plan.steps.size() >= kMaxSteps) {
+            // 祖先仍在等待加入清單，也要佔一個步驟。 / Each pending parent also occupies a step.
+            if (plan.steps.size() + stack.size() > kMaxSteps) {
                 plan.error = tr("Before launch: more than %1 steps; check the Run Another Configuration tasks.").arg(kMaxSteps);
                 return false;
             }
