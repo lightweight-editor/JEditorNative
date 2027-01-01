@@ -8,6 +8,7 @@ nav_order: 18
 Build the editor to contribute, or to run it on a system without a package.
 
 - [What you need](#what-you-need)
+- [Build only the MCP server](#build-only-the-mcp-server)
 - [Windows](#windows) · [Linux](#linux) · [Raspberry Pi OS Bookworm](#raspberry-pi-os-bookworm) · [macOS](#macos)
 - [Make a package](#make-a-package)
 - [Contribute](#contribute)
@@ -30,6 +31,25 @@ Two optional parts of Qt add separate helper programs. Without them the build le
 | --- | --- |
 | `qtwebengine`, `qtwebchannel` | Interactive notebook widgets and the web browser |
 | `qtmultimedia` | The audio and video player |
+
+## Build only the MCP server
+
+For a [headless session](collaboration-ai.md#run-mcp-without-the-editor), you can skip Qt Gui, Widgets,
+Tree-sitter and the Python extension. Install Qt Core, Concurrent and Network, plus OpenSSL on Linux or macOS.
+Set `CMAKE_PREFIX_PATH` to the Qt installation if CMake cannot find it.
+
+```sh
+cmake -S . -B build/mcp -DJEDITOR_MCP_ONLY=ON -DJEDITOR_BUILD_TESTS=OFF -DCMAKE_BUILD_TYPE=Release
+cmake --build build/mcp --config Release
+cmake --install build/mcp --config Release --prefix build/mcp/install
+```
+
+Run `JEditorMcp` from `build/mcp/install/jeditor_native`. Windows installs the Qt DLLs beside it.
+On Linux and macOS the server uses the Qt libraries installed on the machine. Language queries, Git reviews,
+Python tests and debugging use their respective external tools at run time.
+
+For the integration test, enable `JEDITOR_BUILD_TESTS` and install Qt Test, Git and the project's development
+environment. After building, run `ctest --test-dir build/mcp -C Release --output-on-failure`.
 
 ## Windows
 

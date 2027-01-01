@@ -84,7 +84,8 @@ your code never leaves it.
 
 ## MCP server
 
-The MCP server lets AI programs such as Claude Code and Codex use the project that is open in the editor.
+An MCP client can work with the project in the editor or [run without the editor](#run-mcp-without-the-editor).
+To share the open window and its unsaved changes, follow these steps.
 
 1. Choose **Tools › MCP Server › Copy Client Configuration**.
 2. Paste the command into a terminal, or the JSON into the other program's settings.
@@ -150,6 +151,48 @@ It opens no files and takes no focus.
 - When you start a session yourself, you control it. Use **Hand to AI Client** to hand it over.
 
 What it evaluates appears in the Debug console. If the program disconnects or loses the permission, control returns to you.
+
+### Run MCP without the editor
+
+Use `JEditorMcp --headless --project FOLDER` for a script, a build machine or a separate worktree. It serves the
+exact folder you choose, even inside a larger repository. Omitting `--project` selects the working directory.
+It never starts the editor or attaches to a window. Save your changes first.
+
+For a client that accepts an `mcpServers` entry, replace both paths in this example. On Linux and macOS use
+`JEditorMcp` without the `.exe` suffix.
+
+```json
+{
+  "mcpServers": {
+    "jeditor-native": {
+      "command": "C:/JEditorNative/JEditorMcp.exe",
+      "args": ["--headless", "--project", "D:/projects/demo", "--access", "read"]
+    }
+  }
+}
+```
+
+Start with a trusted project. Even a code query can start a language server or linter. `--access` limits this process.
+The editor's saved permission for the same folder can lower that limit, including while the process is running.
+The command leaves the saved permission unchanged. Use `tools/list` to see the current tools.
+
+| Level | What it allows |
+| --- | --- |
+| `off` | Connect and ping, with no tools available. |
+| `read` (default) | Read UTF-8 files up to 1 MiB, search, check code, preview a rename, read test results and handle review comments and progress notes. Replies and notes persist in the local review store. |
+| `run` | Also run local tests, debug Python and evaluate expressions. This can execute project code and saved before-launch tasks. |
+| `change` | Also apply `rename_symbol` to saved files. Check `preview_rename` first. |
+
+`open_file` sets the current file and line for this process. The selection is empty. Test IDs, breakpoint changes
+and debugging belong to the session. Use `get_test_results` with the ID from `run_tests` to wait for results.
+Use `stop_tests` or `debug_control` with `action` set to `stop` to stop a running program. For remote or container
+runs and a debugger you can take over, connect to the editor with `--stdio`.
+
+Standard input and output carry one JSON-RPC message per line. Closing input ends the session and stops its runs.
+To share that session over local HTTP, set `JEDITOR_MCP_TOKEN` to a fresh random value of at least 32 visible ASCII
+characters in the server's environment and add `--http 0`. Keep stdin open. The server prints its
+`http://127.0.0.1:PORT/mcp` address on stderr. Use POST with `Authorization: Bearer <token>`. A requested port
+that is busy falls back to a free port. Keep the token out of command lines, logs and the repository.
 
 ### See what each agent is doing
 

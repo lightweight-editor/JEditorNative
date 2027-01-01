@@ -86,6 +86,7 @@ python -m pytest -q test_order.py
 - **看得到每個代理和它的花費**：不用設定就找出這台電腦上執行中的代理，支援 Claude Code、Codex、Gemini CLI、Antigravity CLI、Copilot CLI、OpenCode
   等 20 多種。大部分都看得到 token 與估計花費，並可依模型、代理、專案或日期分組。
 - **讓代理使用編輯器**：透過 MCP 取得語言伺服器的答案、執行測試、共用你的偵錯工作階段。每個專案能做到什麼程度由你決定。
+  也可以用 `JEditorMcp --headless --project 資料夾` [不開啟編輯器，直接使用磁碟上的檔案](../docs/zh-TW/collaboration-ai.md#不開啟編輯器也能使用-mcp)。
 - **用 Git 提交**：並排比較、只提交或還原檔案的一部分、變更清單、歷史圖、互動式 rebase、三方合併、擱置、子模組、GitHub 的 Pull Request 與
   GitLab 的 Merge Request。
 - **執行與偵錯**：執行組態（可匯入 PyCharm 的）、中斷點、監看式、在程式碼裡顯示變數值、pytest 與 unittest、涵蓋範圍與效能分析。認得

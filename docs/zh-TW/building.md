@@ -9,6 +9,7 @@ nav_order: 18
 要參與開發，或你的系統沒有封裝版時，才需要自己建置。
 
 - [需要的東西](#需要的東西)
+- [只建置 MCP 伺服器](#只建置-mcp-伺服器)
 - [Windows](#windows)、[Linux](#linux)、[Raspberry Pi OS Bookworm](#raspberry-pi-os-bookworm)、[macOS](#macos)
 - [製作封裝版](#製作封裝版)
 - [參與開發](#參與開發)
@@ -31,6 +32,24 @@ Qt 有兩個選用部分，各會多出獨立的輔助程式。沒有安裝時�
 | --- | --- |
 | `qtwebengine`、`qtwebchannel` | 互動式筆記本元件和網頁瀏覽器 |
 | `qtmultimedia` | 音訊與影片播放器 |
+
+## 只建置 MCP 伺服器
+
+使用[無頭模式](collaboration-ai.md#不開啟編輯器也能使用-mcp)時，可以省去 Qt Gui、Widgets、Tree-sitter 和 Python 擴充模組。
+請安裝 Qt Core、Concurrent 和 Network。Linux 和 macOS 還需要 OpenSSL。若 CMake 找不到 Qt，請把
+`CMAKE_PREFIX_PATH` 設成 Qt 的安裝目錄。
+
+```sh
+cmake -S . -B build/mcp -DJEDITOR_MCP_ONLY=ON -DJEDITOR_BUILD_TESTS=OFF -DCMAKE_BUILD_TYPE=Release
+cmake --build build/mcp --config Release
+cmake --install build/mcp --config Release --prefix build/mcp/install
+```
+
+在 `build/mcp/install/jeditor_native` 執行 `JEditorMcp`。Windows 會把 Qt DLL 一起安裝到這個目錄。
+Linux 和 macOS 會使用電腦上安裝的 Qt 函式庫。查詢程式碼、使用 Git 審查、執行 Python 測試與偵錯時，仍需要各自的外部工具。
+
+要跑整合測試，請開啟 `JEDITOR_BUILD_TESTS`，並安裝 Qt Test、Git 和專案的開發環境。
+建置後執行 `ctest --test-dir build/mcp -C Release --output-on-failure`。
 
 ## Windows
 
