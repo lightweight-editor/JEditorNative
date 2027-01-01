@@ -75,6 +75,7 @@ add_library(jeditor_core STATIC
     core/McpFiles.cpp
     core/McpProtocol.cpp
     core/McpReview.cpp
+    core/McpWorkflow.cpp
     core/McpCodeTools.cpp
     core/McpDiskRename.cpp
     core/ClaudeChat.cpp
@@ -573,6 +574,7 @@ add_library(jeditor_ui STATIC
     ui/MainWindowMcpDebug.cpp
     ui/SharedDebugBar.cpp
     ui/MainWindowMcp.cpp
+    ui/WorkflowShareDialog.cpp
     ui/MainWindowShare.cpp
     ui/MainWindowRemoteDev.cpp
     ui/RemoteInstall.cpp

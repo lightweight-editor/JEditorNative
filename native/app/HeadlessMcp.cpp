@@ -6,6 +6,7 @@
 #include "core/FileIndex.h"
 #include "core/McpFiles.h"
 #include "core/McpReview.h"
+#include "core/McpWorkflow.h"
 #include "core/Once.h"
 #include "core/Settings.h"
 
@@ -150,6 +151,8 @@ void HeadlessMcp::dispatch(const QString& name, QJsonObject arguments, const Cal
         reply(mcpTextResult(lines.isEmpty() ? QStringLiteral("No files are open.") : lines.join(u'\n')));
     } else if (name == QLatin1String("get_current_editor")) {
         reply(currentFile(open_, line_));
+    } else if (isMcpWorkflowTool(name)) {
+        answerMcpWorkflow(this, root_, name, arguments, reply, call.cancelled);
     } else if (name == QLatin1String("get_review_comments") || name == QLatin1String("resolve_review_comment") || name == QLatin1String("report_progress")) {
         review(name, arguments, call);
     } else if (name == QLatin1String("read_file") || name == QLatin1String("open_file") || name == QLatin1String("list_files") || name == QLatin1String("search_text")) {

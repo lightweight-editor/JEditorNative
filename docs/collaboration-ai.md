@@ -101,7 +101,7 @@ The choice belongs to one project, and you can change it at any time under **Too
 | Choice | The other program can |
 | --- | --- |
 | **No Access** | Do nothing |
-| **Read the Project** (default) | List, read and search files, see what is open, open a file in the editor, read and answer your [review comments](review.md#hand-your-comments-back), and write a line about its progress |
+| **Read the Project** (default) | List, read and search files, see what is open, open a file in the editor, read and answer your [review comments](review.md#hand-your-comments-back), write a progress note and report on [items you share](#share-one-workflow-step) |
 | **Read, Run Tests and Debug** | Also run your project's code |
 | **Read, Run and Change Files** | Also change files |
 
@@ -115,6 +115,34 @@ with **Review Changes**. The note stays on this computer and is not written to y
 
 The agent is asked to do this when it connects. If it forgets, add a line to its instructions, for example in `CLAUDE.md` or `AGENTS.md`:
 "When you finish, call report_progress with ready_for_review."
+
+### Share one workflow step
+
+By default, clients see no workflow data. You can share one step per project with **all MCP clients that have
+read access**. This includes `--headless` clients using the same project folder and local settings. A different
+worktree or a subfolder gets its own permissions and shares.
+
+1. In **Agents › Workflows**, select a run and a step, then choose **Share over MCP…**.
+   Check the goal and any pending criteria you want to share. Checkboxes start empty. **Client preview**
+   shows the exact text. Input references appear as `[input]`. The dialog excludes lines with common
+   credential patterns or absolute paths. Check the remaining text for private details.
+2. Pick a duration from 5 to 60 minutes and choose **Share Selected Items**. Leave the dialog open.
+   Use **Refresh Progress** to review the latest report for each item. Clients cannot read the report notes.
+3. Choose **Stop Sharing** or close the dialog to revoke access. Expiry, a new attempt and a change of version
+   also end the share. Reopening requires a fresh selection. Revocation cannot recall copies a client already read.
+
+JEditor keeps the selected text and the latest reports in `workflow-shares` under its local settings folder.
+It removes the file when the share ends. If the editor exits unexpectedly, a file can remain on disk.
+MCP clients cannot reopen the share from that file.
+
+Clients call `get_workflow_step` without arguments. To send `report_workflow_progress`, copy `share_id`,
+`step_id`, `version` and `attempt_id` from the result. Copy one item's `id` into `item_id` and its `revision`
+into `revision`. The goal has ID `@goal`. Set `status` to `working`, `blocked` or `ready_for_review`.
+An optional `note` can contain one line up to 200 characters. Leave out local paths and secrets.
+
+If the response is lost, repeat the same arguments. A different report at the same revision cannot overwrite
+the first one. Check with the reviewer before reading the new revision and updating it. Reports stay separate
+from `report_progress`. They cannot run a check, change permissions, confirm a step or accept the work.
 
 ### Answers from the language servers
 
@@ -174,7 +202,8 @@ For a client that accepts an `mcpServers` entry, replace both paths in this exam
 
 Start with a trusted project. Even a code query can start a language server or linter. `--access` limits this process.
 The editor's saved permission for the same folder can lower that limit, including while the process is running.
-The command leaves the saved permission unchanged. Use `tools/list` to see the current tools.
+The command leaves the saved permission unchanged. Use `tools/list` to see the current tools. Both modes list
+0, 17, 26 or 27 tools at the four levels below. The workflow tools require an active share to return any data.
 
 | Level | What it allows |
 | --- | --- |

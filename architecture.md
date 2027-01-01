@@ -295,6 +295,15 @@ JSON-RPC dispatch and permissions in `core/McpProtocol`, file queries in `core/M
 `core/McpReview`. The editor supplies live buffers and review state. The standalone server reads files and the
 latest saved review round from disk.
 
+**Workflow sharing.** Both transports dispatch `get_workflow_step` and `report_workflow_progress` to
+`core/McpWorkflow` at the read level. Only `ui/WorkflowShareDialog` can publish a selection of goal and
+criterion text from a pinned step. A worker writes the selection and latest reports under
+`<config>/workflow-shares/` for one exact project. A single byte of shared memory keyed by the settings
+path, immutable selection and fresh ID keeps a pending grant private and lets the dialog revoke it immediately.
+Readers check the project permission, owner process and expiry. Writers also check the step, version,
+attempt and per-item revision under a file lock before replacing the file atomically. An identical retry
+returns the same receipt. No report enters the workflow run, review comments, tests or acceptance state.
+
 **Standalone session.** `JEditorMcp --headless [--stdio] [--project FOLDER] [--access LEVEL] [--http PORT]`
 serves exactly the selected folder or the working directory. It creates no window, editor registration or named pipe.
 `app/HeadlessMcp` owns the active file and line, pending calls and a project-only `CheckpointQueue`. Path resolution
