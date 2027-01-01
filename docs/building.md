@@ -256,3 +256,8 @@ because installed copies find their updates by it.
 The pages in `docs` are a Jekyll site with the just-the-docs theme. GitHub Pages rebuilds it on every push to `main`. To
 preview it, install Ruby, run `gem install bundler jekyll github-pages` and then `jekyll serve --source docs`, and open
 `http://127.0.0.1:4000/`.
+
+To check search links, install the Python Playwright package and use an installed Chrome or Edge browser.
+Set `JEDITOR_TEST_GUIDE_URL` to the preview URL, including any base path. Run `python tests/browser/test_guide_search.py`.
+The test opens Chinese headings and an MCP tool result in a headless browser. It defaults to Edge on Windows and
+Chrome elsewhere. Set `JEDITOR_TEST_BROWSER` to `msedge` or `chrome` to choose the browser.

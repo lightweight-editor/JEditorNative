@@ -242,3 +242,8 @@ winget，請帶著這些檔案到 [microsoft/winget-pkgs](https://github.com/mic
 
 `docs` 裡的頁面是使用 just-the-docs 主題的 Jekyll 網站，每次推送到 `main` 時由 GitHub Pages 重新建置。要預覽，先安裝 Ruby，執行
 `gem install bundler jekyll github-pages`，再執行 `jekyll serve --source docs`，然後開啟 `http://127.0.0.1:4000/`。
+
+要核對搜尋結果，請安裝 Python 的 Playwright 套件，並使用已安裝的 Chrome 或 Edge。
+將 `JEDITOR_TEST_GUIDE_URL` 設為預覽網址，若有子路徑請一併填入，再執行 `python tests/browser/test_guide_search.py`。
+測試會在無頭瀏覽器搜尋中文標題和 MCP 工具名稱，核對跳轉位置。Windows 預設使用 Edge，其他系統使用 Chrome。
+可將 `JEDITOR_TEST_BROWSER` 設為 `msedge` 或 `chrome` 指定瀏覽器。
