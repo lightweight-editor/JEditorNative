@@ -3,6 +3,7 @@
 #include "core/LspTypes.h"
 #include "core/OwnEdits.h"
 #include "core/Settings.h"
+#include "core/SharedDirectory.h"
 #include "core/WorkerPools.h"
 
 #include <QCoreApplication>
@@ -343,7 +344,7 @@ CheckpointStore openCheckpointStore(const GitContext& git, const QString& parent
     const bool existing = useExistingRepository(store);
     const QByteArray digest = QCryptographicHash::hash(pathKey(store.git.root).toUtf8(), QCryptographicHash::Sha256);
     store.folder = QDir(parentFolder).filePath(QString::fromLatin1(digest.toHex().left(kHashLength)));
-    if (!QDir().mkpath(pointsFolder(store)) || (existing && !QDir().mkpath(objectsFolder(store)))) {
+    if (!ensureSharedDirectory(pointsFolder(store)) || (existing && !ensureSharedDirectory(objectsFolder(store)))) {
         setError(error, tr("The checkpoint folder could not be created."));
         return {};
     }

@@ -1,6 +1,7 @@
 #include "core/WorkflowRunFile.h"
 
 #include "core/Settings.h"
+#include "core/SharedDirectory.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -176,7 +177,7 @@ bool WorkflowRunFile::matches() const {
 }
 
 QString WorkflowRunFile::create(const WorkflowRun& run) {
-    if (path_.isEmpty() || !QDir().mkpath(QFileInfo(path_).absolutePath()) || !lock() || !bytes_.isEmpty()) {
+    if (path_.isEmpty() || !ensureSharedDirectory(QFileInfo(path_).absolutePath()) || !lock() || !bytes_.isEmpty()) {
         return tr("Cannot create this workflow run. Check the settings folder.");
     }
     return save(run);

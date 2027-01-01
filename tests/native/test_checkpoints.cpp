@@ -1,6 +1,7 @@
 // 檢查點：記下與比較整個專案，並證明使用者的倉庫一個位元組都沒有改變。
 // Checkpoints: recording and comparing the whole project, and proof that not a byte of the user's repository changes.
 #include "core/Checkpoints.h"
+#include "core/SharedDirectory.h"
 
 #include "GitFixture.h"
 
@@ -15,6 +16,7 @@
 #include <QtConcurrentRun>
 
 #include <algorithm>
+#include <atomic>
 
 namespace {
 
@@ -307,6 +309,46 @@ private slots:
         QCOMPARE(added.first().kind, je::TreeChange::Kind::Added);
     }
 
+    void concurrentDirectoryCreationLeavesEveryCallerReady() {
+        QTemporaryDir settings;
+        QVERIFY(settings.isValid());
+        constexpr int kClients = 8;
+        constexpr int kRounds = 16;
+        QThreadPool pool;
+        pool.setMaxThreadCount(kClients);
+        std::atomic_int failures = 0;
+        for (int round = 0; round < kRounds; ++round) {
+            const auto path = settings.filePath(QString("%1/cold/checkpoints/project/points").arg(round));
+            QSemaphore ready, start;
+            for (int i = 0; i < kClients; ++i) {
+                pool.start([&] {
+                    ready.release();
+                    start.acquire();
+                    if (!je::ensureSharedDirectory(path) || !QFileInfo(path).isDir()) ++failures;
+                });
+            }
+            ready.acquire(kClients);
+            start.release(kClients);
+            pool.waitForDone();
+        }
+        QCOMPARE(failures.load(), 0);
+    }
+
+    void aFileCannotStandInForACheckpointFolder() {
+        QTemporaryDir settings;
+        QTemporaryDir project;
+        QVERIFY(project.isValid() && settings.isValid());
+        const auto blocker = settings.filePath("reserved");
+        QVERIFY(put(blocker, "existing"));
+        QVERIFY(!je::ensureSharedDirectory(blocker));
+        QString error;
+        const auto store = je::openCheckpointStore(je::checkpointContext(project.path()), blocker, &error);
+        QVERIFY(!store.isValid() && !error.isEmpty());
+        QFile original(blocker);
+        QVERIFY(original.open(QIODevice::ReadOnly));
+        QCOMPARE(original.readAll(), QByteArray("existing"));
+    }
+
     void concurrentFirstOpenOfPrivateRepository() {
         QTemporaryDir project;
         QTemporaryDir settings;
@@ -319,12 +361,13 @@ private slots:
         QSemaphore ready, start;
         QList<QFuture<QString>> results;
         for (int i = 0; i < kClients; ++i) {
-            results.append(QtConcurrent::run(&pool, [&, folder = settings.path()] {
+            results.append(QtConcurrent::run(&pool, [&, folder = settings.filePath("cold/checkpoints")] {
                 ready.release();
                 start.acquire();
                 QString error;
                 const auto store = je::openCheckpointStore(git, folder, &error);
                 if (!store.isValid() || !store.isPrivate) return error.isEmpty() ? QString("No private repository") : error;
+                if (!QFileInfo(store.folder + "/points").isDir()) return QString("Missing points folder");
                 for (const auto* option : {"core.autocrlf", "core.longpaths"}) {
                     const auto result = je::runGitWorker(store.git, {"config", "--local", option});
                     if (!result.ok || result.data.trimmed() != (qstrcmp(option, "core.autocrlf") == 0 ? "false" : "true"))

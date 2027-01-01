@@ -6,6 +6,7 @@
 #include "core/ProcessList.h"
 #include "core/ProjectLayout.h"
 #include "core/Settings.h"
+#include "core/SharedDirectory.h"
 #include "core/WorkerPools.h"
 #include "core/WorkflowFormat.h"
 #include "core/WorkflowSensitive.h"
@@ -93,11 +94,11 @@ Location location(const QString& root, bool create) {
     const auto folder = QFileInfo(root).canonicalFilePath();
     if (!QDir::isAbsolutePath(root) || folder.isEmpty() || !QFileInfo(folder).isDir() || pathKey(folder) != pathKey(root)) return {};
     const auto config = configDirectory();
-    if (isInFolder(pathKey(config), pathKey(folder)) || (create && !QDir().mkpath(config))) return {};
+    if (isInFolder(pathKey(config), pathKey(folder)) || (create && !ensureSharedDirectory(config))) return {};
     const auto base = QFileInfo(config).canonicalFilePath();
     if (base.isEmpty() || isInFolder(pathKey(base), pathKey(folder))) return {};
     const auto directory = QDir(base).filePath(QStringLiteral("workflow-shares"));
-    if (create && !QDir().mkpath(directory)) return {};
+    if (create && !ensureSharedDirectory(directory)) return {};
     if (pathKey(QFileInfo(directory).canonicalFilePath()) != pathKey(directory)) return {};
     const auto project = digest(pathKey(folder).toUtf8());
     return {folder, project, QDir(directory).filePath(project + QStringLiteral(".json"))};

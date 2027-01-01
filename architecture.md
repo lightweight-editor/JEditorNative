@@ -797,6 +797,9 @@ main menu's actions; Settings pages carry PyCharm categories and the search box 
 monitor and LFS storage are redirected, so nothing in the user's repository changes; `test_checkpoints` compares every byte. A
 project without Git gets a private repository in the same folder. The editor and headless processes
 share a per-project lock while initializing it, including the Git settings and exclusions.
+Before taking a file lock, `core/SharedDirectory` checks missing parents one at a time. A directory
+created concurrently by another process is usable immediately. A file in its place blocks creation.
+Workflow templates, run histories and MCP step shares use the same directory check.
 A checkpoint is an empty file whose name holds the time, kind,
 tree and label. `CheckpointQueue` runs all of it on one low-priority worker: a while after opening a project and after external
 changes, at most once a minute and for no more than a twentieth of the time.

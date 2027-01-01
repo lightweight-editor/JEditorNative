@@ -1,5 +1,7 @@
 #include "core/WorkflowLibrary.h"
 
+#include "core/SharedDirectory.h"
+
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
@@ -79,7 +81,7 @@ QString write(const QString& path, const QByteArray& data, const QByteArray& exp
 
 QString store(const QString& config, const WorkflowDefinition& plan, const QByteArray& digest) {
     const auto folder = history(config, plan.id);
-    if (!digestSize(digest) || workflowDigest(plan) != digest || QFileInfo(folder).isSymLink() || !QDir().mkpath(folder))
+    if (!digestSize(digest) || workflowDigest(plan) != digest || QFileInfo(folder).isSymLink() || !ensureSharedDirectory(folder))
         return tr("Check the template version and settings folder.");
     const auto path = snapshot(config, plan.id, digest);
     const auto bytes = encodeWorkflow(plan);
@@ -203,7 +205,7 @@ WorkflowImportNotes WorkflowLibrary::notes(const QString& id, const QByteArray& 
 
 QString WorkflowLibrary::save(const WorkflowDefinition& plan, const QByteArray& expected,
                               const std::optional<WorkflowDefinition>& imported, const WorkflowImportNotes& notes) const {
-    if (!valid(config, plan.id) || (imported && imported->id != plan.id) || !QDir().mkpath(directory(config)))
+    if (!valid(config, plan.id) || (imported && imported->id != plan.id) || !ensureSharedDirectory(directory(config)))
         return tr("Check the workflow ID and the settings folder.");
     const auto path = head(config, plan.id);
     QLockFile lock(path + QStringLiteral(".lock"));
@@ -239,7 +241,7 @@ QString WorkflowLibrary::archive(const WorkflowTemplate& entry, bool archived) c
 }
 
 QString WorkflowLibrary::repair(const WorkflowDefinition& plan, const QByteArray& digest) const {
-    if (!valid(config, plan.id) || !QDir().mkpath(directory(config))) return tr("Check the workflow ID and the settings folder.");
+    if (!valid(config, plan.id) || !ensureSharedDirectory(directory(config))) return tr("Check the workflow ID and the settings folder.");
     QLockFile lock(head(config, plan.id) + QStringLiteral(".lock"));
     return acquire(lock) ? store(config, plan, digest) : locked();
 }
