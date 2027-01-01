@@ -4,8 +4,33 @@
 
 #include <QComboBox>
 #include <QMessageBox>
+#include <utility>
 
 namespace je {
+
+std::optional<IntegrationReport> WorkflowSnapshot::forScope(const QStringList& scope) const {
+    if (!integration || !freshness.destination) return {};
+    auto report = *integration;
+    report.items.removeIf([&](const IntegrationItem& item) { return !workflowAllowsEdit(scope, item.path); });
+    if (report.items.isEmpty()) return {};
+    bool left = false;
+    bool right = false;
+    for (const auto& item : std::as_const(report.items)) {
+        if (item.source == report.roots[0].path) left = true;
+        else if (item.source == report.roots[1].path) right = true;
+        else return {};
+    }
+    if ((left && !freshness.left) || (right && !freshness.right)) return {};
+    if (!left) {
+        report.roots[0] = {};
+        report.leftTree.clear();
+    }
+    if (!right) {
+        report.roots[1] = {};
+        report.rightTree.clear();
+    }
+    return report;
+}
 
 WorkflowLink::WorkflowLink(AgentHandoffDialog* dialog, QObject* parent) : QObject(parent), dialog_(dialog) {
     dialog->workflow_ = this;

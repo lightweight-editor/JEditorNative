@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/WorkflowAssignments.h"
+#include "core/WorktreeComparison.h"
 
 #include <QObject>
 #include <QPointer>
@@ -22,10 +23,12 @@ struct WorkflowDelivery {
 
 struct WorkflowSnapshot {
     QString tree;
-    bool current = false;
-    QStringList integration;
+    IntegrationFreshness freshness;
+    std::optional<IntegrationReport> integration;
     QStringList pending;
     QStringList sources;
+
+    std::optional<IntegrationReport> forScope(const QStringList& scope) const;
 };
 
 struct WorkflowEvidence {
@@ -33,6 +36,7 @@ struct WorkflowEvidence {
     QStringList details;
     QList<int> receipts;
     QStringList owners;
+    bool usesIntegration = false;
     bool operator==(const WorkflowEvidence&) const = default;
 };
 

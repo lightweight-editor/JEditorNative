@@ -803,12 +803,19 @@ IntegrationCheck checkIntegration(const WorktreeComparison& comparison, const QL
     return result;
 }
 
-bool integrationCurrent(const IntegrationReport& report, const QString& checkpointsFolder, const Token& cancelled) {
+IntegrationFreshness checkIntegrationVersions(const IntegrationReport& report, const QString& checkpointsFolder,
+                                              const Token& cancelled) {
     IntegrationCheck fresh;
-    return !report.items.isEmpty() && snapshotIntegration(fresh, report.roots.front().path, report.roots.at(1).path,
-                                                        report.destination, checkpointsFolder, cancelled)
-        && fresh.report.roots == report.roots && fresh.report.tree == report.tree
-        && fresh.report.leftTree == report.leftTree && fresh.report.rightTree == report.rightTree;
+    if (report.items.isEmpty() || !snapshotIntegration(fresh, report.roots.front().path, report.roots.at(1).path,
+                                                      report.destination, checkpointsFolder, cancelled)) return {};
+    const auto& now = fresh.report;
+    return {now.roots[0] == report.roots[0] && now.leftTree == report.leftTree,
+            now.roots[1] == report.roots[1] && now.rightTree == report.rightTree,
+            now.roots[2] == report.roots[2] && now.tree == report.tree};
+}
+
+bool integrationCurrent(const IntegrationReport& report, const QString& checkpointsFolder, const Token& cancelled) {
+    return checkIntegrationVersions(report, checkpointsFolder, cancelled).current();
 }
 
 }  // namespace je

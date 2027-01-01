@@ -584,6 +584,7 @@ void AgentHandoffDialog::setIntegration(const IntegrationReport& report) {
         return;
     }
     integration_ = std::make_shared<IntegrationReport>(report);
+    emit receiptsChanged();
     edit();
     notice_ = tr("Integration report attached. Open Check integration to verify it.");
     updatePreview();
@@ -592,18 +593,18 @@ void AgentHandoffDialog::setIntegration(const IntegrationReport& report) {
 
 void AgentHandoffDialog::sampleTeam(std::function<void(const QString&, bool)> ready) {
     setBusy(true);
-    sampleSaved(this, [this, generation = generation_, ready = std::move(ready)](const QString& tree, bool valid) {
+    sampleSaved(this, [this, generation = generation_, ready = std::move(ready)](const QString& tree, IntegrationFreshness valid) {
         if (generation_ != generation || !isVisible()) return;
         setBusy(false);
         teamTree_ = tree;
-        ready(tree, valid);
+        ready(tree, valid.current());
     });
 }
 
-void AgentHandoffDialog::sampleSaved(QObject* context, std::function<void(const QString&, bool)> ready) {
-    if (!queue_->hasProject() || project_ != queue_->project()) return ready({}, false);
+void AgentHandoffDialog::sampleSaved(QObject* context, std::function<void(const QString&, IntegrationFreshness)> ready) {
+    if (!queue_->hasProject() || project_ != queue_->project()) return ready({}, {});
     auto tree = std::make_shared<QString>();
-    auto valid = std::make_shared<bool>(false);
+    auto valid = std::make_shared<IntegrationFreshness>();
     auto available = std::make_shared<QList<Checkpoint>>();
     const auto folder = QDir(configDirectory()).filePath(QStringLiteral("checkpoints"));
     const auto report = integration_;
@@ -615,7 +616,7 @@ void AgentHandoffDialog::sampleSaved(QObject* context, std::function<void(const 
             const auto result = snapshotTree(store, &error, &incomplete);
             if (!incomplete && error.isEmpty()) {
                 *tree = result;
-                *valid = report && report->tree == result && integrationCurrent(*report, folder);
+                if (report && report->tree == result) *valid = checkIntegrationVersions(*report, folder);
             }
         }
     }, [this, tree, valid, available, guard = QPointer(context), report, ready = std::move(ready)] {
@@ -625,20 +626,19 @@ void AgentHandoffDialog::sampleSaved(QObject* context, std::function<void(const 
             emit receiptsChanged();
         }
         const auto sampled = unsaved_ && unsaved_() ? QString() : *tree;
-        ready(sampled, !sampled.isEmpty() && *valid && report == integration_);
+        ready(sampled, !sampled.isEmpty() && report == integration_ ? *valid : IntegrationFreshness());
     });
 }
 
 void WorkflowLink::sample(QObject* context, std::function<void(WorkflowSnapshot)> done) {
     if (!dialog_) return done({});
-    dialog_->sampleSaved(context, [guard = QPointer(this), done = std::move(done)](const QString& tree, bool current) {
+    dialog_->sampleSaved(context, [guard = QPointer(this), done = std::move(done)](const QString& tree, IntegrationFreshness valid) {
         if (!guard) return;
-        WorkflowSnapshot snapshot{tree, current};
+        WorkflowSnapshot snapshot{tree, valid};
         if (const auto& report = guard->dialog_->integration_) {
-            snapshot.integration << report->base << report->leftTree << report->rightTree << report->tree;
+            snapshot.integration = *report;
             snapshot.sources << report->roots.at(0).path << report->roots.at(1).path;
             for (const auto& item : report->items) {
-                snapshot.integration << item.source << item.path << QString::number(static_cast<int>(item.decision)) << item.reason;
                 if (!item.satisfied()) snapshot.pending << item.path;
             }
             snapshot.pending.removeDuplicates();
@@ -653,7 +653,7 @@ WorkflowEvidence WorkflowLink::evidence(const QString& id, const WorkflowSnapsho
     const auto& team = dialog_->team_;
     const auto& tests = *dialog_->tests_;
     const Assessment assessment{dialog_->history_, *dialog_->comments_, tests, dialog_->integration_.get(),
-                                sample.tree, sample.current};
+                                sample.tree, sample.freshness.current()};
     evidence.gaps = issues(id);
     QSet<int> owners;
     const auto rows = assignments_.rows.value(id);
@@ -662,7 +662,7 @@ WorkflowEvidence WorkflowLink::evidence(const QString& id, const WorkflowSnapsho
         for (int owner : team.owners(i)) owners.insert(owner);
         evidence.gaps.append(assessment.gaps(team, i));
         evidence.details.append(assessment.details(team, i));
-        if (team.checks.value(i).integration) evidence.details.append(sample.integration);
+        if (team.checks.value(i).integration) evidence.usesIntegration = true;
     }
     for (int i = 0; i < team.parts.size(); ++i) {
         if (!owners.contains(i)) continue;

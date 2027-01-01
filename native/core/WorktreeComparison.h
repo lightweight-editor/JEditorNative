@@ -91,6 +91,7 @@ struct IntegrationItem {
 
     QString statusText() const;
     bool satisfied() const;
+    bool operator==(const IntegrationItem&) const = default;
 };
 
 struct IntegrationReport {
@@ -99,6 +100,15 @@ struct IntegrationReport {
     QList<IntegrationItem> items;
     std::array<GitWorktree, 3> roots;
     QString leftTree, rightTree, base;
+    bool operator==(const IntegrationReport&) const = default;
+};
+
+struct IntegrationFreshness {
+    bool left = false;
+    bool right = false;
+    bool destination = false;
+
+    bool current() const { return left && right && destination; }
 };
 
 // 預覽資料隨對話框釋放，驗收只留下版本與判斷。
@@ -139,6 +149,8 @@ bool coordinationCurrent(const Coordination& value, const QString& checkpointsFo
 IntegrationCheck checkIntegration(const WorktreeComparison& comparison, const QList<IntegrationSelection>& selected,
                                   const QString& destination, const QString& checkpoints, const IntegrationReport& previous,
                                   const std::shared_ptr<std::atomic_bool>& cancelled);
+IntegrationFreshness checkIntegrationVersions(const IntegrationReport& report, const QString& checkpointsFolder,
+                                              const std::shared_ptr<std::atomic_bool>& cancelled = {});
 bool integrationCurrent(const IntegrationReport& report, const QString& checkpointsFolder,
                         const std::shared_ptr<std::atomic_bool>& cancelled = {});
 

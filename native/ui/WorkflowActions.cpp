@@ -235,12 +235,12 @@ void AgentWorkflows::confirmStep(const QString& id) {
             return;
         }
         const auto tree = sample_.tree;
-        const auto report = snapshot_.current ? snapshot_.integration : QStringList();
+        const auto report = stepReport(id, proof.usesIntegration);
         const auto summary = details(*plan_.find(id));
         if (!confirmRequirements(this, *plan_.find(id), tree, summary)) return;
         refresh([this, id, tree, proof, report, summary](bool fresh) {
             if (!fresh || tree != sample_.tree || proof != evidence_.value(id) || !replyIssues(id).isEmpty() ||
-                (!report.isEmpty() && (!snapshot_.current || report != snapshot_.integration)) ||
+                report != stepReport(id, proof.usesIntegration) ||
                 summary != details(*plan_.find(id))) return notice(tr("Evidence changed. Check this step again."));
             session_->prepare(plan_, id, Action::Confirm, sample_, [this, id, proof, report](const QString& attempt) {
                 if (attempt.isEmpty()) return notice(tr("Recheck this step and its prerequisites."));

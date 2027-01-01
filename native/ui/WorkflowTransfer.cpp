@@ -13,6 +13,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QVBoxLayout>
+#include <algorithm>
 
 namespace je {
 
@@ -97,12 +98,52 @@ const WorkflowAttempt* AgentWorkflows::lastExport(const QString& id) const {
     return workflowExport(run(), id);
 }
 
-bool AgentWorkflows::requireIntegration() const {
-    int exported = 0;
+QStringList AgentWorkflows::sharedEdits() const {
+    QStringList result;
     for (const auto& step : plan_.steps) {
-        if (step.handoff() && step.handoff()->role != PartRole::Review && lastExport(step.id)) ++exported;
+        const auto* work = step.handoff();
+        if (work && work->role != PartRole::Review && lastExport(step.id)) result << step.id;
     }
-    return exported >= 2 || !snapshot_.integration.isEmpty();
+    return result;
+}
+
+QStringList AgentWorkflows::integrationIssues() const {
+    const auto edits = sharedEdits();
+    const bool linked = std::any_of(evidence_.cbegin(), evidence_.cend(), [](const auto& proof) { return proof.usesIntegration; });
+    if (edits.size() < 2 && !linked) return {};
+    QStringList issues;
+    const auto& fresh = snapshot_.freshness;
+    if (!snapshot_.integration || !fresh.current()) {
+        issues << tr("Refresh the three-worktree comparison before final acceptance.");
+        if (snapshot_.sources.size() == 2 && fresh.destination) {
+            if (!fresh.left) issues << tr("Recheck changes from %1.").arg(snapshot_.sources.first());
+            if (!fresh.right) issues << tr("Recheck changes from %1.").arg(snapshot_.sources.last());
+        }
+        return issues;
+    }
+    if (!snapshot_.pending.isEmpty()) issues << tr("Review changes to %1").arg(snapshot_.pending.join(", "));
+    if (edits.size() < 2) return issues;
+    QSet<QString> sources;
+    for (const auto& id : edits) {
+        const auto* work = plan_.find(id)->handoff();
+        const auto report = snapshot_.forScope(work->scope);
+        if (!report) {
+            issues << tr("Include the changes for %1 in the comparison.").arg(id);
+            continue;
+        }
+        for (const auto& item : report->items) sources.insert(item.source);
+    }
+    if (sources.size() < 2) issues << tr("Compare the assigned changes from both source worktrees.");
+    return issues;
+}
+
+std::optional<IntegrationReport> AgentWorkflows::stepReport(const QString& id, bool native) const {
+    const auto* step = plan_.find(id);
+    if (!step || !snapshot_.integration) return {};
+    if (native) return snapshot_.freshness.current() ? snapshot_.integration : std::nullopt;
+    const auto* work = step->handoff();
+    if (!work || work->role == PartRole::Review || !lastExport(id)) return {};
+    return snapshot_.forScope(work->scope);
 }
 
 void AgentWorkflows::sendPacket() {

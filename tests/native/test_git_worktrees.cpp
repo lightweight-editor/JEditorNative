@@ -814,7 +814,8 @@ private slots:
         }
         dest.write("other.txt", "rebuilt\n");
         dest.write("bin", QByteArray("a\0b", 3));
-        QVERIFY(!je::integrationCurrent(report, checkpoints_.path()));
+        const auto afterWrite = je::checkIntegrationVersions(report, checkpoints_.path());
+        QVERIFY(afterWrite.left && afterWrite.right && !afterWrite.destination && !afterWrite.current());
         auto refreshed = check(report).report;
         QCOMPARE(refreshed.items.size(), 4);
         for (const auto& item : std::as_const(refreshed.items)) {
@@ -827,7 +828,8 @@ private slots:
             }
         }
         repo.write("example.txt", "other revision\n");
-        QVERIFY(!je::integrationCurrent(refreshed, checkpoints_.path()));
+        const auto afterEdit = je::checkIntegrationVersions(refreshed, checkpoints_.path());
+        QVERIFY(!afterEdit.left && afterEdit.right && afterEdit.destination && !afterEdit.current());
         const auto stale = check(refreshed).report;
         for (const auto& item : stale.items) {
             if (item.path == "example.txt") {

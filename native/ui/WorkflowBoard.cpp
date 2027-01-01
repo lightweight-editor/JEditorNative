@@ -105,7 +105,7 @@ void AgentWorkflows::derive() {
         }
         const auto confirmed = confirmations_.value(step.id);
         if (confirmed.attempt != last->id || last->action != Action::Confirm) continue;
-        if (!confirmed.report.isEmpty() && (!snapshot_.current || confirmed.report != snapshot_.integration)) continue;
+        if (confirmed.report != stepReport(step.id, confirmed.evidence.usesIntegration)) continue;
         if (!replyIssues(step.id).isEmpty()) continue;
         if (confirmed.linked && !confirmed.retired &&
             (!link_->linked(step.id) || confirmed.evidence != evidence_.value(step.id))) continue;
@@ -113,7 +113,7 @@ void AgentWorkflows::derive() {
         sample_.verified.insert(last->id);
     }
     board_ = run().inspect(plan_, sample_);
-    if (requireIntegration() && (!snapshot_.current || !snapshot_.pending.isEmpty())) board_.canAccept = false;
+    if (board_.canAccept && !integrationIssues().isEmpty()) board_.canAccept = false;
 }
 
 QStringList AgentWorkflows::reasons(const WorkflowStep& step) const {
@@ -157,9 +157,8 @@ QString AgentWorkflows::details(const WorkflowStep& step) const {
     if (const auto* last = run().last(step.id)) lines << receiptTitle(*last);
     lines.append(replyDetails(step.id));
     if (!sample_.tree.isEmpty()) lines << tr("Saved version %1").arg(sample_.tree);
-    if (requireIntegration() && !snapshot_.current) lines << tr("Refresh the three-worktree comparison before final acceptance.");
-    if (!snapshot_.pending.isEmpty()) lines << tr("Review changes to %1").arg(snapshot_.pending.join(", "));
-    if (!snapshot_.sources.isEmpty()) lines << snapshot_.sources.join('\n');
+    lines << integrationIssues();
+    if (!snapshot_.sources.isEmpty() && (link_->hasStage() || !sharedEdits().isEmpty())) lines << snapshot_.sources.join('\n');
     if (!run().acceptedTree.isEmpty()) lines << tr("Accepted version %1").arg(run().acceptedTree);
     if (previewing() && !link_->context().empty())
         lines << tr("A draft is available. Choose its recipient when preparing assignments.");
@@ -250,6 +249,17 @@ QList<CollaborationIssue> AgentWorkflows::issues() const {
         auto& issue = result[shared.value(cause, result.size() - 1)];
         issue.affected.insert(order, step.id + QStringLiteral(" · ") + step.goal);
         issue.targets.insert(order, key);
+    }
+    const auto gaps = integrationIssues();
+    if (!gaps.isEmpty()) {
+        const auto owners = sharedEdits();
+        CollaborationIssue issue{.kind = CollaborationKind::Recheck, .key = prefix + owners.value(0, selected()),
+                                 .title = gaps.join(' '), .action = CollaborationAction::Integration};
+        for (int i = 0; i < owners.size(); ++i) {
+            issue.affected.insert(i, owners.at(i));
+            issue.targets.insert(i, prefix + owners.at(i));
+        }
+        result.append(issue);
     }
     if (result.isEmpty() && board_.canAccept)
         result.append({.kind = CollaborationKind::Ready, .key = QStringLiteral("workflow/") + run().id + '/' + selected(),

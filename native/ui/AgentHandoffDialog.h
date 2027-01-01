@@ -29,6 +29,7 @@ struct WorkflowDelivery;
 struct Coordination;
 struct HandoffTransfer;
 struct IntegrationReport;
+struct IntegrationFreshness;
 
 class AgentHandoffDialog final : public QDialog {
     Q_OBJECT
@@ -116,7 +117,7 @@ private:
     void returnGaps(int row, const QString& tree, bool current);
     void preparePart(int index, const QString& tree);
     void sampleTeam(std::function<void(const QString&, bool)> ready);
-    void sampleSaved(QObject* context, std::function<void(const QString&, bool)> ready);
+    void sampleSaved(QObject* context, std::function<void(const QString&, IntegrationFreshness)> ready);
     void chooseTeamActions(QVBoxLayout* layout);
     void verifyPart(std::optional<Checkpoint> point);
     void verifyPartTree(std::optional<Checkpoint> point);

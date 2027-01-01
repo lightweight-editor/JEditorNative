@@ -199,6 +199,15 @@ void confirmOwner(Window& w, bool takeover) {
     resample(w);
 }
 
+void inspectReport(Window& w, const IntegrationReport& report) {
+    bool inspected = false;
+    whenModal(w.board.get(), "integrationRows", [&](QDialog* dialog) { inspected = true; dialog->reject(); });
+    w.handoff->setIntegration(report);
+    QTRY_VERIFY_WITH_TIMEOUT(inspected, kWait);
+    w.handoff->reject();
+    resample(w);
+}
+
 void confirm(Window& w, int index) {
     chooseStep(w, index);
     const auto count = w.run().attempts.size();
@@ -269,12 +278,7 @@ private slots:
         IntegrationReport report;
         workflow_fixture::adoptBoth(work, configDirectory() + "/checkpoints", &report);
         if (QTest::currentTestFailed()) return;
-        bool inspected = false;
-        whenModal(w.board.get(), "integrationRows", [&](QDialog* dialog) { inspected = true; dialog->reject(); });
-        w.handoff->setIntegration(report);
-        QTRY_VERIFY_WITH_TIMEOUT(inspected, kWait);
-        resample(w);
-        w.handoff->reject();
+        inspectReport(w, report);
         QVERIFY(report.tree != w.run().initialTree);
         for (int index : {0, 1}) {
             chooseStep(w, index);
@@ -300,11 +304,46 @@ private:
         QVERIFY(review->isEnabled());
         review->click();
         QTRY_VERIFY_WITH_TIMEOUT(w.accept->isEnabled(), kWait);
+        recheckSources(w, report);
+        if (QTest::currentTestFailed()) return;
         approve(w.board.get());
         w.accept->click();
         QTRY_COMPARE_WITH_TIMEOUT(w.run().status, WorkflowStatus::Accepted, kWait);
         QCOMPARE(w.run().acceptedTree, report.tree);
         QCOMPARE(w.tests.session(0)->cases.size(), 3);
+    }
+
+    void recheckSources(Window& w, const IntegrationReport& report) {
+        const auto verified = workflowStateName(WorkflowState::Complete);
+        auto otherRange = report;
+        for (auto& item : otherRange.items) {
+            if (item.path == "test_order.py") ++item.targetStart;
+        }
+        inspectReport(w, otherRange);
+        QVERIFY(!w.accept->isEnabled());
+        QCOMPARE(w.steps->topLevelItem(0)->text(1), verified);
+        QVERIFY(w.steps->topLevelItem(1)->text(1) != verified);
+        auto missingSide = report;
+        missingSide.items.removeIf([](const auto& item) { return item.path == "test_order.py"; });
+        inspectReport(w, missingSide);
+        QVERIFY(!w.accept->isEnabled());
+        QVERIFY(!w.board->issues().isEmpty());
+        inspectReport(w, report);
+        QVERIFY(w.accept->isEnabled());
+        const auto testPath = report.roots.at(1).path + "/test_order.py";
+        const auto original = readCopy(testPath);
+        QVERIFY(!original.isEmpty());
+        approve(w.board.get(), [=] { write(testPath, original + "\n# additional case\n"); });
+        w.accept->click();
+        QTRY_VERIFY_WITH_TIMEOUT(w.button("workflowResample")->isEnabled(), kWait);
+        QCOMPARE(w.run().status, WorkflowStatus::Active);
+        QVERIFY(!w.accept->isEnabled());
+        QCOMPARE(w.steps->topLevelItem(0)->text(1), verified);
+        QVERIFY(w.steps->topLevelItem(1)->text(1) != verified);
+        QVERIFY(w.steps->topLevelItem(2)->text(1) != verified);
+        write(testPath, original);
+        resample(w);
+        QVERIFY(w.accept->isEnabled());
     }
 };
 

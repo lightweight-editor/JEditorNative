@@ -62,7 +62,7 @@ private:
         WorkflowEvidence evidence;
         bool linked = false;
         bool retired = false;
-        QStringList report;
+        std::optional<IntegrationReport> report;
     };
 
     void createBoard(QVBoxLayout* layout);
@@ -122,7 +122,9 @@ private:
     QStringList replyDetails(const QString& id) const;
     QStringList replyIssues(const QString& id) const;
     const WorkflowAttempt* lastExport(const QString& id) const;
-    bool requireIntegration() const;
+    QStringList sharedEdits() const;
+    QStringList integrationIssues() const;
+    std::optional<IntegrationReport> stepReport(const QString& id, bool native) const;
     void shareStep();
     void revoke();
 
