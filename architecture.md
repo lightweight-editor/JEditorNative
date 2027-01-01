@@ -363,6 +363,11 @@ new paths beneath existing directories. `WorkflowSensitive` detects common crede
 become prerequisites. Other CI settings require review. Commands, instructions and JUnit reports never
 start processes. Local source notes contain digests, line numbers and advisory counts only.
 
+`ui/WorkflowPicker` keeps per-source selections and presents conversion decisions before handing the draft
+to `ui/WorkflowEditor`. `core/WorkflowEdit` updates references when a step or input changes and computes
+the preview. The editor rechecks source bytes and project paths on a worker at preview and acceptance.
+The caller receives a reviewed definition and optional local notes only when the user accepts the draft.
+
 **Agent state.** The files in `<config>/agents/`, one per agent, are the only source: every window and process reads the same ones.
 Two writers exist. The agent's own hooks run `JEditorMcp --agent-event NAME`, which reads the event from stdin, prints nothing and
 always succeeds, so that it can never stop the agent. `core/TerminalAgent` guesses from the title, OSC 9/777, the bell and Enter for

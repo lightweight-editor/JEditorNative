@@ -142,7 +142,7 @@ void definitionRows(WorkflowSource& input, const Value& root, const QString& pro
     for (int i = 0; i < input.plan->steps.size(); ++i) {
         const auto& step = input.plan->steps.at(i);
         const auto path = QStringLiteral("steps[%1]").arg(i);
-        input.rows.append({Row::Definition, steps.items.at(i).line, path, input.plan->name, step.goal, {}, {}, {}, i});
+        input.rows.append({Row::Definition, steps.items.at(i).at("goal").line, path, input.plan->name, step.goal, {}, {}, {}, i});
     }
 }
 
