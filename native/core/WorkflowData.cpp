@@ -196,8 +196,10 @@ Document readData(const QByteArray& bytes, Syntax syntax) {
     if (!issue.isEmpty()) return {{}, issue};
     const auto data = bytes.startsWith("\xef\xbb\xbf") ? bytes.sliced(3) : bytes;
     if (syntax == Syntax::Auto) {
-        const auto prefix = data.trimmed().left(1);
-        syntax = prefix == "{" || prefix == "[" ? Syntax::Json : Syntax::Yaml;
+        const auto prefix = data.trimmed();
+        static const QRegularExpression flow(QStringLiteral(R"(^\{\s*(?:format|id|name|steps|inputs)\s*:\s)"));
+        const bool yaml = prefix.startsWith('{') && QString::fromUtf8(prefix).contains(flow);
+        syntax = !yaml && (prefix.startsWith('{') || prefix.startsWith('[')) ? Syntax::Json : Syntax::Yaml;
     }
     return syntax == Syntax::Json ? JsonReader().read(data) : YamlReader().read(data);
 }

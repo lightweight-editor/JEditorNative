@@ -358,6 +358,10 @@ The [v1 format](plans/agent-workflows/format.md) keeps these bindings out of exp
 and libyaml events retain duplicate keys and line numbers until validation. Only validated definitions
 have a canonical SHA-256 digest. Project path checks use the handoff rules on a worker, including for
 new paths beneath existing directories. `WorkflowSensitive` detects common credential patterns before sharing.
+`core/WorkflowSources` and `WorkflowLists` read selected text into position-aware candidates.
+`WorkflowImport` applies explicit selections and ID mappings to a copy. Static CI job dependencies can
+become prerequisites. Other CI settings require review. Commands, instructions and JUnit reports never
+start processes. Local source notes contain digests, line numbers and advisory counts only.
 
 **Agent state.** The files in `<config>/agents/`, one per agent, are the only source: every window and process reads the same ones.
 Two writers exist. The agent's own hooks run `JEditorMcp --agent-event NAME`, which reads the event from stdin, prints nothing and

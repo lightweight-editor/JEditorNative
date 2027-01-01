@@ -290,6 +290,9 @@ endif()
 target_sources(jeditor_core PRIVATE
     core/WorkflowData.cpp
     core/WorkflowFormat.cpp
+    core/WorkflowImport.cpp
+    core/WorkflowLists.cpp
+    core/WorkflowSources.cpp
     core/WorkflowValidation.cpp)
 target_link_libraries(jeditor_core PRIVATE workflow_yaml)
 qt_add_resources(jeditor_core workflow_licenses PREFIX "/licenses/libyaml" BASE "${libyaml_SOURCE_DIR}"

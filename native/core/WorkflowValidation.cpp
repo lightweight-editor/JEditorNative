@@ -208,7 +208,7 @@ bool local(const QDir& root, const QString& relative, bool folder, bool& missing
 
 bool workflow::validId(const QString& value) {
     static const QRegularExpression id(QStringLiteral(R"(\A[a-z][a-z0-9-]{0,47}\z)"));
-    return value.size() <= WorkflowLimits::kId && value.isValidUtf16() && value.contains(id);
+    return value.size() <= WorkflowLimits::kId && value.isValidUtf16() && value.contains(id) && !workflowSensitive(value);
 }
 
 QString workflow::definitionProblem(const WorkflowDefinition& plan) {
