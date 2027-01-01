@@ -181,13 +181,24 @@ private slots:
             w.checks.ensurePolished();
             w.checks.resize(360, 440);
             w.checks.layout()->activate();
-            QVERIFY2(w.checks.minimumSizeHint().width() <= 360, qPrintable(locale));
+            const auto dimensions = [&] {
+                return QString("%1 · min %2 · preview %3 · confirm %4 · cancel %5")
+                    .arg(locale).arg(w.checks.minimumSizeHint().width()).arg(w.preview->minimumSizeHint().width())
+                    .arg(w.confirm->minimumSizeHint().width()).arg(w.stop->minimumSizeHint().width());
+            };
+            QVERIFY2(w.checks.minimumSizeHint().width() <= 360, qPrintable(dimensions()));
+            QVERIFY(w.stop->isHidden());
             QVERIFY(w.preview->focusPolicy() & Qt::TabFocus);
             QVERIFY(w.confirm->focusPolicy() & Qt::TabFocus);
             if (locale != "en") QVERIFY(w.confirm->text() != "Confirm and run");
             QTest::keyClick(w.preview, Qt::Key_Space);
             QTRY_VERIFY_WITH_TIMEOUT(w.details->toPlainText().contains("check.py"), kTimeout);
+            w.checks.layout()->activate();
+            QVERIFY2(w.checks.minimumSizeHint().width() <= 360, qPrintable(dimensions()));
             QVERIFY(!w.confirm->isEnabled());
+            QVERIFY(!w.stop->isHidden());
+            QTest::keyClick(w.stop, Qt::Key_Space);
+            QVERIFY(w.stop->isHidden());
             QVERIFY(!w.launches.count() && !QFile::exists(w.log));
             if (locale != "en") QCoreApplication::removeTranslator(&translations);
         }

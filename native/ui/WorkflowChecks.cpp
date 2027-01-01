@@ -204,7 +204,8 @@ void WorkflowChecks::State::controls() {
     layout->addWidget(custom);
     layout->addWidget(actions);
     layout->addWidget(details, 1);
-    layout->addLayout(row({preview, confirm, stop}));
+    layout->addLayout(row({preview, confirm}));
+    layout->addWidget(stop);
     layout->addWidget(review);
     layout->addLayout(row({reports, report}));
 }
@@ -368,7 +369,9 @@ void WorkflowChecks::State::refresh() {
     actions->setEnabled(task && idle);
     preview->setEnabled(task && idle && tests);
     confirm->setEnabled(idle && prepared && active && !run.isEmpty() && (ready || prepared->baseline()));
-    stop->setEnabled(!idle || prepared.has_value());
+    const bool cancellable = !idle || prepared.has_value();
+    stop->setVisible(cancellable);
+    stop->setEnabled(cancellable);
     const auto native = tests && proof.rule.after ? tests->sequences()->review(proof.rule, proof.last.tree) : SequenceReview{};
     const bool needsReview = !native.confirmation.isEmpty() && native.confirmation != proof.rule.reviewed;
     review->setVisible(needsReview);
