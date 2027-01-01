@@ -1,4 +1,5 @@
 #include "ui/AgentHandoffDialog.h"
+#include "ui/WorkflowLink.h"
 
 #include "core/HandoffGaps.h"
 #include "core/LspTypes.h"
@@ -590,12 +591,22 @@ void AgentHandoffDialog::setIntegration(const IntegrationReport& report) {
 }
 
 void AgentHandoffDialog::sampleTeam(std::function<void(const QString&, bool)> ready) {
+    setBusy(true);
+    sampleSaved(this, [this, generation = generation_, ready = std::move(ready)](const QString& tree, bool valid) {
+        if (generation_ != generation || !isVisible()) return;
+        setBusy(false);
+        teamTree_ = tree;
+        ready(tree, valid);
+    });
+}
+
+void AgentHandoffDialog::sampleSaved(QObject* context, std::function<void(const QString&, bool)> ready) {
+    if (!queue_->hasProject() || project_ != queue_->project()) return ready({}, false);
     auto tree = std::make_shared<QString>();
     auto valid = std::make_shared<bool>(false);
     auto available = std::make_shared<QList<Checkpoint>>();
     const auto folder = QDir(configDirectory()).filePath(QStringLiteral("checkpoints"));
     const auto report = integration_;
-    setBusy(true);
     queue_->run(this, [tree, valid, report, folder, available](const CheckpointStore& store, const QString&) {
         if (store.isValid()) {
             bool incomplete = false;
@@ -607,19 +618,67 @@ void AgentHandoffDialog::sampleTeam(std::function<void(const QString&, bool)> re
                 *valid = report && report->tree == result && integrationCurrent(*report, folder);
             }
         }
-    }, [this, tree, valid, available, generation = generation_, report, ready = std::move(ready)] {
-        if (generation != generation_ || !isVisible()) {
-            return;
-        }
-        setBusy(false);
-        teamTree_ = unsaved_ && unsaved_() ? QString() : *tree;
+    }, [this, tree, valid, available, guard = QPointer(context), report, ready = std::move(ready)] {
+        if (!guard) return;
         if (!tree->isEmpty() && history_.checkSources(*available)) {
             updateHistory();
             emit receiptsChanged();
         }
-        const auto sampled = teamTree_;
+        const auto sampled = unsaved_ && unsaved_() ? QString() : *tree;
         ready(sampled, !sampled.isEmpty() && *valid && report == integration_);
     });
+}
+
+void WorkflowLink::sample(QObject* context, std::function<void(WorkflowSnapshot)> done) {
+    if (!dialog_) return done({});
+    dialog_->sampleSaved(context, [guard = QPointer(this), done = std::move(done)](const QString& tree, bool current) {
+        if (!guard) return;
+        WorkflowSnapshot snapshot{tree, current};
+        if (const auto& report = guard->dialog_->integration_) {
+            snapshot.integration << report->base << report->leftTree << report->rightTree << report->tree;
+            snapshot.sources << report->roots.at(0).path << report->roots.at(1).path;
+            for (const auto& item : report->items) {
+                snapshot.integration << item.source << item.path << QString::number(static_cast<int>(item.decision)) << item.reason;
+                if (!item.satisfied()) snapshot.pending << item.path;
+            }
+            snapshot.pending.removeDuplicates();
+        }
+        done(std::move(snapshot));
+    });
+}
+
+WorkflowEvidence WorkflowLink::evidence(const QString& id, const WorkflowSnapshot& sample) const {
+    WorkflowEvidence evidence;
+    if (!dialog_ || !linked(id)) return evidence;
+    const auto& team = dialog_->team_;
+    const auto& tests = *dialog_->tests_;
+    const Assessment assessment{dialog_->history_, *dialog_->comments_, tests, dialog_->integration_.get(),
+                                sample.tree, sample.current};
+    evidence.gaps = issues(id);
+    QSet<int> owners;
+    const auto rows = assignments_.rows.value(id);
+    for (int i = 0; i < team.source.items.size(); ++i) {
+        if (!rows.contains(i)) continue;
+        for (int owner : team.owners(i)) owners.insert(owner);
+        evidence.gaps.append(assessment.gaps(team, i));
+        evidence.details.append(assessment.details(team, i));
+        if (team.checks.value(i).integration) evidence.details.append(sample.integration);
+    }
+    for (int i = 0; i < team.parts.size(); ++i) {
+        if (!owners.contains(i)) continue;
+        const auto& part = team.parts.at(i);
+        evidence.gaps.append(assessment.partGaps(team, i));
+        evidence.owners << part.name;
+        evidence.details << part.name << QString::number(part.identity) << QString::number(part.testKey())
+                         << QString::number(tests.handoffRevision(part.testKey())) << part.confirmed;
+        if (const auto* receipt = dialog_->history_.find(part.receipt)) {
+            evidence.receipts << part.receipt;
+            evidence.details << receipt->terminal << receipt->decidedAt.toString(Qt::ISODateWithMs);
+            evidence.owners.last().append(QStringLiteral(" · %1 · #%2").arg(receipt->terminal).arg(part.receipt));
+        }
+    }
+    evidence.gaps.removeDuplicates();
+    return evidence;
 }
 
 void AgentHandoffDialog::checkTeam() {

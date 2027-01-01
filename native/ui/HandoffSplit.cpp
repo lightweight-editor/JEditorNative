@@ -1,4 +1,5 @@
 #include "ui/AgentHandoffDialog.h"
+#include "ui/WorkflowLink.h"
 
 #include "core/ReviewComments.h"
 #include "ui/AssignmentReviewDialog.h"
@@ -549,6 +550,7 @@ void AgentHandoffDialog::showTeam(QString tree, int part, int scope, int row, bo
     }
     if (dialog.end) {
         const auto local = team_.localTestNumbers();
+        if (workflow_) workflow_->end();
         team_.finish();
         integration_.reset();
         if (dialog.restore) {
@@ -600,6 +602,7 @@ void AgentHandoffDialog::preparePart(int index, const QString& tree) {
         return;
     }
     draft_ = team_.draft(index);
+    if (workflow_) workflow_->addStop(index);
     activePart_ = index;
     activeRevision_ = team_.revision();
     activeVersion_ = tree;

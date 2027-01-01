@@ -308,7 +308,7 @@ void AgentHandoffDialog::restartEvidence(const Handover& preview) {
     }
 }
 
-void AgentHandoffDialog::acceptHandover(const Handover& preview, const QString& tree) {
+void AgentHandoffDialog::applyHandover(const Handover& preview, const QString& tree) {
     const auto& request = preview.request;
     if (project_ != queue_->project() || request.revision != team_.revision() || !draft_.empty() ||
         preview.evidence != handoverEvidence(request.part, tree) || (unsaved_ && unsaved_())) {

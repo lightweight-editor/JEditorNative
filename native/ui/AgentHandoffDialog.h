@@ -6,6 +6,7 @@
 #include "core/HandoffTeam.h"
 
 #include <QDialog>
+#include <QPointer>
 #include <functional>
 #include <memory>
 
@@ -23,6 +24,8 @@ class AgentMonitor;
 class ReviewCommentStore;
 class TerminalPanel;
 class TestsPanel;
+class WorkflowLink;
+struct WorkflowDelivery;
 struct Coordination;
 struct HandoffTransfer;
 struct IntegrationReport;
@@ -67,6 +70,7 @@ signals:
     void testsRequested();
     void compareRequested();
     void receiptsChanged();
+    void workflowRequested();
 
 private:
     void appendSequenceIssues(QList<CollaborationIssue>& rows) const;
@@ -79,6 +83,7 @@ private:
     };
     friend struct HandoffTransfer;
     friend class HandoffReplies;
+    friend class WorkflowLink;
     bool prepareReturn(HandoffDraft draft, std::function<QString()> changed, std::function<void(int)> pastedCallback,
                        std::function<QString()> checkFiles = {});
     void clarify(const QString& source, const QString& question);
@@ -91,9 +96,11 @@ private:
     void seedSequenceParts(HandoffTeam& plan) const;
     bool sequencesReady(const QString& tree = {}) const;
     void offerDraft(std::optional<Checkpoint> point);
+    void offerValidated(std::optional<Checkpoint> point, std::shared_ptr<WorkflowDelivery> delivery);
     void prepareScopeUpdate(int part);
     void reassignPart(int part, const QString& tree);
     void acceptHandover(const Handover& preview, const QString& tree);
+    void applyHandover(const Handover& preview, const QString& tree);
     void restartEvidence(const Handover& preview);
     QSet<int> unfinished(int part, const QString& tree) const;
     QStringList handoverEvidence(int part, const QString& tree) const;
@@ -108,6 +115,7 @@ private:
     void returnGaps(int row, const QString& tree, bool current);
     void preparePart(int index, const QString& tree);
     void sampleTeam(std::function<void(const QString&, bool)> ready);
+    void sampleSaved(QObject* context, std::function<void(const QString&, bool)> ready);
     void chooseTeamActions(QVBoxLayout* layout);
     void verifyPart(std::optional<Checkpoint> point);
     void verifyPartTree(std::optional<Checkpoint> point);
@@ -154,6 +162,7 @@ private:
     HandoffDraft draft_;
     HandoffHistory history_;
     HandoffTeam team_;
+    QPointer<WorkflowLink> workflow_;
     std::optional<Handover> handover_;
     quint64 activeRevision_ = 0;
     std::optional<AgentSession> requestedTarget_;

@@ -18,6 +18,7 @@
 #include "core/ReviewComments.h"
 #include "core/TerminalKeys.h"
 #include "ui/AgentHandoffDialog.h"
+#include "ui/WorkflowLink.h"
 #include "ui/AgentLimitsView.h"
 #include "ui/AgentMonitor.h"
 #include "ui/AgentPanel.h"
@@ -405,6 +406,73 @@ private slots:
         QVERIFY(!preview->toPlainText().contains("In scope\nsrc/cart/"));
         QVERIFY(draft->findChild<QComboBox*>("handoffRecipient")->currentIndex() < 0);
         draft->reject();
+    }
+
+    void workflowRequiresALivePermitForOnePaste() {
+        Window w;
+        startAgent(w, "assigned");
+        QTRY_VERIFY_WITH_TIMEOUT(!w.agents->agents().isEmpty() && w.agents->canReceive(w.agents->agents().first()), kTimeoutMs);
+        w.find<QToolButton>("agentHandoff")->click();
+        auto* draft = w.window.findChild<je::AgentHandoffDialog*>();
+        QVERIFY(draft);
+        draft->reject();
+        je::WorkflowLink workflow(draft, nullptr);
+        const je::WorkflowDefinition plan{.id = "team", .name = "Team", .steps = {
+            {.id = "cart", .goal = "Change cart", .task = je::WorkflowHandoff{.scope = {"billing.py"}, .criteria = {{"one", "Cart condition"}}}},
+            {.id = "test", .goal = "Test cart", .task = je::WorkflowHandoff{.role = je::PartRole::Test, .scope = {"test.py"},
+                                                                           .criteria = {{"two", "Test condition"}}}}}};
+        QVERIFY(workflow.stage(plan, {"cart", "test"}, {}).isEmpty());
+        je::WorkflowSnapshot sample;
+        workflow.sample(draft, [&](auto value) { sample = value; });
+        QTRY_VERIFY_WITH_TIMEOUT(!sample.tree.isEmpty(), kTimeoutMs);
+        QVERIFY(!workflow.evidence("cart", sample).gaps.isEmpty());
+        QVERIFY(workflow.prepare("cart", sample.tree).isEmpty());
+        auto* recipient = draft->findChild<QComboBox*>("handoffRecipient");
+        auto* paste = draft->findChild<QPushButton*>("handoffCheckpoint");
+        QSignalSpy delivered(draft, &je::AgentHandoffDialog::pasted);
+        int attempts = 0;
+        QList<int> results;
+        je::WorkflowLink::Resume proceed;
+        workflow.reserve = [&](const QString& step, const QString& tree, auto resume) {
+            QCOMPARE(step, QString("cart"));
+            QCOMPARE(tree, sample.tree);
+            ++attempts;
+            proceed = std::move(resume);
+        };
+        auto permit = [&] {
+            auto result = std::make_shared<je::WorkflowDelivery>();
+            result->tree = sample.tree;
+            result->current = [] { return true; };
+            result->finished = [&](int receipt) { results << receipt; };
+            return result;
+        };
+        recipient->setCurrentIndex(0);
+        paste->click();
+        paste->click();
+        QTRY_COMPARE_WITH_TIMEOUT(attempts, 1, kTimeoutMs);
+        QVERIFY(read(w.root + "/assigned.bin").isEmpty());
+        draft->reject();
+        proceed(permit());
+        QCOMPARE(results, QList<int>{0});
+        QVERIFY(read(w.root + "/assigned.bin").isEmpty());
+        QVERIFY(workflow.prepare("cart", sample.tree).isEmpty());
+        recipient->setCurrentIndex(0);
+        paste->click();
+        QTRY_COMPARE_WITH_TIMEOUT(attempts, 2, kTimeoutMs);
+        proceed(permit());
+        QTRY_COMPARE_WITH_TIMEOUT(delivered.size(), 1, kTimeoutMs);
+        QTRY_COMPARE_WITH_TIMEOUT(results.size(), 2, kTimeoutMs);
+        QVERIFY(results.last() > 0);
+        QTRY_VERIFY_WITH_TIMEOUT(read(w.root + "/assigned.bin").contains("Cart condition"), kTimeoutMs);
+        const auto bytes = read(w.root + "/assigned.bin");
+        QVERIFY(!bytes.contains("Test condition"));
+        QVERIFY(!bytes.endsWith('\r'));
+        QCOMPARE(workflow.evidence("cart", sample).receipts, QList<int>{results.last()});
+        QVERIFY(!workflow.evidence("cart", sample).gaps.isEmpty());
+        QVERIFY(workflow.evidence("test", sample).receipts.isEmpty());
+        QVERIFY(workflow.canRetire());
+        workflow.retire();
+        QVERIFY(!workflow.hasStage());
     }
 
     void returningGapsIsOptInAndBoundToTheAssignedAgent() {

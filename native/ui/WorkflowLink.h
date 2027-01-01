@@ -1,0 +1,86 @@
+#pragma once
+
+#include "core/WorkflowAssignments.h"
+
+#include <QObject>
+#include <QPointer>
+#include <functional>
+#include <memory>
+
+namespace je {
+
+class AgentHandoffDialog;
+
+struct WorkflowDelivery {
+    QString tree;
+    std::function<bool()> current;
+    std::function<void(int)> finished;
+    int receipt = 0;
+
+    ~WorkflowDelivery() { if (finished) finished(receipt); }
+};
+
+struct WorkflowSnapshot {
+    QString tree;
+    bool current = false;
+    QStringList integration;
+    QStringList pending;
+    QStringList sources;
+};
+
+struct WorkflowEvidence {
+    QStringList gaps;
+    QStringList details;
+    QList<int> receipts;
+    QStringList owners;
+    bool operator==(const WorkflowEvidence&) const = default;
+};
+
+class WorkflowLink final : public QObject {
+    Q_OBJECT
+
+public:
+    using Resume = std::function<void(std::shared_ptr<WorkflowDelivery>)>;
+    using Reserve = std::function<void(const QString& step, const QString& tree, Resume)>;
+    using TakeOver = std::function<void(const QString& step, const QString& tree, std::function<void(bool)>)>;
+
+    WorkflowLink(AgentHandoffDialog* dialog, QObject* parent);
+    void sample(QObject* context, std::function<void(WorkflowSnapshot)> done);
+    WorkflowEvidence evidence(const QString& id, const WorkflowSnapshot& sample) const;
+    HandoffDraft context() const;
+    QString stage(const WorkflowDefinition& plan, const QStringList& ids, const QString& includeContextFor);
+    QString prepare(const QString& step, const QString& tree);
+    void openPlan(const QString& step);
+    void review(const QString& step, bool tests);
+    void checkIntegration();
+    QStringList steps() const { return assignments_.rows.keys(); }
+    bool linked(const QString& id) const { return assignments_.rows.contains(id); }
+    QStringList issues(const QString& step) const;
+    bool hasStage() const { return !assignments_.rows.isEmpty(); }
+    bool canRetire() const;
+    void retire();
+
+    Reserve reserve;
+    TakeOver takeOver;
+
+signals:
+    void endingStage();
+
+private:
+    friend class AgentHandoffDialog;
+    QString draftStep() const;
+    void end();
+    void addStop(int part);
+    bool confirmReviewer(const QString& step, const QString& terminal, const QString& agent) const;
+    void record(const QString& step, int receipt);
+
+    QPointer<AgentHandoffDialog> dialog_;
+    WorkflowAssignments assignments_;
+    QMap<int, QString> receipts_;
+    QString stopOwner_;
+    QList<HandoffItem> stopItems_;
+    std::function<bool()> currentStop_;
+    QSet<QString> authors_;
+};
+
+}  // namespace je

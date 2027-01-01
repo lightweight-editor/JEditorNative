@@ -1,4 +1,5 @@
 #include "ui/AgentHandoffDialog.h"
+#include "ui/WorkflowLink.h"
 
 #include "core/PtyProcess.h"
 #include "core/ReviewComments.h"
@@ -259,6 +260,12 @@ void AgentHandoffDialog::createActions(QVBoxLayout* layout) {
     compare_ = button(tr("Compare again…"), QStringLiteral("handoffCompare"));
     compare_->hide();
     row->addWidget(terms);
+    auto* workflows = button(tr("Use workflow…"), QStringLiteral("handoffWorkflow"));
+    row->addWidget(workflows);
+    connect(workflows, &QPushButton::clicked, this, [this] {
+        reject();
+        emit workflowRequested();
+    });
     row->addWidget(compare_);
     connect(terms, &QPushButton::clicked, this, &AgentHandoffDialog::editTerms);
     connect(compare_, &QPushButton::clicked, this, [this] { reject(); emit compareRequested(); });
@@ -542,7 +549,7 @@ void AgentHandoffDialog::verifySource(std::optional<Checkpoint> point) {
     });
 }
 
-void AgentHandoffDialog::offerDraft(std::optional<Checkpoint> point) {
+void AgentHandoffDialog::offerValidated(std::optional<Checkpoint> point, std::shared_ptr<WorkflowDelivery> delivery) {
     if (!problem().isEmpty() || recipient_->currentIndex() < 0 || draft_.preview().isEmpty() ||
         requestedTarget_ != targets_.at(recipient_->currentIndex())) {
         notice_ = tr("Nothing pasted. Refresh and check the recipient.");
@@ -554,10 +561,10 @@ void AgentHandoffDialog::offerDraft(std::optional<Checkpoint> point) {
     const bool trial = std::any_of(draft_.items.cbegin(), draft_.items.cend(), [](const auto& item) {
         return item.included && item.sequenceSession;
     });
-    const bool guarded = activePart_ >= 0 || gapsUnchanged_ || replyGuard_;
-    const auto tree = guarded ? activeVersion_ : teamTree_;
+    const bool guarded = delivery || activePart_ >= 0 || gapsUnchanged_ || replyGuard_;
+    const auto tree = delivery ? delivery->tree : guarded ? activeVersion_ : teamTree_;
     const auto text = draft_.preview();
-    const auto deliver = [this, guard = QPointer(this), generation = generation_, target, terminal, point, trial, tree, text] {
+    const auto deliver = [this, guard = QPointer(this), generation = generation_, target, terminal, point, trial, tree, text, delivery] {
         if (!guard || generation != generation_ || !isVisible()) {
             return;
         }
@@ -574,13 +581,15 @@ void AgentHandoffDialog::offerDraft(std::optional<Checkpoint> point) {
         if (project_ != queue_->project() || !problem().isEmpty() || draft_.preview() != text ||
             !terminal || terminals_->terminalNamed(target.terminal) != terminal ||
             recipient_->currentIndex() < 0 || targets_.at(recipient_->currentIndex()) != target ||
-            !eligibleReviewer(target) || !monitor_->canReceive(target) || !terminal->offerText(text)) {
+            !eligibleReviewer(target) || !monitor_->canReceive(target) || (delivery && !delivery->current()) ||
+            !terminal->offerText(text)) {
             notice_ = tr("Nothing pasted. Refresh and check the recipient.");
             recipient_->setCurrentIndex(-1);
             setBusy(false);
             return;
         }
         recordPaste(target, point);
+        if (delivery) delivery->receipt = history_.current()->number;
         if (onDelivery_) {
             onDelivery_(history_.current()->number);
         }

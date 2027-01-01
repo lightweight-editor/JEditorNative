@@ -384,6 +384,11 @@ copy of an empty `HandoffTeam`. The original item rows bind steps to their curre
 after a partial transfer. Only the chosen recipient gets the selected draft context. Cross-window
 drafts use a fresh `HandoffPackage` with optional `SequencePackage` orders and have no local receipt.
 
+`ui/WorkflowLink` ties a stage to the existing handoff dialog. A linked paste waits for the workflow
+session and rechecks the draft, tree, recipient and turn at delivery. The callback records the actual
+local receipt. `HandoffIntegration` samples checkpoints off the UI thread and uses the same per-owner
+and per-item assessment for the workflow and the existing work plan.
+
 **Agent state.** The files in `<config>/agents/`, one per agent, are the only source: every window and process reads the same ones.
 Two writers exist. The agent's own hooks run `JEditorMcp --agent-event NAME`, which reads the event from stdin, prints nothing and
 always succeeds, so that it can never stop the agent. `core/TerminalAgent` guesses from the title, OSC 9/777, the bell and Enter for
