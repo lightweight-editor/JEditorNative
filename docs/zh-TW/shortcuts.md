@@ -115,6 +115,10 @@ nav_order: 16
 
 | 按鍵 | 動作 |
 | --- | --- |
+| `空白鍵` | 在[匯入清單](workflow-import.md)勾選或取消勾選目前項目 |
+| `Alt+↑` 或 `Alt+↓` | 在流程編輯器調整顯示順序，前置關係維持不變 |
+| `Enter` 或 `Return` | 開啟[目前執行](agent-workflows.md)中選取的步驟 |
+| `Alt+←` | 在窄版流程視窗回到步驟清單 |
 | `Ctrl+Alt+Shift+A` | [下一個在等你的代理](collaboration-ai.md#到下一個在等你的代理) |
 | `Ctrl+Alt+Shift+K` | [審查修改](review.md) |
 | `H`／`Shift+H` | 審查時跳到下一則／上一則[提示](review.md#看提示) |

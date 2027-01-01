@@ -26,12 +26,12 @@ The saved version follows the project checkpoint. The editor also compares the e
 
 ## Reproduce the refund failure
 
-Use the [three-worktree exercise](collaboration-ai.md#practice-with-three-worktrees) and the [refund workflow](https://github.com/lightweight-editor/JEditorNative/blob/dev/plans/agent-workflows/refund.workflow.yaml). In the integration project, bind `refund-tests` to local pytest with `test_order.py` as its target. Preview and confirm each action below.
+Use the [three-worktree exercise](collaboration-ai.md#practice-with-three-worktrees) and the [refund workflow](https://github.com/lightweight-editor/JEditorNative/blob/dev/plans/agent-workflows/refund.workflow.yaml). Open the original `integration` project. Select `reproduce` and bind `refund-tests` to local pytest with `test_order.py` as its target. Preview and confirm each action below.
 
 1. **Match nodes with a full local run** collects a report before the handoff. A failure is expected. The editor finds each requested node in this report. It preserves duplicate occurrences and the target position.
 2. **Run target alone** and **Run target first** are optional comparisons. Both should pass in this exercise.
 3. **Record failure before the fix** runs `test_currency` followed by `test_refund[demo-17]`. Verify the recorded failure is at the refund step. Keep the Tests tab and the [trial](run-debug-test.md#reproduce-a-failure-in-order) available.
-4. Complete the handoffs and integration review. Save the changes to `billing.py` and `test_order.py`. Choose **Rerun the original order**, then **Run full configuration**. Expect two passing cases in the ordered trial and three in the full configuration.
+4. Complete the handoffs and integration review. Save the changes to `billing.py` and `test_order.py`. Choose **Rerun the original order**, then **Run full configuration**. Expect two passing cases in the ordered trial and three in the full configuration. If you kept the optional `test_local`, the full run has four cases.
 5. Read the changes to the test file and inspect any counterexample. Choose **Confirm review**. The workflow can now check the evidence during final acceptance. A person still makes the acceptance decision.
 
 ## Resume or repeat a check

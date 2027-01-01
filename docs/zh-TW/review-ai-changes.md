@@ -26,6 +26,7 @@ python exe/agent_rehearsal.py ../shipping-practice --shipping
 3. 把 `total > FREE_AT` 改回 `total >= FREE_AT`，移除測試檔裡用不到的 `import pytest`，存檔並重跑。確認看到 `3 passed`。
 
 要練習多人接手，接著試試[退款案例](collaboration-ai.md#用三棵工作樹練習接手)。
+若要一路追蹤兩份分工到驗收，可以[匯入退款流程](agent-workflows.md#把兩份修改帶回整合視窗)。
 
 ## 找回被刪掉的測試
 

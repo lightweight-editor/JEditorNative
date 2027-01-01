@@ -57,6 +57,7 @@ position when you next open them.
 
 The others are in **View › Tool Windows** and in the **Tools** menu. The robot icon on the right opens
 [Agents](collaboration-ai.md#control-agents-and-see-what-they-use).
+Choose **Workflows** in Agents or **Tools › Agent Workflows…** to [preview a template or resume a run](agent-workflows.md).
 
 | To | Press |
 | --- | --- |

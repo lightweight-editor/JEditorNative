@@ -119,6 +119,11 @@ page, with the same keys. **Run › JavaScript › Node.js Interpreter…** choo
   Only exact node IDs from its local results qualify. Choose **Add tests**, repeat for other sources, then run
   **Rerun Handoff Tests**. Only the destination run counts.
 
+To [build a workflow](agent-workflows.md#start-from-a-draft) from these failures, choose **Use workflow…** in the handoff draft,
+then **From draft…**. Bind the proposed `tests` slot to a full local configuration.
+For an order-dependent failure, follow the [refund walkthrough](workflow-checks.md#reproduce-the-refund-failure)
+to record the failing order before the fix and rerun it after saving.
+
 ### Verify a fix case by case
 
 - In the handoff results, use **Errors only** to find setup and execution errors. A later pass after an error

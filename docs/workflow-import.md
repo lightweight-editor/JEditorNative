@@ -11,7 +11,33 @@ Use the workflow library in **Agents** to import a file or start a blank draft. 
 choose **Add sources…** to combine selected items with your work. Opening a project never searches for
 these files. Importing and previewing do not run programs, contact agents or change project files.
 
+## Preview a checklist without an agent
+
+Open a project, then choose **Tools › Agent Workflows… › Templates › Import…**.
+Choose **Paste text…**, select **Markdown**, paste the two lines below and confirm.
+
+```markdown
+- [x] Check the refund currency
+- [ ] Review the test for two customers
+```
+
+1. Choose **Select available items**. Leave **Chain list items in the order selected** checked.
+   Select the second row to see the source line, the proposed manual step and its prerequisite.
+2. Choose **Continue to editor**. Use `refund-check` as the ID and `Refund review` as the name.
+3. Choose **Review definition**. The preview shows two stages. The first step still needs verification, even though
+   its source box was checked. The second waits for the first.
+4. Choose **Cancel** to discard the draft. To keep it, choose **Use definition** and confirm the save.
+   **Preview run** lets you inspect the saved template before starting a run.
+
+| Select both lines | Check the two stages |
+| --- | --- |
+| [![The second item depends on the currency check](assets/images/workflow-import-en.png)](assets/images/workflow-import-en.png) | [![The definition preview shows the two stages and JSON](assets/images/workflow-preview-en.png)](assets/images/workflow-preview-en.png) |
+
 ## Try a complete workflow
+
+The files below are in `plans/agent-workflows/` in the source tree. If you use a packaged editor,
+save the raw JSON or YAML file from the link. The goals and criteria in these examples are in Traditional Chinese.
+You can edit the wording before saving. Keep the step IDs if you want to follow the [walkthrough](agent-workflows.md).
 
 1. Choose **Open files…** and open [review.workflow.json](https://github.com/lightweight-editor/JEditorNative/blob/dev/plans/agent-workflows/review.workflow.json).
 2. Select a row to see the original line, its destination and any conversion notes. Choose
@@ -26,6 +52,46 @@ these files. Importing and previewing do not run programs, contact agents or cha
 To see two independent handoffs followed by integration and ordered tests, open
 [refund.workflow.yaml](https://github.com/lightweight-editor/JEditorNative/blob/dev/plans/agent-workflows/refund.workflow.yaml). The preview shows work that could
 proceed together. You still select each recipient, local configuration and action.
+
+## Write a reusable template
+
+Save this as `review-and-test.workflow.yaml` or choose **Paste text…** and select **YAML**.
+The first step is a manual review. The second asks for a full test run on this computer.
+
+<!-- {% raw %} -->
+
+```yaml
+format: jeditor-workflow/1
+id: review-and-test
+name: Review and test a change
+inputs:
+  - id: focus
+    label: "Which scenario should we check?"
+steps:
+  - id: review
+    kind: manual
+    goal: "Review the saved changes for {{input.focus}}."
+  - id: tests
+    kind: check
+    needs: [review]
+    goal: "Run the full test suite."
+    mode: full
+    slot: project-tests
+```
+
+<!-- {% endraw %} -->
+
+Select both steps, review the definition and save it. In **Preview run**, enter a scenario for `focus`.
+Check the expanded goal. Bind `project-tests` to a [local test configuration](workflow-checks.md).
+When you start the run, `tests` waits for you to verify `review`. Starting the test requires a separate confirmation.
+
+- Give each step a unique ID. Start with a lowercase letter and use up to 48 lowercase letters, digits and hyphens.
+- Put prerequisite IDs in `needs`. Every listed step must exist and finish first. Circular dependencies are rejected.
+- To delegate a task, use a [handoff](https://github.com/lightweight-editor/JEditorNative/blob/dev/plans/agent-workflows/review.workflow.json) with `role` (`fix`, `test` or `review`), project-relative `scope` and `criteria`. Each criterion needs an `id` and `text`.
+- For a [check in a particular order](https://github.com/lightweight-editor/JEditorNative/blob/dev/plans/agent-workflows/refund.workflow.yaml), use `mode: ordered`, list full pytest nodes in `order` and identify the failing position with `target`, starting at 1.
+
+The same fields work in JSON. Use the [JSON Schema](https://github.com/lightweight-editor/JEditorNative/blob/dev/plans/agent-workflows/workflow-v1.schema.json) to check the shape.
+The editor also checks IDs, references and project paths. Exporting a template writes UTF-8 JSON.
 
 ## Select only what belongs in the draft
 
@@ -79,7 +145,7 @@ The two checks can now start independently after review.
 - Use project-relative paths such as `src/` and `!src/config.py`. A trailing slash marks a directory.
   An initial `!` protects a path. Quote protected paths in YAML. Links and paths outside the project
   are rejected. A missing path can describe planned work.
-- Only goals and criteria may reference a declared `{{input.id}}`. Renaming an input updates its
+- Only goals and criteria may reference a declared <code>&#123;&#123;input.id&#125;&#125;</code>. Renaming an input updates its
   references. Changing or removing a declaration cannot leave unresolved references in a saved definition.
 - A common slot ID shares a local configuration. Ordered checks take one full pytest node per line.
   Preserve repeated nodes and select the target by its position, starting at 1.

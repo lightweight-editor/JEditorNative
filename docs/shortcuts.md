@@ -115,6 +115,10 @@ macOS, press `Cmd` for `Ctrl`.
 
 | Keys | Action |
 | --- | --- |
+| `Space` | Select or clear the highlighted item in the [workflow import list](workflow-import.md) |
+| `Alt+Up` or `Alt+Down` | Change the display order in the workflow editor. Prerequisites stay the same. |
+| `Enter` or `Return` | Open the selected step in [Current run](agent-workflows.md) |
+| `Alt+Left` | Return to the step list in a narrow workflow window |
 | `Ctrl+Alt+Shift+A` | [Next agent that needs you](collaboration-ai.md#go-to-the-next-agent-that-needs-you) |
 | `Ctrl+Alt+Shift+K` | [Review changes](review.md) |
 | `H` / `Shift+H` | Next / previous [hint in Review](review.md#look-at-the-hints) |

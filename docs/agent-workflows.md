@@ -9,6 +9,26 @@ nav_order: 14.1
 
 Open **Agents › Workflows** or **Tools › Agent Workflows…**. If you already have review comments or failed tests, choose **Use workflow…** in Review or in the handoff draft. A template describes reusable work. Each run has its own progress. You choose a recipient and confirm the draft before any text reaches a terminal. You can still read and edit it there before pressing Enter.
 
+## Pick a starting point
+
+| What you have | Where to start |
+| --- | --- |
+| A checklist and no agent session | [Paste two Markdown items](workflow-import.md#preview-a-checklist-without-an-agent). You can stop at the preview. |
+| A review comment or a failed test | [Choose the review items](review.md#hand-your-comments-back) or [add failures to a draft](run-debug-test.md#test). Choose **Use workflow…** and [start from the draft](#start-from-a-draft). |
+| A template you want to keep in Git | [Write a YAML template](workflow-import.md#write-a-reusable-template) and bind its checks on each computer. |
+| A project with its own instructions and checks | [Combine sources](workflow-import.md#combine-a-checklist-instructions-and-tests). Assign each check to a local configuration before running it. |
+| A saved run | [Reopen it in History](#change-owners-pause-or-reopen). The last attempt may need your attention. |
+
+For the refund examples, create the [practice worktrees](collaboration-ai.md#practice-with-three-worktrees).
+Open `integration` as the project and create a [local pytest configuration](run-debug-test.md#run-configurations)
+for `test_order.py`. Choose the starting point that fits the exercise.
+
+- **Independent review** works on a saved fix. In the default exercise, bring both edits to `billing.py`
+  from `cache` into `integration` and save. The two original tests should now pass. The reviewer leaves the files unchanged.
+- **Two assignments** start in a fresh `integration` tree. [Reproduce the failure](workflow-checks.md#reproduce-the-refund-failure)
+  before bringing in any changes. Use `--for-agents` when creating the exercise if you want the two agents
+  to write their own changes.
+
 ## Start with an independent review
 
 1. Choose **Templates › Import…** and open [the refund review](https://github.com/lightweight-editor/JEditorNative/blob/dev/plans/agent-workflows/review.workflow.json). Select the items to include, continue to the editor and review the definition. You can also choose **New…**, start **From draft…**, or [combine instructions, checklists and existing tests](workflow-import.md).
@@ -18,6 +38,11 @@ Open **Agents › Workflows** or **Tools › Agent Workflows…**. If you alread
 5. Verify the receipt, open comments and current version. Confirm prerequisites in the work plan where required. Check each requirement you have verified. Once `tests` becomes available, preview and start the full check. When all steps are verified, choose **Accept this version…**. Acceptance rechecks the evidence. Committing, pushing and publishing are separate actions.
 
 In **Current run**, select a step with the arrow keys and use Tab to move between controls. Press Return or Enter to open the selected step. In a narrow window, Alt+Left takes you back to the list. You can also use **Details** and **Back**. **Requirements** shows missing evidence. **Attempts** shows times, results, versions and IDs. Use **Actions** for other ways to proceed. A step waits for every prerequisite. Ordered tests also support recording a failure before work begins.
+
+## Start from a draft
+
+Choose **Use workflow…** in Review or the handoff draft. Select **From draft…** to turn the selected work
+into a reusable definition. If you are already working on one assignment or a reply, finish or clear that draft first.
 
 **From draft…** proposes an independent review when the draft has no explicit edit scope. Check the suggested project paths and fill in missing ones. Selected failures add a full check after the handoff. Bind the `tests` slot before starting. The reusable template includes the goal and criteria you choose to save. Remove private details before sharing it. Selected excerpts and failure output stay in the draft.
 
@@ -55,4 +80,8 @@ If a source changes before acceptance, refresh the comparison and review the aff
 | A specific handoff | **Share handoff draft…** may include expanded goals, criteria and test nodes. Remove sensitive text and decide who can access the files. |
 | Status of a single step | [Share over MCP](collaboration-ai.md#share-one-workflow-step) exposes only the selected summary. All MCP clients that can read the project and use the same settings can see it. Close the sharing window to revoke access. Client reports cannot approve work. |
 
-Choose **Team folder…** to read a shared template. When importing the same ID again, compare incoming changes with your edits and the common base when available. **Compare or restore…** lets you revisit an earlier version. Existing runs keep their original version. Personal templates, source summaries and run records live under `workflows` in the local settings directory. Progress records exclude input values, terminal contents and debugger values.
+Choose **Team folder…** and select the folder that directly contains the definitions. The list includes files ending in
+`.workflow.json`, `.workflow.yml` or `.workflow.yaml`. It skips symbolic links and subfolders.
+Use **Import…** for a checklist or a file with a different name.
+
+When importing the same ID again, compare incoming changes with your edits and the common base when available. **Compare or restore…** lets you revisit an earlier version. Existing runs keep their original version. Personal templates, source summaries and run records live under `workflows` in the local settings directory. Progress records exclude input values, terminal contents and debugger values.

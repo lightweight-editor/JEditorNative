@@ -49,7 +49,10 @@ Prefer to learn by doing? **Help › Learn IDE Features** opens five short lesso
 | Work on a server over SSH or in a container | [Remote work](remote.md) |
 | Program a Raspberry Pi, a Pico or an ESP32 | [Embedded boards](embedded.md) |
 | Edit together, or ask an AI assistant | [Collaboration and AI](collaboration-ai.md) |
-| Import your own workflow, assign steps and verify the results | [Agent workflows](agent-workflows.md) |
+| Start with a checklist, project instructions or CI steps | [Import a workflow](workflow-import.md) |
+| Hand off work, check replies and resume after an interruption | [Agent workflows](agent-workflows.md) |
+| Verify a fix with a local program, a full test run or an ordered rerun | [Workflow checks](workflow-checks.md) |
+| Give a client access to saved files or share a step with an agent | [Headless MCP](collaboration-ai.md#run-mcp-without-the-editor) · [Tool permissions](mcp-tools.md) · [Share a step](collaboration-ai.md#share-one-workflow-step) |
 | Change themes, keys, language or plugins | [Customize](customize.md) |
 | Fix something that does not work | [Troubleshooting](troubleshooting.md) |
 | Build the editor or contribute | [Build from source](building.md) |

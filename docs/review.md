@@ -129,6 +129,8 @@ is written to your repository. Give them to the agent in one of these ways:
   When no agent is running there, the editor offers to start one with your comments as its task.
 - `Shift+C` copies them.
 - Check open comments and choose **Add to Handoff Draft** to combine them with selected failures.
+- To [reuse the review as a workflow](agent-workflows.md#start-from-a-draft), choose **Use workflow…** and then **From draft…**.
+  Check the selected comments and proposed paths. With no checked comments, the editor suggests the current file.
 - An agent connected through the [MCP server](collaboration-ai.md#mcp-server) can read them itself and report each one when it is
   done.
 

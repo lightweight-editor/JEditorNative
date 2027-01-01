@@ -27,12 +27,12 @@ nav_order: 14.3
 
 ## 重現退款失敗
 
-搭配[三棵工作樹練習](collaboration-ai.md#用三棵工作樹練習接手)和[退款流程](https://github.com/lightweight-editor/JEditorNative/blob/dev/plans/agent-workflows/refund.workflow.yaml)。在整合專案將 `refund-tests` 配對至目標為 `test_order.py` 的本機 pytest 組態。下列每個動作都要分別預覽、確認。
+搭配[三棵工作樹練習](collaboration-ai.md#用三棵工作樹練習接手)和[退款流程](https://github.com/lightweight-editor/JEditorNative/blob/dev/plans/agent-workflows/refund.workflow.yaml)。開啟尚未修改的 `integration` 專案，選取 `reproduce`，將 `refund-tests` 配對至目標為 `test_order.py` 的本機 pytest 組態。下列每個動作都要分別預覽、確認。
 
 1. 交辦前選「執行完整本機組態以配對節點」。當中預期會有失敗。編輯器會從這份報告找出指定的每個節點，保留重複出現的次數和目標位置。
 2. 可選「只跑目標案例」和「先跑目標案例」作為對照。在這份練習裡，兩種跑法都會通過。
 3. 選「記錄修正前的失敗」，先跑 `test_currency`，再跑 `test_refund[demo-17]`。核對失敗位置是否在退款案例。請保留「測試」分頁和[順序試跑紀錄](run-debug-test.md#重現與執行順序有關的失敗)。
-4. 完成交辦及整合審查，將 `billing.py` 和 `test_order.py` 的修改存檔。選「依原順序重跑」，再選「執行完整組態」。預期原順序通過兩案，完整組態通過三案。
+4. 完成交辦及整合審查，將 `billing.py` 和 `test_order.py` 的修改存檔。選「依原順序重跑」，再選「執行完整組態」。預期原順序通過兩案，完整組態通過三案。若保留練習中選用的 `test_local`，完整組態會有四案。
 5. 檢查測試檔的修改及任何反例，再按「確認複核」。最終驗收時會再次核對證據，由人決定是否接受。
 
 ## 繼續或重做檢查

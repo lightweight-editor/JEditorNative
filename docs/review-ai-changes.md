@@ -27,6 +27,7 @@ This exercise uses one local repository. You can work through it without an agen
 3. Change `total > FREE_AT` back to `total >= FREE_AT`. Remove the unused `import pytest` in the test file, save and run again. Check for `3 passed`.
 
 For a handoff across worktrees, try the [refund example](collaboration-ai.md#practice-with-three-worktrees).
+To track both assignments through acceptance, [import the refund workflow](agent-workflows.md#bring-two-changes-back-to-the-integration-window).
 
 ## Restore a deleted test
 
