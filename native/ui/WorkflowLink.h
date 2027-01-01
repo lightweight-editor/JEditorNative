@@ -52,13 +52,18 @@ public:
     QString prepare(const QString& step, const QString& tree);
     void openPlan(const QString& step);
     void review(const QString& step, bool tests);
+    void requestChanges(const QString& step);
+    bool canTakeLocally(const QString& step) const;
+    bool takeLocally(const QString& step);
     void checkIntegration();
     QStringList steps() const { return assignments_.rows.keys(); }
     bool linked(const QString& id) const { return assignments_.rows.contains(id); }
     QStringList issues(const QString& step) const;
+    QString prepareExport(WorkflowStep& step, const QString& tree) const;
     bool hasStage() const { return !assignments_.rows.isEmpty(); }
     bool canRetire() const;
     void retire();
+    void resetAuthors() { authors_.clear(); }
 
     Reserve reserve;
     TakeOver takeOver;

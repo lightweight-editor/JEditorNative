@@ -56,6 +56,7 @@ struct WorkflowRun {
     WorkflowStatus status = WorkflowStatus::Active;
     QString acceptedTree;
     QList<WorkflowAttempt> attempts;
+    QString initialTree;
 
     static WorkflowRun start(const QString& project, const WorkflowDefinition& plan, const QByteArray& digest);
     WorkflowBoard inspect(const WorkflowDefinition& plan, const WorkflowSample& sample) const;

@@ -16,8 +16,10 @@
 #include "core/PriceUpdates.h"
 #include "core/Settings.h"
 #include "core/ReviewComments.h"
+#include "core/WorkflowLibrary.h"
 #include "core/TerminalKeys.h"
 #include "ui/AgentHandoffDialog.h"
+#include "ui/AgentWorkflows.h"
 #include "ui/WorkflowLink.h"
 #include "ui/AgentLimitsView.h"
 #include "ui/AgentMonitor.h"
@@ -406,6 +408,67 @@ private slots:
         QVERIFY(!preview->toPlainText().contains("In scope\nsrc/cart/"));
         QVERIFY(draft->findChild<QComboBox*>("handoffRecipient")->currentIndex() < 0);
         draft->reject();
+    }
+
+    void workflowFromTheToolbarRecordsAnActualPaste() {
+        Window w;
+        QVERIFY(!w.window.findChild<je::AgentWorkflows*>());
+        startAgent(w, "workflow-recipient");
+        QTRY_VERIFY_WITH_TIMEOUT(!w.agents->agents().isEmpty() && w.agents->canReceive(w.agents->agents().first()), kTimeoutMs);
+        const je::WorkflowDefinition plan{.id = "panel-paste", .name = "Panel paste", .steps = {
+            {.id = "cart", .goal = "Change cart",
+             .task = je::WorkflowHandoff{.scope = {"billing.py"}, .criteria = {{"one", "Cart condition"}}}}}};
+        je::WorkflowLibrary library{je::configDirectory()};
+        const auto saved = library.current(plan.id);
+        QVERIFY(library.save(plan, saved.revision).isEmpty());
+        w.find<QToolButton>("agentWorkflows")->click();
+        auto* board = w.window.findChild<je::AgentWorkflows*>();
+        auto* draft = w.window.findChild<je::AgentHandoffDialog*>();
+        QVERIFY(board && draft && board->isVisible());
+        auto* use = board->findChild<QPushButton*>("workflowUse");
+        QTRY_VERIFY_WITH_TIMEOUT(use->isEnabled(), kTimeoutMs);
+        use->click();
+        auto* session = board->findChild<je::WorkflowSession*>();
+        auto* primary = board->findChild<QPushButton*>("workflowPrimary");
+        QVERIFY(!session->active());
+        QTimer consent;
+        connect(&consent, &QTimer::timeout, board, [&] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                consent.stop();
+                box->button(QMessageBox::Ok)->click();
+            }
+        });
+        consent.start(10);
+        primary->click();
+        QTRY_VERIFY_WITH_TIMEOUT(session->active() && primary->isEnabled(), kTimeoutMs);
+        QCOMPARE(session->run().workflow, plan.id);
+        QTimer::singleShot(0, board, [] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog || dialog->objectName() != "workflowChooseStage") return;
+            dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        });
+        primary->click();
+        QTRY_VERIFY_WITH_TIMEOUT(draft->isVisible(), kTimeoutMs);
+        QVERIFY(session->run().attempts.isEmpty());
+        draft->findChild<QComboBox*>("handoffRecipient")->setCurrentIndex(0);
+        QSignalSpy delivered(draft, &je::AgentHandoffDialog::pasted);
+        auto* paste = draft->findChild<QPushButton*>("handoffCheckpoint");
+        QTRY_VERIFY(paste->isEnabled());
+        const auto log = w.root + "/workflow-recipient.bin";
+        QVERIFY(read(log).isEmpty());
+        paste->click();
+        paste->click();
+        QTRY_COMPARE_WITH_TIMEOUT(delivered.size(), 1, kTimeoutMs);
+        QTRY_VERIFY_WITH_TIMEOUT(!session->busy() && !session->run().pending(), kTimeoutMs);
+        QCOMPARE(session->run().attempts.size(), 1);
+        const auto& attempt = session->run().attempts.first();
+        QCOMPARE(attempt.step, QString("cart"));
+        QCOMPARE(attempt.result.outcome, je::WorkflowOutcome::Pasted);
+        QVERIFY(attempt.result.receipt > 0);
+        QTRY_VERIFY_WITH_TIMEOUT(read(log).contains("Cart condition"), kTimeoutMs);
+        QCOMPARE(read(log).count("Cart condition"), 1);
+        QVERIFY(!read(log).endsWith('\r'));
+        QVERIFY(!board->findChild<QPushButton*>("workflowAccept")->isEnabled());
     }
 
     void workflowRequiresALivePermitForOnePaste() {

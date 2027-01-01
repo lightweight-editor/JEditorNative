@@ -67,7 +67,7 @@ bool validHeader(const WorkflowRun& run) {
     static const QRegularExpression key(QStringLiteral(R"(\A[a-z][a-z0-9-]{0,47}\z)"));
     const bool accepted = run.status == WorkflowStatus::Accepted;
     return validUuid(run.id) && key.match(run.workflow).hasMatch() && project.match(run.project).hasMatch() &&
-           run.digest.size() == 32 && run.created.isValid() &&
+           run.digest.size() == 32 && run.created.isValid() && handoffFormat::validTree(run.initialTree) &&
            accepted == !run.acceptedTree.isEmpty() && handoffFormat::validTree(run.acceptedTree);
 }
 
@@ -86,9 +86,10 @@ std::optional<QByteArray> read(const QString& path) {
 QByteArray encodeWorkflowRun(const WorkflowRun& run) {
     QJsonArray attempts;
     for (const auto& item : run.attempts) attempts.append(encodeAttempt(item));
-    const QJsonObject object{{"format", kFormat}, {"id", run.id}, {"project", run.project}, {"workflow", run.workflow},
-                             {"version", QString::fromLatin1(run.digest.toHex())}, {"created", timeText(run.created)},
-                             {"state", static_cast<int>(run.status)}, {"accepted", run.acceptedTree}, {"attempts", attempts}};
+    QJsonObject object{{"format", kFormat}, {"id", run.id}, {"project", run.project}, {"workflow", run.workflow},
+                       {"version", QString::fromLatin1(run.digest.toHex())}, {"created", timeText(run.created)},
+                       {"state", static_cast<int>(run.status)}, {"accepted", run.acceptedTree}, {"attempts", attempts}};
+    if (!run.initialTree.isEmpty()) object.insert("initial", run.initialTree);
     return QJsonDocument(object).toJson(QJsonDocument::Compact);
 }
 
@@ -102,7 +103,7 @@ std::optional<WorkflowRun> decodeWorkflowRun(const QByteArray& data) {
     WorkflowRun run{obj.value("id").toString(), obj.value("project").toString(), obj.value("workflow").toString(),
                     QByteArray::fromHex(obj.value("version").toString().toLatin1()),
                     QDateTime::fromString(obj.value("created").toString(), Qt::ISODateWithMs),
-                    static_cast<WorkflowStatus>(state), obj.value("accepted").toString(), {}};
+                    static_cast<WorkflowStatus>(state), obj.value("accepted").toString(), {}, obj.value("initial").toString()};
     if (!validHeader(run)) return {};
     QSet<QString> keys, pending;
     for (const auto& value : items) {

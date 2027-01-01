@@ -38,8 +38,11 @@ bool WorkflowSession::authorized(const QString& run, const QString& attempt) con
     return active() && run == run_.id && permits_.contains(attempt);
 }
 
-void WorkflowSession::create(const WorkflowDefinition& plan, const QByteArray& digest, Done done) {
-    load(WorkflowRun::start(project_, plan, digest), true, std::move(done));
+void WorkflowSession::create(const WorkflowDefinition& plan, const QByteArray& digest, const QString& tree, Done done) {
+    if (tree.isEmpty() || !handoffFormat::validTree(tree)) return done(false);
+    auto run = WorkflowRun::start(project_, plan, digest);
+    run.initialTree = tree;
+    load(std::move(run), true, std::move(done));
 }
 
 void WorkflowSession::open(const QString& id, Done done) {

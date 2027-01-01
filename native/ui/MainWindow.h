@@ -59,6 +59,7 @@ struct ListedAgent;
 struct PastConversation;
 class AgentPanel;
 class AgentHandoffDialog;
+class AgentWorkflows;
 struct AgentSession;
 struct CrowdedFolder;
 struct AgentRequest;
@@ -427,6 +428,7 @@ private:
     QToolButton* mcpStatus_ = nullptr;
     AgentMonitor* agents_ = nullptr;
     AgentHandoffDialog* handoff_ = nullptr;
+    AgentWorkflows* workflows_ = nullptr;
     AgentWatch* agentWatch_ = nullptr;
     AgentLimitWatch* agentLimits_ = nullptr;
     AgentLimitStrip* agentLimitStrip_ = nullptr;
@@ -547,6 +549,7 @@ private:
     /// 代理工具視窗：操控代理與看用量 / The Agents tool window, to control agents and see what they used.
     void showAgentPanel();
     AgentHandoffDialog* handoffDialog();
+    void showAgentWorkflows();
     /// 第一次開專案時打開代理視窗，除非上次離開時是關著的 / Opens the Agents window with the first project, unless it was closed when the editor ended.
     void openAgentPanelAtStart();
     void rememberAgentPanel() const;

@@ -115,6 +115,12 @@ ReviewPanel* MainWindow::reviewPanel() {
         }
     });
     connect(review_, &ReviewPanel::draftRequested, this, [this](const QList<int>& ids) { handoffDialog()->addComments(ids); });
+    connect(review_, &ReviewPanel::workflowRequested, this, [this](const QList<int>& ids) {
+        const auto& files = review_->review().files;
+        const auto index = review_->currentFile();
+        const auto path = ids.isEmpty() && index >= 0 && index < files.size() ? files.at(index).change.path : QString();
+        handoffDialog()->useWorkflow(ids, path);
+    });
     connect(coveragePanel_, &CoveragePanel::selectionChanged, review_, &ReviewPanel::coverageChanged);
     toolWindows_->addPanel(QStringLiteral("review"), review_, tr("Review"));
     connect(review_, &ReviewPanel::message, this, [this](const QString& text) { statusBar()->showMessage(text, kMessageMs); });

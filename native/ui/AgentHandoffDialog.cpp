@@ -314,6 +314,18 @@ void AgentHandoffDialog::includeComments(const QList<int>& ids) {
     }
 }
 
+void AgentHandoffDialog::useWorkflow(const QList<int>& ids, const QString& path) {
+    if (activePart_ >= 0 || replyGuard_ || gapsUnchanged_) {
+        notice_ = tr("Clear the prepared part before adding items.");
+        edit();
+        return;
+    }
+    includeComments(ids);
+    if (!path.isEmpty() && handoffFormat::safePath(path))
+        draft_.items.append({HandoffItem::Kind::Path, tr("Review this file"), path});
+    emit workflowRequested();
+}
+
 void AgentHandoffDialog::addFailures(int session, const QList<TestCaseResult>& failures) {
     if (activePart_ >= 0 || replyGuard_ || gapsUnchanged_) {
         notice_ = tr("Clear the prepared part before adding items.");

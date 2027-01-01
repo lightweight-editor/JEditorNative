@@ -272,6 +272,7 @@ void ReviewPanel::createComments(QVBoxLayout* layout) {
     connect(commentBar_, &ReviewCommentBar::activated, this, &ReviewPanel::showComment);
     connect(commentBar_, &ReviewCommentBar::sendRequested, this, &ReviewPanel::sendComments);
     connect(commentBar_, &ReviewCommentBar::draftRequested, this, &ReviewPanel::draftRequested);
+    connect(commentBar_, &ReviewCommentBar::workflowRequested, this, &ReviewPanel::workflowRequested);
     connect(commentBar_, &ReviewCommentBar::filterChanged, this, &ReviewPanel::updateCommentMarks);
     // 寫完回到剛才看的地方，接著用單鍵操作 / Back to what was being read, so the single keys work on.
     connect(commentBar_, &ReviewCommentBar::composingEnded, this, [this] { diff_ != nullptr ? diff_->rightEditor()->setFocus() : list_->setFocus(); });

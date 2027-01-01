@@ -88,6 +88,7 @@ signals:
     void handoffConfirmed(int number, const QString& tree, const QDateTime& when);
     void handoffInspected(int number, const QString& tree, int unseen, int outside, int reconsider);
     void draftRequested(const QList<int>& ids);
+    void workflowRequested(const QList<int>& ids);
     void message(const QString& text);
     /// 沒看過的修改數變了 / The number of unseen changes moved.
     void unseenChanged(int count);

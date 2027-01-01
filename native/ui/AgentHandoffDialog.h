@@ -51,6 +51,7 @@ public:
     QString branch() const { return branch_ ? branch_() : QString(); }
     void fillRecent(QMenu* menu, const QString& terminal);
     void addComments(const QList<int>& ids);
+    void useWorkflow(const QList<int>& ids, const QString& path);
     void addFailures(int session, const QList<TestCaseResult>& failures);
     void addSequence(int session, const QString& text, bool split);
     QStringList sequenceReferences(int session) const;

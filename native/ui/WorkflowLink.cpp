@@ -57,6 +57,23 @@ QStringList WorkflowLink::issues(const QString& step) const {
     return assignments_.issues(dialog_->team_, step);
 }
 
+QString WorkflowLink::prepareExport(WorkflowStep& step, const QString& tree) const {
+    if (!linked(step.id)) return {};
+    const auto& team = dialog_->team_;
+    const auto index = assignments_.primary.value(step.id, -1);
+    if (index < 0 || index >= team.parts.size() || assignments_.owner(team, index) != step.id)
+        return tr("Check the current owner before exporting.");
+    const auto gaps = issues(step.id) + team.blockers(index, dialog_->history_, tree);
+    if (!gaps.isEmpty()) return gaps.join('\n');
+    if (team.parts.at(index).receipt || team.parts.at(index).role == PartRole::Self)
+        return tr("This assignment already has an owner. Use the receipt or reassign it in the work plan.");
+    auto& work = std::get<WorkflowHandoff>(step.task);
+    work.scope = team.draft(index).scope();
+    for (const auto& note : team.scopeNotes(index))
+        work.criteria.append({QStringLiteral("agreement_%1").arg(work.criteria.size()), note});
+    return {};
+}
+
 QString WorkflowLink::prepare(const QString& step, const QString& tree) {
     if (!dialog_ || !linked(step) || tree.isEmpty()) return tr("Refresh the saved version and prepare this stage.");
     if (!dialog_->draft_.empty()) {
@@ -102,6 +119,38 @@ void WorkflowLink::checkIntegration() {
     if (!dialog_) return;
     if (!dialog_->isVisible()) dialog_->edit();
     dialog_->checkTeam();
+}
+
+void WorkflowLink::requestChanges(const QString& step) {
+    if (!dialog_) return;
+    for (const auto& part : dialog_->team_.parts) {
+        if (part.receipt && receipts_.value(part.receipt) == step && dialog_->history_.select(part.receipt)) {
+            dialog_->edit();
+            dialog_->startFollowUp(HandoffPurpose::Return);
+            return;
+        }
+    }
+    openPlan(step);
+}
+
+bool WorkflowLink::canTakeLocally(const QString& step) const {
+    if (!linked(step) || !dialog_ || !dialog_->draft_.empty()) return false;
+    const auto& team = dialog_->team_;
+    const auto index = assignments_.primary.value(step, -1);
+    return index >= 0 && index < team.parts.size() && assignments_.owner(team, index) == step &&
+           !team.parts.at(index).receipt && team.draft(index).testIds().isEmpty() && issues(step).isEmpty();
+}
+
+bool WorkflowLink::takeLocally(const QString& step) {
+    if (!canTakeLocally(step)) return false;
+    auto& team = dialog_->team_;
+    const auto index = assignments_.primary.value(step);
+    auto& part = team.parts[index];
+    part.formerRole = part.agentRole();
+    part.role = PartRole::Self;
+    team.invalidate(index);
+    emit dialog_->receiptsChanged();
+    return true;
 }
 
 bool WorkflowLink::canRetire() const {

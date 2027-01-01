@@ -384,8 +384,9 @@ The caller saves the pending attempt before an external action and records the o
 Only live proof for the same attempt and saved tree can satisfy a step. A newer prerequisite invalidates
 dependent confirmations. Baseline trials may precede their dependencies but cannot complete the check.
 `WorkflowRunFile` leases one run per writer under the project's settings key. It compares the previous
-bytes before atomic replacement. A second window can inspect a run without taking the lease. Run files
-contain no input values, goals, command lines or test output.
+bytes before atomic replacement. A second window can inspect a run without taking the lease. Run files record
+the starting tree, the tree for each attempt and the accepted tree. They contain no input values,
+goals, command lines or test output.
 `WorkflowSession` orders file operations on one worker. A pending entry authorizes a single live
 callback. Reopening the same file grants no callback. If saving an observed result fails, the session
 retains it for a save retry and refuses new actions.
@@ -407,6 +408,15 @@ and per-item assessment for the workflow and the existing work plan.
 to `ui/WorkflowEditor`. `core/WorkflowEdit` updates references when a step or input changes and computes
 the preview. The editor rechecks source bytes and project paths on a worker at preview and acceptance.
 The caller receives a reviewed definition and optional local notes only when the user accepts the draft.
+
+`ui/AgentWorkflows` is created on demand from Agents, Review, a handoff draft or Tools. Its
+`WorkflowShelf` lists templates and project runs. `WorkflowLifecycle` binds local inputs and
+coordinates pause, resume, recovery and removal with the session. `WorkflowBoard` combines fresh
+checkpoints, read-only reply files, work plan assessments and local checks. The same projection
+drives the next actions and the Needs You list. `WorkflowActions` samples before and after each
+human confirmation. `WorkflowDelivery` hands the durable permission to one paste or local check.
+`WorkflowTransfer` handles handoff files and corrections. Hiding the board or switching steps
+closes any active MCP share. No project scan, agent or test starts on opening a template.
 
 **Agent state.** The files in `<config>/agents/`, one per agent, are the only source: every window and process reads the same ones.
 Two writers exist. The agent's own hooks run `JEditorMcp --agent-event NAME`, which reads the event from stdin, prints nothing and

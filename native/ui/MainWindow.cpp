@@ -26,6 +26,7 @@
 #include "ui/FindBar.h"
 #include "ui/GitIntegration.h"
 #include "ui/AgentHandoffDialog.h"
+#include "ui/AgentWorkflows.h"
 #include "ui/Icons.h"
 #include "ui/UsagePanel.h"
 #include "ui/ReplaceJob.h"
@@ -1449,6 +1450,7 @@ bool MainWindow::confirmLeaveProject(const std::function<void()>& resume, bool c
     };
     // 確認對話框開著時也可能收到回覆 / A reply may arrive while another confirmation is open.
     if (writing() || !confirmClose(editors(), resume) || (handoff_ && !handoff_->canCloseTransfer()) ||
+        (workflows_ && !workflows_->canLeave()) ||
         !IntegrationDraftDialog::closeUnder(this) || (!closingWindow && !confirmStopProjectProcesses()) || writing()) {
         return false;
     }

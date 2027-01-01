@@ -18,10 +18,14 @@ private slots:
         const auto project = config.filePath("project");
         WorkflowSession writer(config.path(), project);
         bool created = false;
-        writer.create(plan_, digest_, [&](bool ok) { created = ok; });
+        writer.create(plan_, digest_, sample_.tree, [&](bool ok) { created = ok; });
         QVERIFY(writer.busy());
         QTRY_VERIFY(created);
         QVERIFY(writer.active());
+        QCOMPARE(writer.run().initialTree, sample_.tree);
+        auto invalid = writer.run();
+        invalid.initialTree = "not-a-tree";
+        QVERIFY(!decodeWorkflowRun(encodeWorkflowRun(invalid)));
         int count = 0;
         QString key;
         const auto id = writer.run().id;
@@ -34,6 +38,7 @@ private slots:
             WorkflowRun stored;
             QVERIFY(copy.open(stored).isEmpty());
             QVERIFY(!copy.writable());
+            QCOMPARE(stored.initialTree, sample_.tree);
             QCOMPARE(stored.attempts.last().id, key);
             QVERIFY(stored.pending());
         };
@@ -75,7 +80,7 @@ private slots:
         const auto project = config.filePath("project");
         WorkflowSession writer(config.path(), project);
         QSignalSpy problems(&writer, &WorkflowSession::problem);
-        writer.create(plan_, digest_, [](bool ok) { QVERIFY(ok); });
+        writer.create(plan_, digest_, sample_.tree, [](bool ok) { QVERIFY(ok); });
         QTRY_VERIFY(writer.active());
         const auto id = writer.run().id;
         WorkflowRunFile file(config.path(), project, id);
@@ -121,7 +126,7 @@ private slots:
         bool invoked = false;
         {
             WorkflowSession writer(config.path(), project);
-            writer.create(plan_, digest_, [](bool ok) { QVERIFY(ok); });
+            writer.create(plan_, digest_, sample_.tree, [](bool ok) { QVERIFY(ok); });
             QTRY_VERIFY(writer.active());
             id = writer.run().id;
             writer.prepare(plan_, "check", WorkflowAction::Check, sample_, [&](auto) { invoked = true; });

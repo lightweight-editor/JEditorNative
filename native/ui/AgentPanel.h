@@ -51,6 +51,7 @@ signals:
     void teamRequested();
     void transferRequested();
     void handoffRequested();
+    void workflowRequested();
     void handoffActivated(const je::AgentSession& agent, int number, bool tests);
     void recentRequested(QMenu* menu, const QString& terminal);
     void startRequested();

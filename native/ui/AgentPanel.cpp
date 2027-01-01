@@ -144,6 +144,8 @@ QWidget* AgentPanel::createAgents() {
     rest_ = addButton(tr("Let It Rest"), IconId::Pause, "agentRest");
     review_ = addButton(tr("Review Changes"), IconId::Eye, "agentReview");
     auto* draft = addButton(tr("Handoff Draft…"), IconId::Edit, "agentHandoff");
+    auto* workflows = addButton(tr("Workflows"), IconId::Diagram, "agentWorkflows");
+    connect(workflows, &QToolButton::clicked, this, &AgentPanel::workflowRequested);
     connect(draft, &QToolButton::clicked, this, &AgentPanel::handoffRequested);
     auto* more = new QMenu(draft);
     more->addAction(tr("Work plan…"), this, &AgentPanel::teamRequested);
@@ -162,7 +164,7 @@ QWidget* AgentPanel::createAgents() {
     auto* bar = new QHBoxLayout;
     bar->setContentsMargins(toolBarMargins());
     bar->setSpacing(toolBarSpacing());
-    for (QToolButton* button : {start, worktrees, show_, interrupt_, rest_, review_, draft, recent}) {
+    for (QToolButton* button : {start, worktrees, show_, interrupt_, rest_, review_, draft, workflows, recent}) {
         bar->addWidget(button);
     }
     bar->addStretch(1);

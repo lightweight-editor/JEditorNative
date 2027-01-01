@@ -7,6 +7,7 @@
 #include "core/AgentLaunch.h"
 #include "core/AgentLimitWatch.h"
 #include "core/Checkpoints.h"
+#include "core/FileIndex.h"
 #include "core/GitRepository.h"
 #include "core/LaunchRequest.h"
 #include "core/McpProtocol.h"
@@ -17,6 +18,7 @@
 #include "ui/AgentLimitsView.h"
 #include "ui/AgentMonitor.h"
 #include "ui/AgentHandoffDialog.h"
+#include "ui/AgentWorkflows.h"
 #include "ui/AgentPanel.h"
 #include "ui/AgentWatch.h"
 #include "ui/GitIntegration.h"
@@ -385,6 +387,7 @@ AgentHandoffDialog* MainWindow::handoffDialog() {
         handoff_ = new AgentHandoffDialog(agents_, terminal_, checkpoints_, comments_, tests_, this);
         handoff_->setBranchProvider([this] { return git_->repository()->status().branch; });
         handoff_->setUnsavedCheck([this] { return !unsavedNote().isEmpty(); });
+        connect(handoff_, &AgentHandoffDialog::workflowRequested, this, &MainWindow::showAgentWorkflows);
         connect(handoff_, &AgentHandoffDialog::receiptsChanged, this, [this] {
             if (auto* agents = findChild<AgentPanel*>()) {
                 agents->refreshHandoffs();
@@ -408,9 +411,37 @@ AgentHandoffDialog* MainWindow::handoffDialog() {
     return handoff_;
 }
 
+void MainWindow::showAgentWorkflows() {
+    if (projectRoot_.isEmpty() || !checkpoints_->hasProject()) {
+        statusBar()->showMessage(tr("Open a project before using agent workflows."), kStatusMs);
+        return;
+    }
+    if (!workflows_) {
+        workflows_ = new AgentWorkflows(projectRoot_, configDirectory(), handoffDialog(), tests_, [this] {
+            return WorkflowCheckContext{fileIndex_->layout(), runConfigs_, projectInterpreter(),
+                                        remoteProjectHost().has_value(), !unsavedNote().isEmpty()};
+        }, this);
+        connect(workflows_, &AgentWorkflows::changed, this, [this] {
+            if (auto* panel = findChild<AgentPanel*>()) panel->refreshHandoffs();
+        });
+        connect(workflows_, &AgentWorkflows::showTestsRequested, this, [this] { showToolPanel(tests_); });
+        connect(workflows_, &AgentWorkflows::editConfigsRequested, this, &MainWindow::editRunConfigs);
+        connect(workflows_, &AgentWorkflows::agentsRequested, this, &MainWindow::showAgentPanel);
+        connect(workflows_, &AgentWorkflows::worktreesRequested, git_, &GitIntegration::showWorktrees);
+    }
+    workflows_->display();
+}
+
 void MainWindow::connectAgentPanel(AgentPanel* panel) {
-    panel->setCollaboration([this] { return handoff_ ? handoff_->collaborationIssues() : QList<CollaborationIssue>{}; },
-                            [this](const QString& key) {
+    panel->setCollaboration([this] {
+        auto issues = handoff_ ? handoff_->collaborationIssues() : QList<CollaborationIssue>{};
+        if (workflows_) issues.append(workflows_->issues());
+        return issues;
+    }, [this](const QString& key) {
+        if (key.startsWith(QStringLiteral("workflow/"))) {
+            if (workflows_) workflows_->openIssue(key);
+            return;
+        }
         if (handoff_) {
             handoff_->openCollaborationIssue(key);
         }
@@ -429,6 +460,7 @@ void MainWindow::connectAgentPanel(AgentPanel* panel) {
     connect(panel, &AgentPanel::teamRequested, this, [this] { handoffDialog()->openTeam(); });
     connect(panel, &AgentPanel::transferRequested, this, [this] { handoffDialog()->openTransfer(); });
     connect(panel, &AgentPanel::handoffRequested, this, [this] { handoffDialog()->edit(); });
+    connect(panel, &AgentPanel::workflowRequested, this, &MainWindow::showAgentWorkflows);
     connect(panel, &AgentPanel::recentRequested, this, [this](QMenu* menu, const QString& terminal) { handoffDialog()->fillRecent(menu, terminal); });
     connect(panel, &AgentPanel::startRequested, this, [this] { startAgentHere(); });
     connect(panel, &AgentPanel::worktreesRequested, git_, &GitIntegration::showWorktrees);

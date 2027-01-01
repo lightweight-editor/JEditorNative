@@ -41,6 +41,7 @@ signals:
     /// 還沒處理的意見要送進終端機 / The open comments are to go to the terminal.
     void sendRequested(const QString& text);
     void draftRequested(const QList<int>& ids);
+    void workflowRequested(const QList<int>& ids);
     void message(const QString& text);
     void composingEnded();
 

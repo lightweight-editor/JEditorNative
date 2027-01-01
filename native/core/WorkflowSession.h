@@ -23,7 +23,7 @@ public:
     bool active() const;
     bool authorized(const QString& run, const QString& attempt) const;
 
-    void create(const WorkflowDefinition& plan, const QByteArray& digest, Done done);
+    void create(const WorkflowDefinition& plan, const QByteArray& digest, const QString& tree, Done done);
     void open(const QString& id, Done done);
     bool release();
     void remove(Done done);

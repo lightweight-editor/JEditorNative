@@ -145,11 +145,14 @@ void ReviewCommentBar::createList() {
         }
     });
     auto* send = new QPushButton(icon(IconId::Terminal), tr("Send to Terminal"), listArea_);
+    auto* workflow = new QPushButton(tr("Use workflow…"), listArea_);
+    workflow->setObjectName(QStringLiteral("workflowReviewComments"));
+    connect(workflow, &QPushButton::clicked, this, [this] { emit workflowRequested(checkedIds()); });
     connect(send, &QPushButton::clicked, this, &ReviewCommentBar::sendOpen);
     auto* copy = new QPushButton(icon(IconId::Copy), tr("Copy Comments"), listArea_);
     connect(copy, &QPushButton::clicked, this, &ReviewCommentBar::copyOpen);
     connect(reopen_, &QPushButton::clicked, this, [this] { store_->setHandled(currentId(), false); });
-    for (QPushButton* button : {draft, send, copy, reopen_}) {
+    for (QPushButton* button : {draft, workflow, send, copy, reopen_}) {
         side->addWidget(button);
     }
     side->addStretch(1);

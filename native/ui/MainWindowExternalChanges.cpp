@@ -3,6 +3,7 @@
 // servers and the file list have to follow.
 #include "ui/AgentMonitor.h"
 #include "ui/AgentHandoffDialog.h"
+#include "ui/AgentWorkflows.h"
 #include "ui/TestsPanel.h"
 #include "ui/AgentPanel.h"
 #include "ui/AgentWatch.h"
@@ -68,6 +69,11 @@ void MainWindow::createExternalChanges() {
         if (checkpoints_->project() != projectRoot_) {
             if (mcp_ != nullptr) {
                 mcp_->dropClients();
+            }
+            if (workflows_) {
+                workflows_->shutdown();
+                workflows_->deleteLater();
+                workflows_ = nullptr;
             }
             if (handoff_) {
                 handoff_->reject();

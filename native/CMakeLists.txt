@@ -427,6 +427,14 @@ add_library(jeditor_ui STATIC
     ui/AgentPanel.cpp
     ui/AgentHandoffDialog.cpp
     ui/WorkflowLink.cpp
+    ui/AgentWorkflows.cpp
+    ui/WorkflowActions.cpp
+    ui/WorkflowBoard.cpp
+    ui/WorkflowChoices.cpp
+    ui/WorkflowDelivery.cpp
+    ui/WorkflowLifecycle.cpp
+    ui/WorkflowShelf.cpp
+    ui/WorkflowTransfer.cpp
     ui/HandoffSplit.cpp
     ui/HandoffInbox.cpp
     ui/HandoffReassign.cpp
