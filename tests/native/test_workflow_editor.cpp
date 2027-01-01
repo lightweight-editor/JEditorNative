@@ -1,3 +1,5 @@
+#include "ChooseDialogFile.h"
+
 #include "core/JsonTranslator.h"
 #include "core/WorkflowEdit.h"
 #include "ui/WorkflowEditor.h"
@@ -317,8 +319,7 @@ private slots:
             QTimer::singleShot(0, qApp, [path] {
                 auto* file = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
                 QVERIFY(file);
-                file->selectFile(path);
-                static_cast<QDialog*>(file)->accept();
+                QVERIFY2(chooseDialogFile(file, path), qPrintable(path));
             });
             button(picker, "workflowOpen")->click();
             const auto* items = picker->findChild<QTableView*>("workflowSourceItems");

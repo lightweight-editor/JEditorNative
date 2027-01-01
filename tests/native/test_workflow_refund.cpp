@@ -1,3 +1,4 @@
+#include "ChooseDialogFile.h"
 #include "WorkflowFixture.h"
 #include "WorkflowAdoption.h"
 
@@ -12,10 +13,8 @@ namespace {
 void fileDialog(QObject* owner, const QString& path, const QString& next = {}) {
     whenModal(owner, "file", [owner, path, next](QDialog* dialog) {
         auto* picker = qobject_cast<QFileDialog*>(dialog);
-        picker->setDirectory(QFileInfo(path).absolutePath());
-        picker->selectFile(path);
         if (!next.isEmpty()) fileDialog(owner, next);
-        dialog->accept();
+        QVERIFY2(chooseDialogFile(picker, path), qPrintable(path));
     });
 }
 
@@ -157,6 +156,7 @@ void receivePacket(Window& peer, const QString& path, const QString& answer) {
     QVERIFY(window && window->isVisible());
     fileDialog(window, path);
     window->findChild<QPushButton*>("packageOpen")->click();
+    if (QTest::currentTestFailed()) return;
     auto* keep = window->findChild<QPushButton*>("packageKeep");
     QTRY_VERIFY_WITH_TIMEOUT(keep->isEnabled(), kWait);
     auto* items = window->findChild<QListWidget*>("packageItems");

@@ -1,6 +1,7 @@
 // 代理工具視窗：清單、送出與中斷、別的視窗的代理，以及用量與額度的畫面。
 // The Agents tool window: the list, sending and interrupting, agents of other windows, and what the usage and the limits look like.
 
+#include "ChooseDialogFile.h"
 #include "RestoreWorkingDirectory.h"
 
 #include "core/AgentSessions.h"
@@ -201,8 +202,7 @@ void chooseJson(je::AgentHandoffDialog* draft, const char* button, const QString
     QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QTimer::singleShot(0, draft, [path] {
         if (auto* chooser = qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {
-            chooser->selectFile(path);
-            QMetaObject::invokeMethod(chooser, "accept", Qt::QueuedConnection);
+            QVERIFY2(chooseDialogFile(chooser, path), qPrintable(path));
         }
     });
     draft->findChild<QPushButton*>(QLatin1StringView(button))->click();
