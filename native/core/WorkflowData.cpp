@@ -191,16 +191,18 @@ QString sourceProblem(const QByteArray& bytes) {
     return {};
 }
 
+Syntax dataSyntax(QStringView trimmed) {
+    if (trimmed.startsWith(u'[')) return Syntax::Json;
+    if (!trimmed.startsWith(u'{')) return Syntax::Yaml;
+    static const QRegularExpression flow(QStringLiteral(R"(^\{\s*(?:format|id|name|steps|inputs|jobs|tasks)\s*:\s)"));
+    return trimmed.contains(flow) ? Syntax::Yaml : Syntax::Json;
+}
+
 Document readData(const QByteArray& bytes, Syntax syntax) {
     const auto issue = sourceProblem(bytes);
     if (!issue.isEmpty()) return {{}, issue};
     const auto data = bytes.startsWith("\xef\xbb\xbf") ? bytes.sliced(3) : bytes;
-    if (syntax == Syntax::Auto) {
-        const auto prefix = data.trimmed();
-        static const QRegularExpression flow(QStringLiteral(R"(^\{\s*(?:format|id|name|steps|inputs)\s*:\s)"));
-        const bool yaml = prefix.startsWith('{') && QString::fromUtf8(prefix).contains(flow);
-        syntax = !yaml && (prefix.startsWith('{') || prefix.startsWith('[')) ? Syntax::Json : Syntax::Yaml;
-    }
+    if (syntax == Syntax::Auto) syntax = dataSyntax(QString::fromUtf8(data).trimmed());
     return syntax == Syntax::Json ? JsonReader().read(data) : YamlReader().read(data);
 }
 

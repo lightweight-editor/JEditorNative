@@ -185,6 +185,47 @@ private slots:
         QVERIFY(over.error.contains("16"));
     }
 
+    void collectionBoundaries() {
+        auto plan = sample();
+        for (int i = 1; i < 64; ++i) plan.steps.append({"step-" + QString::number(i), "Review"});
+        for (int i = 0; i < 16; ++i) {
+            plan.inputs.append({"input-" + QString::number(i), "Title"});
+            plan.steps.last().needs.append(plan.steps.at(i).id);
+        }
+        WorkflowHandoff handoff;
+        for (int i = 0; i < 32; ++i) {
+            handoff.scope.append("src/file-" + QString::number(i));
+            handoff.criteria.append({"item-" + QString::number(i), "Check"});
+        }
+        plan.steps[0].task = handoff;
+        const QString node = "test_a.py::test";
+        plan.steps[1].task = WorkflowCheck{"test", WorkflowCheck::Mode::Ordered, {QStringList(50, node), 49}};
+        const auto full = decodeWorkflow(encodeWorkflow(plan));
+        QVERIFY2(full.plan, qPrintable(full.error));
+        auto invalid = plan;
+        invalid.inputs.append(WorkflowInput{"last", "Extra"});
+        QVERIFY(workflowProblem(invalid).contains("inputs"));
+        invalid = plan;
+        invalid.steps.append(WorkflowStep{"last", "Extra"});
+        QVERIFY(workflowProblem(invalid).contains("steps"));
+        invalid = plan;
+        invalid.steps.last().needs.append("step-16");
+        QVERIFY(workflowProblem(invalid).contains("needs"));
+        invalid = plan;
+        std::get<WorkflowHandoff>(invalid.steps[0].task).scope.append("last");
+        QVERIFY(workflowProblem(invalid).contains("scope"));
+        invalid = plan;
+        std::get<WorkflowHandoff>(invalid.steps[0].task).criteria.append(WorkflowCriterion{"last", "Extra"});
+        QVERIFY(workflowProblem(invalid).contains("criteria"));
+        invalid = plan;
+        std::get<WorkflowCheck>(invalid.steps[1].task).order.nodes.append(node);
+        QVERIFY(workflowProblem(invalid).contains("order"));
+        invalid = plan;
+        for (auto& step : invalid.steps) step.goal = QStringLiteral("𝄞").repeated(1024);
+        QVERIFY(encodeWorkflow(invalid).isEmpty());
+        QVERIFY(workflowProblem(invalid).contains("256"));
+    }
+
     void rejectIrrelevantFields() {
         auto plan = sample();
         plan.steps[0].task = WorkflowHandoff{PartRole::Self, {"src/"}, {{"one", "check"}}};

@@ -6,6 +6,7 @@
 #include <QCoreApplication>
 #include <QRegularExpression>
 #include <QSet>
+#include <algorithm>
 #include <utility>
 
 namespace je {
@@ -62,7 +63,7 @@ public:
             note.excluded = static_cast<int>(source.rows.size());
         }
         if (picks_.choices.isEmpty()) fail(tr("Select the items to include."));
-        for (const auto& choice : picks_.choices) {
+        for (const auto& choice : orderedChoices()) {
             if (!prepare(choice)) return out_;
         }
         for (int index = 0; index < sources_.size(); ++index) {
@@ -94,6 +95,25 @@ private:
     QMap<int, QString> previous_;
     QList<Choice> additions_;
     QList<Link> links_;
+
+    // 可攜定義保留陣列順序。一般清單則依勾選順序串接。
+    // Preserve array order within each portable document and selection order for ordinary lists.
+    QList<Choice> orderedChoices() const {
+        auto result = picks_.choices;
+        for (int i = 0; i < sources_.size(); ++i) {
+            if (!sources_.at(i).plan) continue;
+            QList<Choice> steps;
+            for (const auto& choice : picks_.choices) {
+                if (choice.source == i) steps.append(choice);
+            }
+            std::sort(steps.begin(), steps.end(), [](const Choice& a, const Choice& b) { return a.row < b.row; });
+            auto next = steps.cbegin();
+            for (auto& choice : result) {
+                if (choice.source == i) choice = *next++;
+            }
+        }
+        return result;
+    }
 
     bool fail(const QString& error) {
         if (out_.error.isEmpty()) out_.error = error;

@@ -3,6 +3,7 @@
 
 #include <QSaveFile>
 #include <QtTest>
+#include <algorithm>
 
 using namespace je;
 
@@ -99,6 +100,16 @@ private slots:
             QVERIFY(!row.title.contains("fake"));
             QVERIFY(!row.title.contains("fetch"));
         }
+        const auto agents = example("../../AGENTS.md");
+        QVERIFY2(agents.error.isEmpty(), qPrintable(agents.error));
+        QCOMPARE(agents.kind, Type::Instructions);
+        QVERIFY(std::any_of(agents.rows.cbegin(), agents.rows.cend(), [](const Row& row) {
+            return row.kind == Row::Instruction && row.title.contains("README") && !row.group.isEmpty();
+        }));
+        const auto skill = inspectWorkflowSource("---\nname: example\n---\n# Review\nCheck links", Type::Auto, "SKILL.md");
+        QCOMPARE(skill.kind, Type::Instructions);
+        QCOMPARE(rowOf(skill, "Check links"), 1);
+        QCOMPARE(skill.rows.last().group, "Review");
     }
 
     void portableAndBranches() {
@@ -109,6 +120,11 @@ private slots:
         const auto full = composeWorkflow({}, {refund}, pick);
         QVERIFY2(full.error.isEmpty(), qPrintable(full.error));
         QCOMPARE(workflowDigest(full.plan), workflowDigest(*refund.plan));
+        auto reverse = pick;
+        std::reverse(reverse.choices.begin(), reverse.choices.end());
+        const auto reversed = composeWorkflow({}, {refund}, reverse);
+        QVERIFY2(reversed.error.isEmpty(), qPrintable(reversed.error));
+        QCOMPARE(workflowDigest(reversed.plan), workflowDigest(*refund.plan));
         pick.choices.removeAt(1);
         pick.reviewed = true;
         QVERIFY(!composeWorkflow({}, {refund}, pick).error.isEmpty());
@@ -185,6 +201,20 @@ private slots:
             QVERIFY(!source(bad).error.isEmpty());
         }
         QVERIFY(!source("format: jeditor-workflow/1\nsteps: [x]", Type::Yaml).error.isEmpty());
+    }
+
+    void detectPortableSyntax() {
+        const auto flow = QByteArray("{format: jeditor-workflow/1, id: quick, name: Quick, steps: [{id: review, kind: manual, goal: Review}]}");
+        const auto yaml = source(flow);
+        QVERIFY2(yaml.plan, qPrintable(yaml.error));
+        QCOMPARE(yaml.kind, Type::Yaml);
+        QVERIFY(!source(flow, Type::Json).error.isEmpty());
+        const auto bad = QByteArray("'format': jeditor-workflow/2\nitems:\n- unrelated");
+        QVERIFY(!source(bad).error.isEmpty());
+        QVERIFY(!inspectWorkflowSource(bad, Type::Auto, "example.md").error.isEmpty());
+        const auto md = source("# Prose\n~~~\nformat: example\n~~~\n- [ ] Review");
+        QVERIFY2(md.error.isEmpty(), qPrintable(md.error));
+        QCOMPARE(md.kind, Type::Markdown);
     }
 
     void ciKeepsStaticNeedsOnly() {

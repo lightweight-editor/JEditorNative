@@ -32,9 +32,14 @@ Type detected(const QString& text, const QString& path) {
     if (scripts.contains(ext) || text.startsWith("#!")) return Type::Script;
     if (ext == "xml") return Type::Report;
     const auto start = text.trimmed();
-    if (start.startsWith(u'{') || start.startsWith(u'[')) return Type::Json;
-    static const QRegularExpression yaml(QStringLiteral(R"((?m)^\s*(?:format|jobs|steps|tasks)\s*:)"));
-    if (ext != "md" && (start.contains(yaml) || start.startsWith("---\nformat:"))) return Type::Yaml;
+    if (start.startsWith(u'{') || start.startsWith(u'['))
+        return workflow::dataSyntax(start) == workflow::Syntax::Yaml ? Type::Yaml : Type::Json;
+    static const QRegularExpression format(QStringLiteral(R"(^['"]?format['"]?[ \t]*:)"));
+    if (start.contains(format)) return Type::Yaml;
+    static const QRegularExpression yaml(QStringLiteral(R"((?m)^[ \t]*['"]?(?:format|jobs|steps|tasks)['"]?[ \t]*:)"));
+    static const QRegularExpression fence(QStringLiteral(R"((?m)^[ \t]*(?:\x60{3,}|~{3,}))"));
+    const auto mapping = start.indexOf(yaml);
+    if (ext != "md" && mapping >= 0 && !QStringView(start).first(mapping).contains(fence)) return Type::Yaml;
     return Type::Markdown;
 }
 
