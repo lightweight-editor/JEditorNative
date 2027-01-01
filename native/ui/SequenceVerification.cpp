@@ -41,7 +41,7 @@ void SequenceRuns::starting(TestConsole* console) {
 void SequenceRuns::recordFull(const SequenceSample& finished) {
     const auto& trial = finished.trial;
     const auto& steps = trial.sequence.steps;
-    bool pass = !trial.cancelled && trial.processComplete && !trial.tree.isEmpty() && trial.sequence.reliable()
+    bool pass = !trial.cancelled && trial.processComplete && !trial.tree.isEmpty() && !trial.sequence.deselected && trial.sequence.reliable()
         && std::all_of(steps.cbegin(), steps.cend(), [](const auto& step) { return step.passed(); });
     if (pass) {
         const auto actual = trial.sequence.actual();

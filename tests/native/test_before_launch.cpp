@@ -148,6 +148,20 @@ private slots:
         QCOMPARE(je::beforeLaunchCycle({self}), (QStringList{"S", "S"}));
     }
 
+    void countsNestedTasksBeforeDescending() {
+        QList<je::RunConfig> configs{config("end")};
+        constexpr int limit = 64;
+        for (int i = 0; i < limit; ++i) {
+            configs.append(config(QString::number(i), {runTask(configs.last().name)}));
+        }
+        const auto exact = je::planBeforeLaunch(configs.last(), configs);
+        QCOMPARE(exact.steps.size(), limit);
+        QVERIFY(exact.error.isEmpty());
+        const auto tooMany = je::planBeforeLaunch(config("extra", {runTask(configs.last().name)}), configs);
+        QVERIFY(!tooMany.error.isEmpty());
+        QVERIFY(tooMany.steps.isEmpty());
+    }
+
     void externalCommandsNeverUseAShell() {
         QString error;
         auto task = commandTask(QStringLiteral("tool"), QStringLiteral("--flag \"two words\""));

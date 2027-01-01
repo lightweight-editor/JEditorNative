@@ -85,6 +85,10 @@ class Sequence:
                 or getattr(config.option, "forked", False) or getattr(config.option, "dist", "no") != "no"):
             self.stop("parallel")
 
+    def pytest_deselected(self, items):
+        if items:
+            self.write("deselected")
+
     def pytest_collection_finish(self, session):
         if self.stream is None:
             return

@@ -1243,7 +1243,8 @@ invalidates pending navigation. Ctrl+U can ask the language server about an exte
 The Alt+Home picker lists one directory at a time on a worker. Its file tab reads a copied Tree-sitter
 tree paired with the same buffer revision. Closing the picker cancels pending directory reads.
 
-Local pytest runs record bounded collection, start, phase and finish events next to the temporary JUnit report.
+Local pytest runs record bounded collection, deselection, start, phase and finish events next to the temporary
+JUnit report. A case filter from project settings leaves the observed order usable but prevents a full pass.
 `CaseSequence` reconciles node occurrences with report indices. `SequenceTrial` compares requested and actual
 orders, saved versions, conditions and failure locations. `TestsPanel` owns `SequenceRuns` for one project window.
 A trial uses an ordered subset and an independent session. It never updates a handoff's target evidence or

@@ -148,6 +148,10 @@ private:
         if (row == "overlap") return Issue::Overlap;
         if (row == "too-many") return Issue::TooManySteps;
         if (row == "too-large") return Issue::TooLarge;
+        if (row == "deselected" && result_.steps.isEmpty()) {
+            result_.deselected = true;
+            return Issue::None;
+        }
         const auto sep = row.indexOf('\t');
         if (sep < 1) return Issue::Invalid;
         const auto kind = row.first(sep);

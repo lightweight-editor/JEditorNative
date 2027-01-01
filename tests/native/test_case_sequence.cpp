@@ -163,6 +163,19 @@ private slots:
         QVERIFY(!report.sequence.reliable());
     }
 
+    void projectFiltersAreVisibleEvenWithoutCommandLineSelectors() {
+        if (!QFileInfo::exists(qEnvironmentVariable("JEDITOR_TEST_PYTHON"))) QSKIP("No test Python");
+        QTemporaryDir root;
+        QVERIFY(save(root.filePath("pytest.ini"), "[pytest]\naddopts = -k cache\n"));
+        QVERIFY(save(root.filePath("test_x.py"), "def test_cache(): pass\ndef test_skipped_by_filter(): assert False\n"));
+        je::TestReport report;
+        runPytest(root, report);
+        QCOMPARE(report.summary.passed, 1);
+        QVERIFY(report.sequence.requested.isEmpty());
+        QVERIFY(report.sequence.deselected);
+        QVERIFY(report.sequence.reliable());
+    }
+
     void realPytestCanReorderAfterCollection() {
         if (!QFileInfo::exists(qEnvironmentVariable("JEDITOR_TEST_PYTHON"))) QSKIP("No test Python");
         QTemporaryDir root;

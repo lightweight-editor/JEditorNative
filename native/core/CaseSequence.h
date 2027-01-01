@@ -38,6 +38,8 @@ struct CaseSequence {
     QList<CaseStep> steps;
     SequenceIssue issue = SequenceIssue::NoEvents;
     int issueIndex = -1;
+    // 設定檔也能篩掉案例，僅檢查命令列會漏掉。 / Project settings can filter cases without a command-line option.
+    bool deselected = false;
 
     bool complete() const;
     // 跳過或次序不符不能當成重現證據。 / Skips and order mismatches cannot establish reproduction.
