@@ -18,12 +18,17 @@ WorkflowDefinition assignments(int count) {
     return plan;
 }
 
-void stage(Window& w, int first, int count) {
+void stage(Window& w, int first, int count, const QString& owner = {}) {
     chooseStep(w, first);
     auto* link = w.board->findChild<WorkflowLink*>();
     whenModal(w.board.get(), "workflowChooseStage", [=](QDialog* dialog) {
         auto* list = dialog->findChild<QListWidget*>("workflowStageSteps");
         for (int index = first; index < first + count; ++index) list->item(index)->setCheckState(Qt::Checked);
+        if (!owner.isEmpty()) {
+            auto* recipient = dialog->findChild<QComboBox*>("workflowDraftOwner");
+            QVERIFY(recipient->findData(owner) > 0);
+            recipient->setCurrentIndex(recipient->findData(owner));
+        }
         auto* ok = dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
         QVERIFY(ok->isEnabled());
         ok->click();
@@ -303,6 +308,54 @@ private slots:
         resample(w);
         QVERIFY(!w.accept->isEnabled());
         QVERIFY(w.steps->topLevelItem(2)->text(1) != "Verified");
+    }
+
+    void reopeningACommentInvalidatesOnlyItsRetiredAssignment() {
+        Window w;
+        write(w.root.filePath("part-0.py"), "value = 1\n");
+        w.preview(assignments(2));
+        w.start();
+        bool loaded = false;
+        w.comments.whenLoaded(w.board.get(), [&] { loaded = true; });
+        QTRY_VERIFY_WITH_TIMEOUT(loaded, kWait);
+        const int id = w.comments.add({.path = "part-0.py", .line = 1, .text = "Keep this comment local",
+                                       .tree = w.run().initialTree, .written = QDateTime::currentDateTimeUtc()});
+        QVERIFY(id > 0);
+        QTRY_VERIFY_WITH_TIMEOUT(!w.comments.busy(), kWait);
+        w.handoff->useWorkflow({id}, "part-0.py");
+        stage(w, 0, 2, "part-0");
+        if (QTest::currentTestFailed()) return;
+        w.comments.setHandled(id, true, "Reviewed");
+        QTRY_VERIFY_WITH_TIMEOUT(!w.comments.busy(), kWait);
+        resample(w);
+        for (int i : {0, 1}) {
+            chooseStep(w, i);
+            confirmOwner(w, true);
+            if (QTest::currentTestFailed()) return;
+            confirm(w, i);
+            if (QTest::currentTestFailed()) return;
+        }
+        QVERIFY(w.accept->isEnabled());
+        approve(w.board.get());
+        w.action("workflowFinishStage")->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(w.action("workflowStage")->isEnabled(), kWait);
+        QVERIFY(w.accept->isEnabled());
+        w.comments.setHandled(id, false);
+        QTRY_VERIFY_WITH_TIMEOUT(!w.comments.busy(), kWait);
+        resample(w);
+        QVERIFY(!w.accept->isEnabled());
+        QCOMPARE(w.steps->topLevelItem(1)->text(1), QString("Verified"));
+        QVERIFY(w.steps->topLevelItem(0)->text(1).contains("comment"));
+        w.comments.setHandled(id, true, "Updated");
+        QTRY_VERIFY_WITH_TIMEOUT(!w.comments.busy(), kWait);
+        resample(w);
+        QVERIFY(!w.accept->isEnabled());
+        confirm(w, 0);
+        QVERIFY(w.accept->isEnabled());
+        w.comments.remove(id);
+        QTRY_VERIFY_WITH_TIMEOUT(!w.comments.busy(), kWait);
+        resample(w);
+        QVERIFY(!w.accept->isEnabled());
     }
 
     void browseLargestPlanWithFiveActiveAssignments() {

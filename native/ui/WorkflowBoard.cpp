@@ -81,7 +81,13 @@ void AgentWorkflows::sampled(WorkflowSnapshot snapshot, WorkflowChecks::Results 
     sample_.tree = snapshot_.tree;
     evidence_.clear();
     for (const auto& step : plan_.steps) {
-        if (link_->linked(step.id)) evidence_.insert(step.id, link_->evidence(step.id, snapshot_));
+        if (link_->linked(step.id)) {
+            evidence_.insert(step.id, link_->evidence(step.id, snapshot_));
+        } else if (const auto prior = confirmations_.value(step.id); prior.retired) {
+            const auto* last = run().last(step.id);
+            const bool takenOver = last && last->action == Action::TakeOver;
+            evidence_.insert(step.id, link_->recheckRetired(prior.evidence, sample_.tree, takenOver));
+        }
     }
     derive();
     render();
@@ -108,9 +114,8 @@ void AgentWorkflows::derive() {
         if (confirmed.attempt != last->id || last->action != Action::Confirm) continue;
         if (confirmed.report != stepReport(step.id, confirmed.evidence.usesIntegration)) continue;
         if (!replyIssues(step.id).isEmpty()) continue;
-        if (confirmed.linked && !confirmed.retired &&
-            (!link_->linked(step.id) || confirmed.evidence != evidence_.value(step.id))) continue;
-        if (!confirmed.linked && link_->linked(step.id)) continue;
+        if (link_->linked(step.id) != (confirmed.linked && !confirmed.retired)) continue;
+        if (confirmed.evidence != evidence_.value(step.id)) continue;
         sample_.verified.insert(last->id);
     }
     board_ = run().inspect(plan_, sample_);
@@ -135,7 +140,7 @@ QStringList AgentWorkflows::reasons(const WorkflowStep& step) const {
         gaps << reason;
     } else if (step.handoff()) {
         gaps.append(replyIssues(step.id));
-        if (link_->linked(step.id)) gaps.append(evidence_.value(step.id).gaps);
+        gaps.append(evidence_.value(step.id).gaps);
         const auto* prior = run().last(step.id);
         if (!prior) gaps << tr("Prepare a handoff or take over");
         else if (prior->result.outcome == Outcome::Shared) gaps << tr("Match a reply or take over locally");

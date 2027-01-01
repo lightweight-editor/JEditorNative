@@ -662,7 +662,13 @@ WorkflowEvidence WorkflowLink::evidence(const QString& id, const WorkflowSnapsho
         for (int owner : team.owners(i)) owners.insert(owner);
         evidence.gaps.append(assessment.gaps(team, i));
         evidence.details.append(assessment.details(team, i));
-        if (team.checks.value(i).integration) evidence.usesIntegration = true;
+        const auto& rule = team.checks.value(i);
+        if (rule.integration) evidence.usesIntegration = true;
+        evidence.orders.append(rule.orders);
+        if (const int number = team.source.items.at(i).commentId) {
+            if (const auto* comment = dialog_->comments_->find(number))
+                evidence.commentRounds.insert(number, comment->replyRevision);
+        }
     }
     for (int i = 0; i < team.parts.size(); ++i) {
         if (!owners.contains(i)) continue;
@@ -673,12 +679,36 @@ WorkflowEvidence WorkflowLink::evidence(const QString& id, const WorkflowSnapsho
                          << QString::number(tests.handoffRevision(part.testKey())) << part.confirmed;
         if (const auto* receipt = dialog_->history_.find(part.receipt)) {
             evidence.receipts << part.receipt;
+            evidence.reviews.insert(part.receipt, receipt->decidedAt);
             evidence.details << receipt->terminal << receipt->decidedAt.toString(Qt::ISODateWithMs);
             evidence.owners.last().append(QStringLiteral(" · %1 · #%2").arg(receipt->terminal).arg(part.receipt));
         }
     }
     evidence.gaps.removeDuplicates();
     return evidence;
+}
+
+WorkflowEvidence WorkflowLink::recheckRetired(WorkflowEvidence proof, const QString& tree, bool takenOver) const {
+    proof.gaps.clear();
+    for (auto it = proof.commentRounds.begin(); it != proof.commentRounds.end(); ++it) {
+        const auto* comment = dialog_->comments_->find(it.key());
+        if (!comment || !comment->handled) proof.gaps << tr("Open or missing comment #%1").arg(it.key());
+        if (comment) it.value() = comment->replyRevision;
+    }
+    for (const auto& order : std::as_const(proof.orders)) proof.gaps.append(dialog_->tests_->sequences()->review(order, tree).gaps);
+    if (takenOver) {
+        proof.receipts.clear();
+        proof.reviews.clear();
+        proof.owners = {tr("Local review")};
+    }
+    for (auto it = proof.reviews.cbegin(); it != proof.reviews.cend(); ++it) {
+        const auto* receipt = dialog_->history_.find(it.key());
+        if (!receipt || receipt->decidedAt != it.value() ||
+            !receipt->acceptedFor(tree, dialog_->tests_->handoffRevision(it.key())))
+            proof.gaps << tr("Recheck receipt #%1 or take over locally.").arg(it.key());
+    }
+    proof.gaps.removeDuplicates();
+    return proof;
 }
 
 void AgentHandoffDialog::checkTeam() {

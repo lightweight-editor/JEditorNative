@@ -37,6 +37,9 @@ struct WorkflowEvidence {
     QList<int> receipts;
     QStringList owners;
     bool usesIntegration = false;
+    QMap<int, QString> commentRounds;
+    QList<SequenceRule> orders;
+    QMap<int, QDateTime> reviews;
     bool operator==(const WorkflowEvidence&) const = default;
 };
 
@@ -51,6 +54,7 @@ public:
     WorkflowLink(AgentHandoffDialog* dialog, QObject* parent);
     void sample(QObject* context, std::function<void(WorkflowSnapshot)> done);
     WorkflowEvidence evidence(const QString& id, const WorkflowSnapshot& sample) const;
+    WorkflowEvidence recheckRetired(WorkflowEvidence proof, const QString& tree, bool takenOver) const;
     HandoffDraft context() const;
     QString stage(const WorkflowDefinition& plan, const QStringList& ids, const QString& includeContextFor);
     QString prepare(const QString& step, const QString& tree);

@@ -135,7 +135,8 @@ std::optional<AgentWorkflows::Command> AgentWorkflows::primaryCommand() const {
     if (last->result.outcome == Outcome::Shared || last->result.outcome == Outcome::Unverified ||
         (!link_->linked(id) && last->action != Action::TakeOver && !confirmations_.contains(id))) return Command::TakeOver;
     const auto proof = evidence_.value(id);
-    if (!proof.gaps.isEmpty()) return proof.receipts.isEmpty() ? Command::WorkPlan : Command::Review;
+    if (!proof.gaps.isEmpty() && link_->linked(id)) return proof.receipts.isEmpty() ? Command::WorkPlan : Command::Review;
+    if (!proof.gaps.isEmpty() && !proof.receipts.isEmpty()) return Command::TakeOver;
     return {};
 }
 
@@ -251,7 +252,7 @@ void AgentWorkflows::confirmStep(const QString& id) {
         const auto proof = evidence_.value(id);
         if (!proof.gaps.isEmpty() || !replyIssues(id).isEmpty()) {
             notice(reasons(*plan_.find(id)).join('\n'));
-            if (!proof.gaps.isEmpty()) link_->checkIntegration();
+            if (!proof.gaps.isEmpty() && link_->linked(id)) link_->checkIntegration();
             return;
         }
         const auto tree = sample_.tree;
@@ -264,7 +265,8 @@ void AgentWorkflows::confirmStep(const QString& id) {
                 summary != details(*plan_.find(id))) return notice(tr("Evidence changed. Check this step again."));
             session_->prepare(plan_, id, Action::Confirm, sample_, [this, id, proof, report](const QString& attempt) {
                 if (attempt.isEmpty()) return notice(tr("Recheck this step and its prerequisites."));
-                confirmations_.insert(id, {attempt, proof, link_->linked(id), false, report});
+                const bool retired = !link_->linked(id) && confirmations_.value(id).retired;
+                confirmations_.insert(id, {attempt, proof, link_->linked(id), retired, report});
                 notice(tr("Verified %1 on the saved version.").arg(id));
             });
         });
