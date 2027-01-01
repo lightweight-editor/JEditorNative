@@ -50,8 +50,13 @@ void AgentWorkflows::reserve(const QString& step, const QString& tree, WorkflowL
                 return self && !self->closing_ && self->session_->authorized(runId, attempt) &&
                        self->link_->linked(step) && self->sample_.tree == version && !self->dirty_;
             };
-            permit->finished = [self = QPointer(this), runId, attempt](int number) {
+            permit->finished = [self = QPointer(this), runId, attempt, step](int number) {
                 if (!self || self->closing_) return;
+                if (number && self->session_->authorized(runId, attempt)) {
+                    self->inbox_.remove(step);
+                    self->replyErrors_.remove(step);
+                    self->confirmations_.remove(step);
+                }
                 self->session_->settle(runId, attempt, {number ? Outcome::Pasted : Outcome::Declined, number});
                 self->notice(number ? tr("Pasted as #%1. Check the terminal and press Enter to send.").arg(number)
                                     : tr("Nothing was pasted. Your previous evidence is unchanged."));

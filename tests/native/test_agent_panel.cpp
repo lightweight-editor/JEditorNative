@@ -822,6 +822,7 @@ private slots:
         QList<je::CollaborationIssue> rows{{Group::Reply, "a", "Earlier", {{0, "A"}}, 1},
                                           {Group::Reply, "b", "Shared", {{0, "A"}, {1, "B"}, {2, "C"}}, 2},
                                           {Group::Ready, "c", "Unblocked", {{3, "D"}}, 3}};
+        rows[1].targets.insert(1, "b/1");
         QString key;
         w.panel->setCollaboration([&] { return rows; }, [&](const QString& id) { key = id; });
         auto* tabs = w.find<QTabWidget>("agentPages");
@@ -836,8 +837,13 @@ private slots:
         QCOMPARE(replies->child(0)->childCount(), 3);
         emit issues->itemActivated(replies->child(0)->child(2), 0);
         QCOMPARE(key, QString("b"));
+        replies->child(0)->setExpanded(true);
+        issues->setCurrentItem(replies->child(0)->child(1));
+        emit issues->itemActivated(issues->currentItem(), 0);
+        QCOMPARE(key, QString("b/1"));
         w.find<QComboBox>("collaborationOrder")->setCurrentIndex(1);
         QCOMPARE(issues->topLevelItem(0)->child(0)->text(0), QString("Earlier"));
+        QCOMPARE(issues->currentItem(), issues->topLevelItem(0)->child(1)->child(1));
         rows.removeAt(0);
         w.panel->refreshHandoffs();
         QCOMPARE(issues->topLevelItem(0)->childCount(), 1);

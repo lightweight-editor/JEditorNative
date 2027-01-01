@@ -20,6 +20,7 @@ struct CollaborationIssue {
     int order = 0;
     CollaborationAction action = CollaborationAction::Plan;
     int item = -1;
+    QMap<int, QString> targets;
     bool operator==(const CollaborationIssue&) const = default;
 };
 

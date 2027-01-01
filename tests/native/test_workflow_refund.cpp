@@ -48,6 +48,10 @@ void bindAndStart(Window& w) {
     configs->setCurrentIndex(index);
     w.start();
     QVERIFY(w.run().attempts.isEmpty());
+    const auto issues = w.board->issues();
+    QCOMPARE(issues.size(), 2);
+    QVERIFY(issues.first().key.endsWith("/cache"));
+    QVERIFY(issues.last().key.endsWith("/regression"));
 }
 
 void runCheck(Window& w, const QString& action) {
@@ -240,10 +244,20 @@ private slots:
         for (int index : {0, 1}) {
             chooseStep(w, index);
             const auto path = index ? second : first;
+            if (index) {
+                QVERIFY(QFile::rename(first + ".reply.json", first + ".saved"));
+                resample(w);
+                QVERIFY(w.steps->topLevelItem(0)->text(1).contains("missing"));
+            }
             sendPacket(w, path);
             if (QTest::currentTestFailed()) return;
             receivePacket(index ? tests : cache, path, index ? "Fails before the fix" : "Separate caches");
             if (QTest::currentTestFailed()) return;
+            if (index) {
+                QVERIFY(QFile::rename(first + ".saved", first + ".reply.json"));
+                resample(w);
+                QVERIFY(!w.steps->topLevelItem(0)->text(1).contains("missing"));
+            }
             matchReply(w, path);
             if (QTest::currentTestFailed()) return;
             confirmOwner(w, true);

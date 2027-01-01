@@ -12,6 +12,11 @@ namespace je {
 
 namespace {
 
+struct SourceCheck {
+    QString problem;
+    QMap<QString, QString> replies;
+};
+
 QString receiptTitle(const WorkflowAttempt& item) {
     QString extra;
     if (item.result.receipt) extra = QStringLiteral(" · #%1").arg(item.result.receipt);
@@ -39,16 +44,18 @@ void AgentWorkflows::refresh(Checked done) {
     loading_ = true;
     refreshCommands();
     workflowTask(this, [plan = original_, project = project_, inbox = inbox_] {
-        for (const auto& box : inbox) {
-            const auto issue = box.verify(project);
-            if (!issue.isEmpty()) return issue;
+        SourceCheck check{workflowProblem(plan, project)};
+        for (auto it = inbox.cbegin(); it != inbox.cend(); ++it) {
+            const auto issue = it->verify(project);
+            if (!issue.isEmpty()) check.replies.insert(it.key(), issue);
         }
-        return workflowProblem(plan, project);
-    }, [this, ticket = generation_, done](const QString& error) {
+        return check;
+    }, [this, ticket = generation_, done](const SourceCheck& check) {
         if (closing_ || ticket != generation_) return;
-        if (!error.isEmpty()) {
+        replyErrors_ = check.replies;
+        if (!check.problem.isEmpty()) {
             loading_ = false;
-            notice(error);
+            notice(check.problem);
             markDirty();
             if (done) done(false);
             return;
@@ -221,17 +228,28 @@ void AgentWorkflows::refreshCommands() {
 QList<CollaborationIssue> AgentWorkflows::issues() const {
     if (closing_ || run().id.isEmpty() || run().status != Status::Active || !session_->writable()) return {};
     QList<CollaborationIssue> result;
-    QSet<QString> seen;
+    const auto prefix = QStringLiteral("workflow/") + run().id + '/';
+    QMap<QString, qsizetype> shared;
+    int order = 0;
     for (const auto& step : plan_.steps) {
+        ++order;
         const auto row = board_.rows.value(step.id);
         if (row.state == State::Waiting || row.state == State::Complete) continue;
         const auto gaps = reasons(step);
         const auto title = gaps.isEmpty() ? workflowStateName(row.state) : gaps.first();
-        if (seen.contains(title)) continue;
-        seen.insert(title);
-        result.append({.kind = row.state == State::Ready ? CollaborationKind::Ready : CollaborationKind::Recheck,
-                       .key = QStringLiteral("workflow/") + run().id + '/' + step.id,
-                       .title = plan_.name + QStringLiteral(" · ") + step.id + QStringLiteral(" · ") + title});
+        const auto key = prefix + step.id;
+        const bool sameCause = dirty_ || evidence_.value(step.id).gaps.contains(title);
+        const auto cause = sameCause ? title : step.check() ? step.check()->slot + '/' + title : QString();
+        if (cause.isEmpty() || !shared.contains(cause)) {
+            if (!cause.isEmpty()) shared.insert(cause, result.size());
+            const auto kind = !sameCause && row.state == State::Ready ? CollaborationKind::Ready : CollaborationKind::Recheck;
+            auto label = plan_.name + QStringLiteral(" · ");
+            if (cause.isEmpty()) label += step.id + QStringLiteral(" · ");
+            result.append({.kind = kind, .key = key, .title = label + title, .order = order});
+        }
+        auto& issue = result[shared.value(cause, result.size() - 1)];
+        issue.affected.insert(order, step.id + QStringLiteral(" · ") + step.goal);
+        issue.targets.insert(order, key);
     }
     if (result.isEmpty() && board_.canAccept)
         result.append({.kind = CollaborationKind::Ready, .key = QStringLiteral("workflow/") + run().id + '/' + selected(),

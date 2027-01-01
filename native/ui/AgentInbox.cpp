@@ -407,10 +407,12 @@ void AgentPanel::showCollaboration() {
             auto* item = new QTreeWidgetItem(group, {row.title.simplified()});
             item->setData(0, Qt::UserRole, row.key);
             item->setToolTip(0, Qt::convertFromPlainText(row.title));
-            for (const auto& detail : row.affected) {
+            for (const auto [index, detail] : row.affected.asKeyValueRange()) {
                 auto* child = new QTreeWidgetItem(item, {detail.simplified()});
                 child->setToolTip(0, Qt::convertFromPlainText(detail));
-                child->setData(0, Qt::UserRole, row.key);
+                const auto target = row.targets.value(index, row.key);
+                child->setData(0, Qt::UserRole, target);
+                if (selected == target && target != row.key) issues_->setCurrentItem(child);
             }
             item->setExpanded(expanded.contains(row.key));
             if (selected == row.key) {

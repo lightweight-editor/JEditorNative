@@ -85,6 +85,7 @@ void AgentWorkflows::reset() {
     confirmations_.clear();
     verified_.clear();
     inbox_.clear();
+    replyErrors_.clear();
     reasons_.clear();
     checks_->reset();
     link_->resetAuthors();

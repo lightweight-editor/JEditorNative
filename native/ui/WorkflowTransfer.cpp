@@ -35,6 +35,12 @@ QStringList exchangeText(const WorkflowExchange& box) {
     QStringList text;
     if (box.replies.isEmpty()) return text;
     text << Dialog::tr("External replies are references only. Verify all results locally.");
+    text << box.packagePath << box.source.id + QStringLiteral(" · ") + workflowVersion(box.source.digest) << box.package.tree;
+    for (const auto& reply : box.replies) {
+        const auto digest = reference(reply).digest;
+        text << reply.id + QStringLiteral(" · ") + workflowVersion(digest) + QStringLiteral(" · ")
+                    + box.files.key(QString::fromLatin1(digest.toHex()));
+    }
     for (const auto& row : compareReplies(box.package, box.replies)) {
         if (row.answers.isEmpty()) continue;
         text << row.original.id + QStringLiteral(" · ") + row.original.text + row.original.path + row.original.node;
@@ -156,6 +162,7 @@ void AgentWorkflows::writePacket(const QString& id, const WorkflowPacket& packet
                 if (shared) {
                     inbox_[id] = {.source = result.source, .package = packet.package, .packagePath = path};
                     confirmations_.remove(id);
+                    replyErrors_.remove(id);
                 }
                 session_->settle(key, attempt, {shared ? Outcome::Shared : Outcome::Declined, 0, result.source});
                 notice(result.error.isEmpty() ? tr("Handoff exported. The receiving window must verify and paste it.") : result.error);
@@ -243,7 +250,9 @@ void AgentWorkflows::resolveReplies() {
 }
 
 QStringList AgentWorkflows::replyIssues(const QString& id) const {
-    return inbox_.value(id).gaps();
+    auto gaps = inbox_.value(id).gaps();
+    if (replyErrors_.contains(id)) gaps.prepend(replyErrors_.value(id));
+    return gaps;
 }
 
 QStringList AgentWorkflows::replyDetails(const QString& id) const {

@@ -157,6 +157,7 @@ private:
     QMap<QString, WorkflowEvidence> evidence_;
     QMap<QString, Confirmation> confirmations_;
     QMap<QString, WorkflowExchange> inbox_;
+    QMap<QString, QString> replyErrors_;
     QMap<QString, QString> reasons_;
     QString lastStep_;
     quint64 generation_ = 0;

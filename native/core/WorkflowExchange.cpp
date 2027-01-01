@@ -77,6 +77,8 @@ QString WorkflowExchange::add(const SourceRef& expected, const QString& original
     packagePath = original;
     package = *loaded.package;
     source = expected;
+    const auto prior = files.key(digest);
+    if (!prior.isEmpty()) files.remove(prior);
     files.insert(response, digest);
     return {};
 }

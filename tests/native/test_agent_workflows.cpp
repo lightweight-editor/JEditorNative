@@ -200,6 +200,14 @@ private slots:
         }
         w.preview(plan);
         w.start();
+        QCOMPARE(w.board->issues().size(), 6);
+        emit w.handoff->receiptsChanged();
+        const auto shared = w.board->issues();
+        QCOMPARE(shared.size(), 1);
+        QCOMPARE(shared.first().affected.size(), 6);
+        QVERIFY(shared.first().targets.last().endsWith("/part-5"));
+        w.button("workflowResample")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(w.action("workflowStage")->isEnabled(), kWait);
         whenModal(w.board.get(), "workflowChooseStage", [](QDialog* dialog) {
             auto* list = dialog->findChild<QListWidget*>("workflowStageSteps");
             QCOMPARE(list->count(), 6);

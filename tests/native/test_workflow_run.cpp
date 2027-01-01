@@ -153,6 +153,12 @@ private slots:
         QVERIFY(box.replies.isEmpty());
         QVERIFY(box.add(sent.source, path, first, dir.path()).isEmpty());
         QVERIFY(box.add(sent.source, path, first, dir.path()).isEmpty());
+        const auto relocated = dir.filePath("moved.reply.json");
+        QVERIFY(QFile::rename(first, relocated));
+        QVERIFY(!box.verify(dir.path()).isEmpty());
+        QVERIFY(box.add(sent.source, path, relocated, dir.path()).isEmpty());
+        QCOMPARE(box.files.size(), 1);
+        QVERIFY(box.verify(dir.path()).isEmpty());
         QCOMPARE(box.replies.size(), 1);
         QVERIFY(!box.gaps().isEmpty());
         reply.id = "revision";
