@@ -9,6 +9,38 @@ WorkflowDefinition manual() {
     return {.id = "manual", .name = "Cart", .steps = {{"one", "Check cart"}, {"two", "Audit", {"one"}}}};
 }
 
+WorkflowDefinition assignments(int count) {
+    WorkflowDefinition plan{.id = "team", .name = "Team"};
+    for (int i = 0; i < count; ++i) {
+        const auto id = QStringLiteral("part-%1").arg(i);
+        plan.steps.append({id, "Handle " + id, {}, WorkflowHandoff{.scope = {id + ".py"}, .criteria = {{"check", "Verify"}}}});
+    }
+    return plan;
+}
+
+void stage(Window& w, int first, int count) {
+    chooseStep(w, first);
+    auto* link = w.board->findChild<WorkflowLink*>();
+    whenModal(w.board.get(), "workflowChooseStage", [=](QDialog* dialog) {
+        auto* list = dialog->findChild<QListWidget*>("workflowStageSteps");
+        for (int index = first; index < first + count; ++index) list->item(index)->setCheckState(Qt::Checked);
+        auto* ok = dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+        QVERIFY(ok->isEnabled());
+        ok->click();
+    });
+    bool saved = false;
+    whenModal(w.board.get(), "teamName", [&saved](QDialog* plan) {
+        plan->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Save)->click();
+        saved = true;
+    });
+    QSignalSpy changed(w.handoff.get(), &AgentHandoffDialog::receiptsChanged);
+    w.action("workflowStage")->trigger();
+    QTRY_VERIFY_WITH_TIMEOUT(saved && changed.size() >= 2 && link->canRetire(), kWait);
+    QCOMPARE(link->steps().size(), count);
+    w.handoff->reject();
+    resample(w);
+}
+
 }  // namespace
 
 class TestAgentWorkflows : public QObject {
@@ -193,12 +225,7 @@ private slots:
 
     void handoffTakeoverAndIndependentWork() {
         Window w;
-        WorkflowDefinition plan{.id = "team", .name = "Team"};
-        for (int i = 0; i < 6; ++i) {
-            const auto id = QStringLiteral("part-%1").arg(i);
-            plan.steps.append({id, "Handle " + id, {}, WorkflowHandoff{.scope = {id + ".py"}, .criteria = {{"check", "Verify"}}}});
-        }
-        w.preview(plan);
+        w.preview(assignments(6));
         w.start();
         QCOMPARE(w.board->issues().size(), 6);
         emit w.handoff->receiptsChanged();
@@ -232,6 +259,86 @@ private slots:
         w.steps->setCurrentItem(w.steps->topLevelItem(5));
         QVERIFY(w.primary->isEnabled());
         QVERIFY(!w.run().last("part-5"));
+    }
+
+    void keepVerifiedWorkIntoTheNextStage() {
+        Window w;
+        w.preview(assignments(7));
+        w.start();
+        auto* link = w.board->findChild<WorkflowLink*>();
+        stage(w, 0, 5);
+        if (QTest::currentTestFailed()) return;
+        QVERIFY(!link->linked("part-5"));
+        for (int i = 0; i < 5; ++i) {
+            chooseStep(w, i);
+            confirmOwner(w, true);
+            if (QTest::currentTestFailed()) return;
+            confirm(w, i);
+            if (QTest::currentTestFailed()) return;
+        }
+        QCOMPARE(w.run().attempts.size(), 10);
+        auto* finish = w.action("workflowFinishStage");
+        QVERIFY(finish->isEnabled());
+        whenModal(w.board.get(), {}, [](QDialog* dialog) { dialog->reject(); });
+        finish->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(finish->isEnabled(), kWait);
+        QVERIFY(link->hasStage());
+        approve(w.board.get());
+        finish->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(!link->hasStage() && w.action("workflowStage")->isEnabled(), kWait);
+        QCOMPARE(w.board->issues().size(), 2);
+        stage(w, 5, 2);
+        if (QTest::currentTestFailed()) return;
+        QVERIFY(link->linked("part-5"));
+        for (int i = 0; i < 5; ++i) QCOMPARE(w.steps->topLevelItem(i)->text(1), QString("Verified"));
+        for (int i : {5, 6}) {
+            chooseStep(w, i);
+            confirmOwner(w, true);
+            if (QTest::currentTestFailed()) return;
+            confirm(w, i);
+            if (QTest::currentTestFailed()) return;
+        }
+        QVERIFY(w.accept->isEnabled());
+        write(w.root.filePath("part-2.py"), "changed\n");
+        resample(w);
+        QVERIFY(!w.accept->isEnabled());
+        QVERIFY(w.steps->topLevelItem(2)->text(1) != "Verified");
+    }
+
+    void browseLargestPlanWithFiveActiveAssignments() {
+        Window w;
+        w.preview(assignments(64));
+        w.start();
+        stage(w, 0, 5);
+        if (QTest::currentTestFailed()) return;
+        auto* link = w.board->findChild<WorkflowLink*>();
+        auto* search = w.board->findChild<QLineEdit*>("workflowSearch");
+        auto* templates = w.board->findChild<QListWidget*>("workflowTemplates");
+        const bool benchmark = qEnvironmentVariableIsSet("JEDITOR_WORKFLOW_BENCH");
+        for (int i = 0; i < (benchmark ? 21 : 1); ++i) {
+            QElapsedTimer timer;
+            timer.start();
+            w.steps->setCurrentItem(w.steps->topLevelItem(63 - i));
+            const auto selectUs = timer.nsecsElapsed() / 1000;
+            QCOMPARE(w.board->issues().size(), 64);
+            timer.start();
+            search->setText("absent");
+            const auto filterUs = timer.nsecsElapsed() / 1000;
+            QVERIFY(templates->item(0)->isHidden());
+            search->clear();
+            QVERIFY(!templates->item(0)->isHidden());
+            qint64 cancelUs = -1;
+            whenModal(w.board.get(), {}, [&](QDialog* dialog) {
+                timer.start();
+                dialog->reject();
+                cancelUs = timer.nsecsElapsed() / 1000;
+            });
+            w.action("workflowFinishStage")->trigger();
+            QTRY_VERIFY_WITH_TIMEOUT(cancelUs >= 0, kWait);
+            QCOMPARE(link->steps().size(), 5);
+            QVERIFY(w.run().attempts.isEmpty());
+            if (benchmark) qInfo() << "WorkflowBoardUs" << selectUs << filterUs << cancelUs;
+        }
     }
 
     void keyboardAndLanguages_data() {

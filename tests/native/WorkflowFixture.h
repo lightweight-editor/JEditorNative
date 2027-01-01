@@ -144,4 +144,54 @@ struct Window {
     }
 };
 
+inline void chooseStep(Window& w, int index) {
+    QTRY_VERIFY_WITH_TIMEOUT(w.steps->isEnabled(), kWait);
+    w.steps->setCurrentItem(w.steps->topLevelItem(index));
+}
+
+inline void resample(Window& w) {
+    auto* refresh = w.button("workflowResample");
+    QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), kWait);
+    refresh->click();
+    QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), kWait);
+}
+
+inline void confirmOwner(Window& w, bool takeover) {
+    QSignalSpy changed(w.handoff.get(), &AgentHandoffDialog::receiptsChanged);
+    bool saved = false;
+    whenModal(w.board.get(), "teamName", [&saved](QDialog* plan) {
+        auto* confirm = plan->findChild<QPushButton*>("teamConfirm");
+        QVERIFY(confirm->isEnabled());
+        QVERIFY(!confirm->text().contains("Withdraw"));
+        confirm->click();
+        plan->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Save)->click();
+        saved = true;
+    });
+    if (takeover) approve(w.board.get());
+    w.action(takeover ? "workflowTake" : "workflowPlan")->trigger();
+    QTRY_VERIFY_WITH_TIMEOUT(saved && changed.size() >= (takeover ? 2 : 1) && !w.session->busy(), kWait);
+    w.handoff->reject();
+    resample(w);
+}
+
+inline void inspectReport(Window& w, const IntegrationReport& report) {
+    bool inspected = false;
+    whenModal(w.board.get(), "integrationRows", [&](QDialog* dialog) { inspected = true; dialog->reject(); });
+    w.handoff->setIntegration(report);
+    QTRY_VERIFY_WITH_TIMEOUT(inspected, kWait);
+    w.handoff->reject();
+    resample(w);
+}
+
+inline void confirm(Window& w, int index) {
+    chooseStep(w, index);
+    const auto count = w.run().attempts.size();
+    QVERIFY2(w.primary->isEnabled(), qPrintable(w.steps->currentItem()->text(1)));
+    confirmStep(w.board.get());
+    w.primary->click();
+    QTRY_VERIFY_WITH_TIMEOUT(w.button("workflowResample")->isEnabled(), kWait);
+    QVERIFY2(w.run().attempts.size() == count + 1, qPrintable(w.status()));
+    QCOMPARE(w.run().attempts.last().action, WorkflowAction::Confirm);
+}
+
 }  // namespace workflow_fixture

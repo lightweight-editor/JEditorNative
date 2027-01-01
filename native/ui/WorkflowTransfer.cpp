@@ -146,6 +146,37 @@ std::optional<IntegrationReport> AgentWorkflows::stepReport(const QString& id, b
     return snapshot_.forScope(work->scope);
 }
 
+QString AgentWorkflows::coordinationProblem(const QString& id) const {
+    const auto* selected = plan_.find(id);
+    if (!selected || !selected->handoff()) return tr("Prepare this assignment in a new stage.");
+    const auto& work = *selected->handoff();
+    for (const auto& step : plan_.steps) {
+        const auto* other = step.handoff();
+        if (!other || step.id == id || board_.rows.value(step.id).state == State::Complete) continue;
+        if (link_->linked(id) && (link_->linked(step.id) || !run().last(step.id))) continue;
+        if (!run().last(step.id) && step.needs.contains(id)) continue;
+        const auto conflicts = reviewAssignments(QList<AssignmentScope>{
+            {work.scope, work.role == PartRole::Review}, {other->scope, other->role == PartRole::Review}});
+        for (const auto& conflict : conflicts) {
+            if (conflict.kind == ScopeOverlap::BothProtected || conflict.kind == ScopeOverlap::ReviewOnly) continue;
+            return tr("Coordinate the overlap with %1 at %2. Prepare both assignments together or finish the other one first.")
+                .arg(step.id, conflict.path);
+        }
+    }
+    return {};
+}
+
+bool AgentWorkflows::exportStillMatches(const QString& id, const WorkflowPacket& packet) const {
+    if (!editable() || !plan_.find(id) || packet.package.tree != sample_.tree ||
+        !coordinationProblem(id).isEmpty()) return false;
+    auto step = *plan_.find(id);
+    if (!link_->prepareExport(step, sample_.tree).isEmpty()) return false;
+    if (packet.sequence && packet.sequence->orders.size() != 3) return false;
+    const auto* order = packet.sequence ? &packet.sequence->orders.at(1) : nullptr;
+    const auto fresh = workflowPacket(step, sample_.tree, order);
+    return fresh.error.isEmpty() && fresh.package.items == packet.package.items;
+}
+
 void AgentWorkflows::sendPacket() {
     const auto id = selected();
     if (!current() || !current()->handoff() || !editable()) return;
@@ -153,15 +184,11 @@ void AgentWorkflows::sendPacket() {
     refresh([this, id](bool ok) {
         if (!ok || !board_.rows.value(id).ready()) return;
         auto step = *plan_.find(id);
-        if (!link_->linked(id)) {
-            for (const auto& other : std::as_const(plan_.steps)) {
-                if (!other.handoff() || id == other.id || board_.rows.value(other.id).state == State::Complete) continue;
-                const auto pair = prepareWorkflowStage(plan_, {id, other.id}, {});
-                if (!pair.assignments.issues(pair.team, id).isEmpty()) {
-                    notice(tr("Prepare these assignments together and resolve their overlapping scopes before exporting."));
-                    return preparePhase();
-                }
-            }
+        const auto conflict = coordinationProblem(id);
+        if (!conflict.isEmpty()) {
+            notice(conflict);
+            if (!link_->hasStage()) preparePhase();
+            return;
         }
         const auto problem = link_->prepareExport(step, sample_.tree);
         if (!problem.isEmpty()) return notice(problem);
@@ -190,10 +217,15 @@ void AgentWorkflows::sendPacket() {
 
 void AgentWorkflows::writePacket(const QString& id, const WorkflowPacket& packet, const QString& path, const QString& attachment) {
     refresh([this, id, packet, path, attachment](bool ok) {
-        if (!ok || packet.package.tree != sample_.tree || !editable()) return notice(tr("Version changed. Preview the handoff again."));
+        if (!ok || !board_.rows.value(id).ready() || !exportStillMatches(id, packet))
+            return notice(tr("Version changed. Preview the handoff again."));
         session_->prepare(plan_, id, Action::Export, sample_, [this, id, packet, path, attachment](const QString& attempt) {
             const auto key = run().id;
             if (!session_->authorized(key, attempt)) return;
+            if (dirty_ || !exportStillMatches(id, packet)) {
+                session_->settle(key, attempt, {Outcome::Declined});
+                return notice(tr("Version changed. Preview the handoff again."));
+            }
             loading_ = true;
             workflowTask(this, [packet, path, attachment] { return writeWorkflowPacket(packet, path, attachment); },
                          [this, key, id, attempt, packet, path](const WorkflowSent& result) {

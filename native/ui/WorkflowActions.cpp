@@ -4,6 +4,7 @@
 #include "ui/WorkflowChoices.h"
 
 #include <QCheckBox>
+#include <QAction>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QLabel>
@@ -103,6 +104,8 @@ bool confirmRequirements(QWidget* parent, const WorkflowStep& step, const QStrin
     layout->addWidget(list);
     QStringList criteria{step.goal};
     if (step.handoff()) {
+        if (step.handoff()->role == PartRole::Review)
+            criteria << Dialog::tr("I verified that the reviewer was independent of the author and did not edit the files.");
         for (const auto& item : step.handoff()->criteria) criteria << item.text;
     }
     for (const auto& text : criteria) (new QListWidgetItem(text, list))->setCheckState(Qt::Unchecked);
@@ -121,11 +124,30 @@ bool confirmRequirements(QWidget* parent, const WorkflowStep& step, const QStrin
 
 }  // namespace
 
+std::optional<AgentWorkflows::Command> AgentWorkflows::primaryCommand() const {
+    const auto* step = current();
+    if (!step || !step->handoff() || !editable() || dirty_) return {};
+    const auto& id = step->id;
+    const auto* last = run().last(id);
+    if (!last || last->action == Action::Return) return {};
+    if (!replyIssues(id).isEmpty()) return Command::Resolve;
+    if (last->result.outcome == Outcome::Shared && inbox_.value(id).replies.isEmpty()) return Command::Reply;
+    if (last->result.outcome == Outcome::Shared || last->result.outcome == Outcome::Unverified ||
+        (!link_->linked(id) && last->action != Action::TakeOver && !confirmations_.contains(id))) return Command::TakeOver;
+    const auto proof = evidence_.value(id);
+    if (!proof.gaps.isEmpty()) return proof.receipts.isEmpty() ? Command::WorkPlan : Command::Review;
+    return {};
+}
+
 void AgentWorkflows::primary() {
     if (busy()) return;
     if (previewing()) return start();
     if (run().status == Status::Paused) return togglePause();
     if (dirty_) return refresh();
+    if (const auto command = primaryCommand()) {
+        commands_.value(*command)->trigger();
+        return;
+    }
     const auto* step = current();
     if (!step || !editable()) return;
     const auto id = step->id;
@@ -137,7 +159,7 @@ void AgentWorkflows::primary() {
     const auto* last = run().last(id);
     if (!step->handoff()) return confirmStep(id);
     if (!last || last->action == Action::Return) {
-        if (!link_->hasStage()) return preparePhase(true);
+        if (!link_->hasStage()) return preparePhase(coordinationProblem(id).isEmpty());
         if (!link_->linked(id)) return notice(tr("Finish this stage before preparing a different assignment."));
         const auto error = link_->prepare(id, sample_.tree);
         if (!error.isEmpty()) {
@@ -146,8 +168,6 @@ void AgentWorkflows::primary() {
         }
         return;
     }
-    if (last->result.outcome == Outcome::Shared || last->result.outcome == Outcome::Unverified ||
-        (!link_->linked(id) && last->action != Action::TakeOver && !confirmations_.contains(id))) return takeOver(id);
     confirmStep(id);
 }
 

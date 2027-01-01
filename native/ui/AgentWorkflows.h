@@ -102,6 +102,7 @@ private:
     QString details(const WorkflowStep& step) const;
     QStringList reasons(const WorkflowStep& step) const;
     QString attempts(const QString& id) const;
+    std::optional<Command> primaryCommand() const;
     void primary();
     void preparePhase(bool selectedOnly = false);
     void finishStage();
@@ -115,6 +116,8 @@ private:
                  int session, WorkflowCheckStatus status);
     void reserve(const QString& step, const QString& tree, WorkflowLink::Resume resume);
     void openHandoff();
+    QString coordinationProblem(const QString& id) const;
+    bool exportStillMatches(const QString& id, const WorkflowPacket& packet) const;
     void sendPacket();
     void writePacket(const QString& id, const WorkflowPacket& packet, const QString& path, const QString& attachment);
     void readReply();

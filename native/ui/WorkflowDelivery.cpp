@@ -40,6 +40,11 @@ void AgentWorkflows::reserve(const QString& step, const QString& tree, WorkflowL
     revoke();
     refresh([this, step, tree, resume](bool ok) {
         if (!ok || !editable() || !link_->linked(step) || (!tree.isEmpty() && tree != sample_.tree)) return resume({});
+        const auto problem = coordinationProblem(step);
+        if (!problem.isEmpty()) {
+            notice(problem);
+            return resume({});
+        }
         const auto runId = run().id;
         const auto version = sample_.tree;
         session_->prepare(plan_, step, Action::Deliver, sample_, [this, runId, version, step, resume](const QString& attempt) {

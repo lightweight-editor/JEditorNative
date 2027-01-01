@@ -7,6 +7,7 @@
 #include <QAction>
 #include <QPushButton>
 #include <QTreeWidget>
+#include <algorithm>
 
 namespace je {
 
@@ -190,17 +191,19 @@ void AgentWorkflows::refreshCommands() {
     const bool paused = run().status == Status::Paused;
     const bool resuming = owner && paused && idle;
     const auto* last = run().last(id);
+    const auto command = primaryCommand();
     rows_->setEnabled(!busy() && !checks_->busy());
     ready_->setEnabled(idle && (previewing() || resuming || ready || (active && dirty_)));
     ready_->setText(previewing() ? tr("&Start…") : paused ? tr("&Resume") : dirty_ ? tr("&Recheck")
-                    : step && step->check() ? tr("&Local checks") : handoff && (!last || last->action == Action::Return)
+                    : command ? commands_.value(*command)->text() : step && step->check() ? tr("&Local checks") : handoff && (!last || last->action == Action::Return)
                     ? tr("&Prepare…") : tr("&Confirm…"));
     accept_->setVisible(!previewing() && run().status == Status::Active);
     accept_->setEnabled(active && board_.canAccept);
     refresh_->setEnabled(idle && !previewing() && !plan_.steps.isEmpty());
     using C = Command;
     const auto allow = [&](C key, bool yes) { commands_.value(key)->setEnabled(yes); };
-    allow(C::Stage, active && !link_->hasStage());
+    const bool hasWork = std::any_of(plan_.steps.cbegin(), plan_.steps.cend(), [](const auto& item) { return item.handoff(); });
+    allow(C::Stage, active && hasWork && !link_->hasStage());
     allow(C::WorkPlan, linked && idle);
     allow(C::FinishStage, idle && link_->canRetire());
     allow(C::TakeOver, ready && handoff);
@@ -237,7 +240,7 @@ QList<CollaborationIssue> AgentWorkflows::issues() const {
         const auto gaps = reasons(step);
         const auto title = gaps.isEmpty() ? workflowStateName(row.state) : gaps.first();
         const auto key = prefix + step.id;
-        const bool sameCause = dirty_ || evidence_.value(step.id).gaps.contains(title);
+        const bool sameCause = dirty_ || (link_->linked(step.id) && link_->issues(step.id).contains(title));
         const auto cause = sameCause ? title : step.check() ? step.check()->slot + '/' + title : QString();
         if (cause.isEmpty() || !shared.contains(cause)) {
             if (!cause.isEmpty()) shared.insert(cause, result.size());

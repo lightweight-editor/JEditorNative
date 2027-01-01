@@ -19,18 +19,6 @@ void fileDialog(QObject* owner, const QString& path, const QString& next = {}) {
     });
 }
 
-void chooseStep(Window& w, int index) {
-    QTRY_VERIFY_WITH_TIMEOUT(w.steps->isEnabled(), kWait);
-    w.steps->setCurrentItem(w.steps->topLevelItem(index));
-}
-
-void resample(Window& w) {
-    auto* refresh = w.button("workflowResample");
-    QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), kWait);
-    refresh->click();
-    QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), kWait);
-}
-
 void bindAndStart(Window& w) {
     const auto read = readWorkflowFile(QStringLiteral(JEDITOR_WORKFLOW_EXAMPLES "/refund.workflow.yaml"), w.project);
     QVERIFY2(read.plan, qPrintable(read.error));
@@ -143,6 +131,24 @@ void sendPacket(Window& w, const QString& path) {
     QVERIFY(!w.accept->isEnabled());
 }
 
+void changedWorkPlanCancelsExport(Window& w, const QString& path) {
+    const auto count = w.run().attempts.size();
+    auto* link = w.board->findChild<WorkflowLink*>();
+    whenModal(w.board.get(), "choice", [](QDialog* dialog) { dialog->accept(); });
+    whenModal(w.board.get(), "workflowPacketPreview", [&](QDialog* dialog) {
+        QVERIFY(link->canRetire());
+        link->retire();
+        fileDialog(w.board.get(), path, path + ".sequence.json");
+        dialog->accept();
+    });
+    w.action("workflowPacket")->trigger();
+    QTRY_VERIFY_WITH_TIMEOUT(w.button("workflowResample")->isEnabled(), kWait);
+    QVERIFY(!link->hasStage());
+    QCOMPARE(w.run().attempts.size(), count);
+    QVERIFY(!QFileInfo::exists(path));
+    QVERIFY(!QFileInfo::exists(path + ".sequence.json"));
+}
+
 void receivePacket(Window& peer, const QString& path, const QString& answer) {
     const auto opened = loadPackage(path, peer.project);
     const auto sequence = decodeSequence(readCopy(path + ".sequence.json"));
@@ -175,48 +181,12 @@ void matchReply(Window& w, const QString& path) {
     fileDialog(w.board.get(), path + ".reply.json");
     approve(w.board.get());
     QVERIFY(w.action("workflowReply")->isEnabled());
-    w.action("workflowReply")->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(w.button("workflowResample")->isEnabled(), kWait);
-    QVERIFY2(w.status().contains("Reply matched"), qPrintable(w.status()));
-    QVERIFY(!w.accept->isEnabled());
-}
-
-void confirmOwner(Window& w, bool takeover) {
-    QSignalSpy changed(w.handoff.get(), &AgentHandoffDialog::receiptsChanged);
-    bool saved = false;
-    whenModal(w.board.get(), "teamName", [&saved](QDialog* plan) {
-        auto* confirm = plan->findChild<QPushButton*>("teamConfirm");
-        QVERIFY(confirm->isEnabled());
-        QVERIFY(!confirm->text().contains("Withdraw"));
-        confirm->click();
-        plan->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Save)->click();
-        saved = true;
-    });
-    if (takeover) approve(w.board.get());
-    w.action(takeover ? "workflowTake" : "workflowPlan")->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(saved && changed.size() >= (takeover ? 2 : 1) && !w.session->busy(), kWait);
-    w.handoff->reject();
-    resample(w);
-}
-
-void inspectReport(Window& w, const IntegrationReport& report) {
-    bool inspected = false;
-    whenModal(w.board.get(), "integrationRows", [&](QDialog* dialog) { inspected = true; dialog->reject(); });
-    w.handoff->setIntegration(report);
-    QTRY_VERIFY_WITH_TIMEOUT(inspected, kWait);
-    w.handoff->reject();
-    resample(w);
-}
-
-void confirm(Window& w, int index) {
-    chooseStep(w, index);
-    const auto count = w.run().attempts.size();
-    QVERIFY2(w.primary->isEnabled(), qPrintable(w.steps->currentItem()->text(1)));
-    confirmStep(w.board.get());
+    QCOMPARE(w.primary->text(), w.action("workflowReply")->text());
     w.primary->click();
     QTRY_VERIFY_WITH_TIMEOUT(w.button("workflowResample")->isEnabled(), kWait);
-    QVERIFY2(w.run().attempts.size() == count + 1, qPrintable(w.status()));
-    QCOMPARE(w.run().attempts.last().action, WorkflowAction::Confirm);
+    QVERIFY2(w.status().contains("Reply matched"), qPrintable(w.status()));
+    QCOMPARE(w.primary->text(), w.action("workflowTake")->text());
+    QVERIFY(!w.accept->isEnabled());
 }
 
 }  // namespace
@@ -246,6 +216,10 @@ private slots:
             if (QTest::currentTestFailed()) return;
         }
         QCOMPARE(w.tests.sequences()->history().first().trial.status(), TrialStatus::FailedTarget);
+        prepareTogether(w);
+        if (QTest::currentTestFailed()) return;
+        changedWorkPlanCancelsExport(w, dir.filePath("previous-team.json"));
+        if (QTest::currentTestFailed()) return;
         prepareTogether(w);
         if (QTest::currentTestFailed()) return;
         const auto first = dir.filePath("cache.json");
