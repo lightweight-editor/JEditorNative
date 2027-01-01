@@ -359,6 +359,11 @@ and libyaml events retain duplicate keys and line numbers until validation. Only
 have a canonical SHA-256 digest. Project path checks use the handoff rules on a worker, including for
 new paths beneath existing directories. `WorkflowSensitive` detects common credential patterns before sharing.
 
+`core/WorkflowLibrary` stores immutable definitions by ID and digest under the settings folder. A
+separate index points at the current and imported versions. Changing this pointer requires the
+revision that the user saw. `WorkflowMerge` matches steps, inputs and criteria by ID, compares display
+order separately and validates the entire merged graph. A chosen team folder is read on demand.
+
 `core/WorkflowRun` orders steps by their prerequisites and keeps each attempt under a unique id.
 The caller saves the pending attempt before an external action and records the observed outcome once.
 Only live proof for the same attempt and saved tree can satisfy a step. A newer prerequisite invalidates
