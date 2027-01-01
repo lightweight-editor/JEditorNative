@@ -1,6 +1,7 @@
 #include "core/WorkflowCheckPlan.h"
 
 #include <QCoreApplication>
+#include <QProcess>
 #include <QSaveFile>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -137,6 +138,29 @@ private slots:
         QVERIFY(!package.matches(initChanged));
         write(dir_.filePath("checks/prepare/__main__.py"), "raise SystemExit(1)\n");
         QVERIFY(!initChanged.matches(inspect(project)));
+    }
+
+    void moduleFilesStayTrackedThroughAProjectAlias() {
+        QTemporaryDir links;
+        QVERIFY(links.isValid());
+        const auto alias = links.filePath("alias");
+#ifdef Q_OS_WIN
+        const auto python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (!QFileInfo(python).isExecutable()) QSKIP("Python is needed for the junction fixture");
+        QCOMPARE(QProcess::execute(python, {"-I", "-c", "import sys, _winapi; _winapi.CreateJunction(*sys.argv[1:])",
+                                            QDir::toNativeSeparators(dir_.path()), QDir::toNativeSeparators(alias)}), 0);
+#else
+        QVERIFY(QFile::link(dir_.path(), alias));
+#endif
+        auto project = context(alias);
+        project.configs.first().kind = je::RunConfig::Kind::Module;
+        project.configs.first().target = "prepare";
+        const auto original = inspect(project);
+        QVERIFY2(original.valid(), qPrintable(original.error));
+        write(dir_.filePath("prepare.py"), "raise SystemExit(35)\n");
+        const auto changed = inspect(project);
+        QVERIFY2(changed.valid(), qPrintable(changed.error));
+        QVERIFY(!original.matches(changed));
     }
 
     void refusesInvalidOrPartialTests() {

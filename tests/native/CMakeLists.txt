@@ -89,6 +89,7 @@ jeditor_add_test(test_navigation jeditor_core)
 jeditor_add_test(test_text_indent jeditor_core)
 jeditor_add_test(test_run_config jeditor_core)
 jeditor_add_test(test_workflow_check_plan jeditor_core)
+set_property(TEST test_workflow_check_plan APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
 jeditor_add_test(test_framework_run_configs jeditor_core)
 # 停止時連子程序一起結束，用真的直譯器 / Stop ends the child processes too, with a real interpreter.
 jeditor_add_test(test_process_tree jeditor_core)

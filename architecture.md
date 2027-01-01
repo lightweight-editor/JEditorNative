@@ -1131,7 +1131,9 @@ file to pytest or the bundled unittest and doctest runner. Report paths and filt
 one console, so switching to a different run cannot redirect a pending operation.
 
 **Workflow checks.** `WorkflowCheckPlan` expands local before-launch tasks on a worker and builds a
-read-only preview. `WorkflowChecks` keeps slot choices and report references in the owning window.
+read-only preview. Module discovery checks both the opened project path and its canonical spelling,
+then verifies that every sampled file resolves inside the canonical root. `WorkflowChecks` keeps slot
+choices and report references in the owning window.
 Confirmation requests a saved attempt. `WorkflowCheckJob` then rechecks the configuration, executables,
 scripts, mapped tests and saved tree before each launch and after completion. Local commands use
 `ConsoleProcess`. Test checks use the exact session in `TestsPanel`. An ordered check looks up nodes in

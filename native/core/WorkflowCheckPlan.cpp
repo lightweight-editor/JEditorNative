@@ -208,7 +208,10 @@ struct Builder {
         const auto parts = module.split(u'.');
         for (const auto& folder : folders) {
             auto path = QDir::cleanPath(QDir(command.workingDirectory).absoluteFilePath(folder));
-            if (!isInFolder(path, root) || !inside(root, path, true)) continue;
+            // 專案可能從 /var 開啟，實體根目錄則在 /private/var。兩種寫法都要再核對實體位置。
+            // A project opened under /var may resolve under /private/var. Check the resolved location for both spellings.
+            if (!isInFolder(path, project.layout.root()) && !isInFolder(path, root)) continue;
+            if (!inside(root, path, true)) continue;
             for (const auto& part : parts) {
                 path = QDir(path).filePath(part);
                 const QString init = path + "/__init__.py";
