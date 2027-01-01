@@ -1052,6 +1052,14 @@ method selectors and stores failed IDs only once. Selected and failed reruns pas
 file to pytest or the bundled unittest and doctest runner. Report paths and filter jobs belong to
 one console, so switching to a different run cannot redirect a pending operation.
 
+**Workflow checks.** `WorkflowCheckPlan` expands local before-launch tasks on a worker and builds a
+read-only preview. `WorkflowChecks` keeps slot choices and report references in the owning window.
+Confirmation requests a saved attempt. `WorkflowCheckJob` then rechecks the configuration, executables,
+scripts, mapped tests and saved tree before each launch and after completion. Local commands use
+`ConsoleProcess`. Test checks use the exact session in `TestsPanel`. An ordered check looks up nodes in
+its own full pytest report and uses `SequenceRuns::review` for the failure, rerun, changes and counterexamples.
+Only a later full run authorized for the same step can complete its proof. Reopening clears the local authority.
+
 **Profiler and charts.** The Tools and Run menus instantiate their panels lazily. Profiling starts
 the project interpreter with the profiler chosen in Run › Profile With (`profile/profiler`: cProfile, yappi wall
 or CPU clock, pyinstrument). `ProfileRunner.py` converts each into one version-2 report; sampled reports

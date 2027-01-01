@@ -85,6 +85,7 @@ jeditor_add_test(test_usage_search jeditor_ui)
 jeditor_add_test(test_navigation jeditor_core)
 jeditor_add_test(test_text_indent jeditor_core)
 jeditor_add_test(test_run_config jeditor_core)
+jeditor_add_test(test_workflow_check_plan jeditor_core)
 jeditor_add_test(test_framework_run_configs jeditor_core)
 # 停止時連子程序一起結束，用真的直譯器 / Stop ends the child processes too, with a real interpreter.
 jeditor_add_test(test_process_tree jeditor_core)
@@ -380,6 +381,10 @@ set_tests_properties(test_data_view PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config/test_data_view"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
 jeditor_add_test(test_sequence_workflow jeditor_ui)
+jeditor_add_test(test_workflow_checks jeditor_ui)
+target_compile_definitions(test_workflow_checks PRIVATE JEDITOR_REHEARSAL_SCRIPT="${CMAKE_SOURCE_DIR}/exe/agent_rehearsal.py")
+set_tests_properties(test_workflow_checks PROPERTIES TIMEOUT 240)
+set_property(TEST test_workflow_checks APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
 set_tests_properties(test_sequence_workflow PROPERTIES TIMEOUT 180)
 set_property(TEST test_sequence_workflow APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
 jeditor_add_test(test_tools_integration jeditor_ui)
