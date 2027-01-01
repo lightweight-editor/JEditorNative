@@ -7,6 +7,7 @@
 
 #include <QAction>
 #include <QHeaderView>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QMenu>
 #include <QPlainTextEdit>
@@ -26,6 +27,21 @@ namespace {
 
 constexpr int kCompactWidth = 700;
 constexpr int kCompactHeight = 570;
+
+// macOS 的樹狀清單預設用 Return 編輯，步驟清單則一律開啟詳情。
+// Return can start inline editing in a macOS tree. The step list always opens details.
+class StepList final : public QTreeWidget {
+protected:
+    void keyPressEvent(QKeyEvent* event) override {
+        const bool activate = event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter;
+        if (activate && !(event->modifiers() & ~Qt::KeypadModifier) && currentItem()) {
+            event->accept();
+            if (!event->isAutoRepeat()) emit itemActivated(currentItem(), currentColumn());
+            return;
+        }
+        QTreeWidget::keyPressEvent(event);
+    }
+};
 
 void setView(QPlainTextEdit* view, const QString& text, bool retain) {
     if (view->toPlainText() == text) return;
@@ -83,7 +99,7 @@ void AgentWorkflows::createBoard(QVBoxLayout* layout) {
     heading_ = workflowLabel();
     heading_->setObjectName("workflowRunHeading");
     layout->addWidget(heading_);
-    rows_ = new QTreeWidget;
+    rows_ = new StepList;
     rows_->setObjectName("workflowSteps");
     rows_->setAccessibleName(tr("Workflow steps"));
     rows_->setHeaderLabels({tr("Step"), tr("Next action"), tr("Owner or check")});

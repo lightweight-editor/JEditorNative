@@ -454,6 +454,11 @@ private slots:
         QTest::keyClick(w.board.get(), Qt::Key_Left, Qt::AltModifier);
         QTRY_VERIFY(w.steps->isVisible());
         QCOMPARE(w.steps->currentItem()->text(0), QString("two"));
+        QTest::keyClick(w.steps, Qt::Key_Enter, Qt::KeypadModifier);
+        QTRY_VERIFY(detail->isVisible());
+        QVERIFY(!w.session->active());
+        QTest::keyClick(w.board.get(), Qt::Key_Left, Qt::AltModifier);
+        QTRY_VERIFY(w.steps->isVisible());
         w.board->resize(960, 720);
         QTRY_VERIFY(w.steps->isVisible() && detail->isVisible());
         if (!dir.isEmpty()) QVERIFY(w.board->grab().save(dir + "/workflow-wide-" + locale + ".png"));
