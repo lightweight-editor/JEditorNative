@@ -16,6 +16,22 @@ nav_order: 2
 | Linux ARM64，包括 Raspberry Pi 4 和 5 | `JEditorNative-<版本>-linux-arm64.tar.gz` |
 | macOS 15 以上，Apple 晶片 | `JEditorNative-<版本>-macos-arm64.zip` |
 
+## 代理工作流程與無頭 MCP
+
+這兩項功能在 `v0.1.0.141` 之後加入。若找不到 **工具 › 代理工作流程…** 或 `--headless` 選項，
+請在[開發版建置紀錄](https://github.com/lightweight-editor/JEditorNative/actions?query=branch%3Adev)選擇適用於你系統、已成功的建置，
+從 **Artifacts** 下載下表對應的檔案。Linux 和 macOS 下載後，請把裡面的壓縮檔也解開。
+也可以[從原始碼建置](building.md)或[只建置 MCP 伺服器](building.md#只建置-mcp-伺服器)。
+
+[匯入自己的工作流程](workflow-import.md)需使用完整編輯器。設定[無頭模式用戶端](collaboration-ai.md#不開啟編輯器也能使用-mcp)時，
+請填入下列程式的絕對路徑，並保留同一套件中的相依程式庫。
+
+| 系統 | 開發版下載項目 | 解壓縮後的程式位置 |
+| --- | --- | --- |
+| Windows | `JEditorNative-windows-x64` | `JEditorNative.exe` 旁的 `JEditorMcp.exe` |
+| Linux | `JEditorNative-linux-x64` 或 `JEditorNative-linux-arm64` | `JEditorNative` 旁的 `JEditorMcp` |
+| macOS | `JEditorNative-macos-arm64` | `JEditor Native.app/Contents/MacOS/JEditorMcp` |
+
 ## Windows
 
 1. 把檔案解壓縮到任何資料夾，例如 `C:\Tools\JEditorNative`。

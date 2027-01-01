@@ -17,7 +17,10 @@ nav_order: 19
 
 | 名稱 | 內容 |
 | --- | --- |
-| `JEditorNative.ini` | 所有設定，以及每個專案的狀態 |
+| `JEditorNative.ini` | 編輯器偏好和個別專案的設定，包含儲存的 MCP 權限 |
+| `workflows/templates/` | [個人工作流程](agent-workflows.md)、版本和匯入摘要 |
+| `workflows/runs/` | 依專案保存歷程與嘗試紀錄。重新開啟時須重填輸入並配對檢查。 |
+| `workflow-shares/` | 暫存的 [MCP 步驟摘要](collaboration-ai.md#分享一個流程步驟)和各項最新回報。複製這些檔案無法取得分享權限。 |
 | `snippets.json` | [你自己的即時範本](plugins.md#即時範本) |
 | `plugins` | [你自己的外掛](plugins.md) |
 | `colors` | [你自己的配色](color-schemes.md) |
@@ -97,6 +100,7 @@ nav_order: 19
 | 變數 | 意義 |
 | --- | --- |
 | `JEDITOR_CONFIG_DIR` | 改用這個資料夾存放設定，例如做成可攜式安裝 |
+| `JEDITOR_MCP_TOKEN` | [無頭模式的 HTTP 連線](collaboration-ai.md#不開啟編輯器也能使用-mcp)需要此變數。在伺服器環境設定新產生的隨機值，至少 32 個可見 ASCII 字元。請勿寫入設定檔或紀錄。 |
 | `JEDITOR_FONT_ENGINE=directwrite` | 只適用於 Windows：用 DirectWrite 繪製文字，表情符號會有顏色。畫面上有中文、日文或韓文時會多用約 35 MB 記憶體。 |
 | `ANTHROPIC_API_KEY`、`OPENAI_API_KEY` | [AI 助理](collaboration-ai.md#選擇由誰回答)的金鑰 |
 | `JIRA_API_TOKEN`、`YOUTRACK_TOKEN` | [議題系統](tools.md#工作與情境)的權杖 |

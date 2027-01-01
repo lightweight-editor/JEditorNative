@@ -40,8 +40,21 @@ Qt 有兩個選用部分，各會多出獨立的輔助程式。沒有安裝時�
 請安裝 Qt Core、Concurrent 和 Network。Linux 和 macOS 還需要 OpenSSL。若 CMake 找不到 Qt，請把
 `CMAKE_PREFIX_PATH` 設成 Qt 的安裝目錄。
 
+下列兩種設定指令擇一執行。使用 Visual Studio 或 Xcode 時，等到建置和安裝時再指定 Release。
+
+```sh
+cmake -S . -B build/mcp -DJEDITOR_MCP_ONLY=ON -DJEDITOR_BUILD_TESTS=OFF
+```
+
+使用 Ninja 或 Unix Makefiles 時，在設定階段指定 Release。
+
 ```sh
 cmake -S . -B build/mcp -DJEDITOR_MCP_ONLY=ON -DJEDITOR_BUILD_TESTS=OFF -DCMAKE_BUILD_TYPE=Release
+```
+
+接著在各平台執行相同的建置與安裝指令。
+
+```sh
 cmake --build build/mcp --config Release
 cmake --install build/mcp --config Release --prefix build/mcp/install
 ```
@@ -82,6 +95,10 @@ $env:PYTHONPATH = "src"
 ```
 
 `build\native\Release\JEditorNative.exe` 是同一個編輯器，不需要 Python，用來開發和測量。
+
+若要在背景測試編輯器啟動，請只在測試程序中把 `JEDITOR_CONFIG_DIR` 指向新的測試目錄，將 `JEDITOR_EXIT_AFTER_MS`
+設為 `3200`、`QT_QPA_PLATFORM` 設為 `offscreen`。將 `QT_QPA_PLATFORM_PLUGIN_PATH` 指向同版 Qt 開發套件中
+含有 `qoffscreen.dll` 的 `plugins\platforms` 目錄。Windows 封裝版只需桌面外掛。無頭 MCP 不需要 Qt 平台外掛。
 
 ## Linux
 

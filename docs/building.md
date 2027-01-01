@@ -39,8 +39,21 @@ For a [headless session](collaboration-ai.md#run-mcp-without-the-editor), you ca
 Tree-sitter, libyaml and the Python extension. Install Qt Core, Concurrent and Network, plus OpenSSL on Linux or macOS.
 Set `CMAKE_PREFIX_PATH` to the Qt installation if CMake cannot find it.
 
+Choose one configure command. With Visual Studio or Xcode, select Release at build and install time.
+
+```sh
+cmake -S . -B build/mcp -DJEDITOR_MCP_ONLY=ON -DJEDITOR_BUILD_TESTS=OFF
+```
+
+With Ninja or Unix Makefiles, select Release when configuring.
+
 ```sh
 cmake -S . -B build/mcp -DJEDITOR_MCP_ONLY=ON -DJEDITOR_BUILD_TESTS=OFF -DCMAKE_BUILD_TYPE=Release
+```
+
+Then build and install with the same commands on all platforms.
+
+```sh
 cmake --build build/mcp --config Release
 cmake --install build/mcp --config Release --prefix build/mcp/install
 ```
@@ -83,6 +96,11 @@ $env:PYTHONPATH = "src"
 ```
 
 `build\native\Release\JEditorNative.exe` is the same editor without Python, for development and measurements.
+
+For an unattended editor smoke test, set `JEDITOR_CONFIG_DIR` to a new test folder, `JEDITOR_EXIT_AFTER_MS`
+to `3200` and `QT_QPA_PLATFORM` to `offscreen` in the test process. Set `QT_QPA_PLATFORM_PLUGIN_PATH` to the
+matching Qt development kit's `plugins\platforms` folder containing `qoffscreen.dll`. The Windows application
+package only needs the desktop plugin. Headless MCP runs without a Qt platform plugin.
 
 ## Linux
 

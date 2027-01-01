@@ -80,6 +80,8 @@ Claude Fable 5.2 要求帳號保留資料 30 天；你的帳號如果不保留�
 
 ## MCP 伺服器
 
+[MCP 工具與權限](mcp-tools.md)列出編輯器和無頭模式共用的工具名稱、必要參數和選填參數。
+
 MCP 用戶端可以連上編輯器裡的專案，也能[不開啟編輯器就使用 MCP](#不開啟編輯器也能使用-mcp)。
 要共用已開啟的視窗和未儲存的修改，請依下列步驟設定。
 
@@ -126,13 +128,9 @@ ready_for_review。」
 JEditor 會把勾選的文字和各項最新回報暫存在本機設定目錄下的 `workflow-shares`，結束分享時刪除檔案。
 如果編輯器意外結束，檔案可能仍留在磁碟上。MCP 用戶端無法靠這個檔案重新取得分享權限。
 
-用戶端先呼叫 `get_workflow_step`，不帶參數。呼叫 `report_workflow_progress` 時，從傳回的摘要複製 `share_id`、
-`step_id`、`version` 和 `attempt_id`。再把其中一項的 `id` 填入 `item_id`，並帶上該項的 `revision`。
-目標的 ID 是 `@goal`。`status` 可填 `working`、`blocked` 或 `ready_for_review`。
-可選填單行 `note`，最多 200 個字元，請勿放入本機路徑或機密資訊。
-
-未收到回應時可以原樣重送。同一版次若已有不同的回報，系統會保留先收到的內容。請先和審查者核對，再讀取新版次更新。
-這些回報與一般的 `report_progress` 分開。回報無法執行檢查、變更權限、確認步驟或完成驗收。
+用戶端先呼叫 `get_workflow_step`，再用[回傳的項目與版次](mcp-tools.md#回報一個流程項目)呼叫 `report_workflow_progress`。
+這些回報與 `report_progress` 的工作樹進度說明分開，無法執行檢查、變更權限、確認步驟或完成驗收。
+如果用戶端看不到步驟，請[核對專案目錄和分享狀態](troubleshooting.md#mcp-與代理工作流程)。
 
 ### 來自語言伺服器的答案
 
@@ -169,6 +167,15 @@ JEditor 會把勾選的文字和各項最新回報暫存在本機設定目錄下
 執行腳本、在建置機器上做檢查，或想讓代理單獨使用一個工作樹時，可以用 `JEditorMcp --headless --project 資料夾`。
 即使指定的是大型倉庫底下的子目錄，範圍也只限該資料夾。省略 `--project` 時會使用目前工作目錄。
 無頭模式直接讀取磁碟，不會啟動編輯器或連上視窗。請先儲存修改。
+
+確認 `PATH` 中有 `JEditorMcp`，再到信任的專案目錄試跑以下指令。也可以選擇[只建置伺服器](building.md#只建置-mcp-伺服器)。
+
+```sh
+JEditorMcp --headless --project . --access read
+```
+
+伺服器會等候 MCP 用戶端從標準輸入送入訊息。若是手動試跑，按 Ctrl+C 結束。
+若要[測試連線](mcp-tools.md#從標準輸入確認連線)，初始化後要求 `tools/list`，再呼叫 `list_files`。
 
 如果用戶端接受 `mcpServers` 設定，請把範例中的兩個路徑換成實際路徑。Linux 和 macOS 用 `JEditorMcp`，省略 `.exe`。
 

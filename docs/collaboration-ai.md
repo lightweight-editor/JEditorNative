@@ -86,6 +86,7 @@ your code never leaves it.
 ## MCP server
 
 An MCP client can work with the project in the editor or [run without the editor](#run-mcp-without-the-editor).
+The [MCP tool reference](mcp-tools.md) lists the arguments and permissions for both modes.
 To share the open window and its unsaved changes, follow these steps.
 
 1. Choose **Tools › MCP Server › Copy Client Configuration**.
@@ -136,14 +137,10 @@ JEditor keeps the selected text and the latest reports in `workflow-shares` unde
 It removes the file when the share ends. If the editor exits unexpectedly, a file can remain on disk.
 MCP clients cannot reopen the share from that file.
 
-Clients call `get_workflow_step` without arguments. To send `report_workflow_progress`, copy `share_id`,
-`step_id`, `version` and `attempt_id` from the result. Copy one item's `id` into `item_id` and its `revision`
-into `revision`. The goal has ID `@goal`. Set `status` to `working`, `blocked` or `ready_for_review`.
-An optional `note` can contain one line up to 200 characters. Leave out local paths and secrets.
-
-If the response is lost, repeat the same arguments. A different report at the same revision cannot overwrite
-the first one. Check with the reviewer before reading the new revision and updating it. Reports stay separate
-from `report_progress`. They cannot run a check, change permissions, confirm a step or accept the work.
+Clients call `get_workflow_step` and use the [returned item and revision](mcp-tools.md#report-one-workflow-item)
+with `report_workflow_progress`. These reports stay separate from the worktree notes in `report_progress`.
+They cannot run checks, change permissions, confirm steps or accept work.
+If the client cannot see the step, [check the folder and the share](troubleshooting.md#mcp-and-agent-workflows).
 
 ### Answers from the language servers
 
@@ -186,6 +183,15 @@ What it evaluates appears in the Debug console. If the program disconnects or lo
 Use `JEditorMcp --headless --project FOLDER` for a script, a build machine or a separate worktree. It serves the
 exact folder you choose, even inside a larger repository. Omitting `--project` selects the working directory.
 It never starts the editor or attaches to a window. Save your changes first.
+
+With `JEditorMcp` on your PATH, try this in a trusted project folder. You can also [build just the server](building.md#build-only-the-mcp-server).
+
+```sh
+JEditorMcp --headless --project . --access read
+```
+
+The server waits for an MCP client on standard input. If you ran the command directly, press Ctrl+C to exit.
+To [test the connection](mcp-tools.md#check-a-connection-over-standard-input), initialize it, request `tools/list` and call `list_files`.
 
 For a client that accepts an `mcpServers` entry, replace both paths in this example. On Linux and macOS use
 `JEditorMcp` without the `.exe` suffix.

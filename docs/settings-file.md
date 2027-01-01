@@ -18,7 +18,10 @@ for the few options that have no page of their own.
 
 | Name | Contents |
 | --- | --- |
-| `JEditorNative.ini` | All settings, and the state of each project |
+| `JEditorNative.ini` | Editor preferences and per-project settings, including the saved MCP permission |
+| `workflows/templates/` | [Personal workflows](agent-workflows.md), versions and import summaries |
+| `workflows/runs/` | Project-specific history and attempts. Re-enter inputs and bind checks when you reopen a run. |
+| `workflow-shares/` | Temporary [MCP step summaries](collaboration-ai.md#share-one-workflow-step) and the latest item reports. Copying these files cannot grant access. |
 | `snippets.json` | [Your own live templates](plugins.md#live-templates) |
 | `plugins` | [Your own plugins](plugins.md) |
 | `colors` | [Your own colour schemes](color-schemes.md) |
@@ -100,6 +103,7 @@ Keys and passwords are never stored in this file.
 | Variable | Meaning |
 | --- | --- |
 | `JEDITOR_CONFIG_DIR` | Use this folder instead of the settings folder, for example for a portable installation |
+| `JEDITOR_MCP_TOKEN` | Required for [headless HTTP](collaboration-ai.md#run-mcp-without-the-editor). Use a fresh random value of at least 32 visible ASCII characters in the server environment. Keep it out of configuration files and logs. |
 | `JEDITOR_FONT_ENGINE=directwrite` | Windows only: draw text with DirectWrite, which has colour emoji. Uses about 35 MB more memory with Chinese, Japanese or Korean text. |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` | Keys for the [AI Assistant](collaboration-ai.md#choose-who-answers) |
 | `JIRA_API_TOKEN`, `YOUTRACK_TOKEN` | Tokens for [issue trackers](tools.md#tasks-and-contexts) |

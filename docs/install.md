@@ -15,6 +15,22 @@ Packaged builds need no Python, Qt or compiler. Download the file for your syste
 | Linux ARM64, including Raspberry Pi 4 and 5 | `JEditorNative-<version>-linux-arm64.tar.gz` |
 | macOS 15 or later, Apple silicon | `JEditorNative-<version>-macos-arm64.zip` |
 
+## Agent workflows and headless MCP
+
+These features were added after `v0.1.0.141`. If **Tools › Agent Workflows…** or the `--headless` option
+is missing, choose a successful [development build](https://github.com/lightweight-editor/JEditorNative/actions?query=branch%3Adev)
+for your system. Under **Artifacts**, download the matching archive below. On Linux and macOS, unpack the archive inside the download too.
+You can also [build from source](building.md) or [build just the MCP server](building.md#build-only-the-mcp-server).
+
+Use the full editor to [import your own workflow](workflow-import.md). For a [headless client](collaboration-ai.md#run-mcp-without-the-editor),
+set the command to the absolute path of the helper. Keep it with the libraries in the package.
+
+| System | Development artifact | Helper in the extracted package |
+| --- | --- | --- |
+| Windows | `JEditorNative-windows-x64` | `JEditorMcp.exe` beside `JEditorNative.exe` |
+| Linux | `JEditorNative-linux-x64` or `JEditorNative-linux-arm64` | `JEditorMcp` beside `JEditorNative` |
+| macOS | `JEditorNative-macos-arm64` | `JEditor Native.app/Contents/MacOS/JEditorMcp` |
+
 ## Windows
 
 1. Unzip the file into a folder of your choice, for example `C:\Tools\JEditorNative`.

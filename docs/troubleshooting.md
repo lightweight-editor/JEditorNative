@@ -98,6 +98,17 @@ start, the editor says so and, except for the interactive view, uses your system
 | "Sign in with ant auth login…" | Run `ant auth login` in a terminal, or set `ANTHROPIC_API_KEY`, then restart the editor |
 | "curl.exe was not found" | It is part of Windows, in `C:\Windows\System32`. Make sure that this folder is on `PATH`. |
 
+## MCP and agent workflows
+
+| What you see | What to check |
+| --- | --- |
+| `JEditorMcp --headless` appears idle | The server waits for messages on standard input. [Configure your MCP client](collaboration-ai.md#run-mcp-without-the-editor) with absolute paths to the program and project, then request `tools/list`. |
+| A tool is missing | Check both `--access` and the saved permission for this folder. The lower [permission level](mcp-tools.md) applies. |
+| `get_workflow_step` finds no share | Use the same project root and [settings folder](settings-file.md#where-it-is) as the owner. Check `JEDITOR_CONFIG_DIR` if set. Keep the [sharing dialog](collaboration-ai.md#share-one-workflow-step) open and check the expiry, version and attempt. |
+| An item already has a newer report | Check with the owner before using the [current revision](mcp-tools.md#report-one-workflow-item). If only the response was lost, retry with the exact same arguments. |
+| A full check stays incomplete | Bind the slot to a local test configuration and [run it from the step](workflow-checks.md). Remove filters. Check for an empty report, skipped cases or changes since the run. |
+| You cannot tell whether a handoff was pasted or a check started | Inspect the original terminal, report or destination file before trying again. After reopening, choose [Check uncertain action…](agent-workflows.md#change-owners-pause-or-reopen) to mark it for verification. |
+
 ## After a crash or a power failure
 
 A few seconds after you stop typing, the editor keeps a copy of unsaved text in the `recovery` folder of the

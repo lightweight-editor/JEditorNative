@@ -87,6 +87,17 @@ nav_order: 17
 | 要求執行 ant auth login 登入 | 在終端機執行 `ant auth login`，或設定 `ANTHROPIC_API_KEY`，再重新啟動編輯器 |
 | 找不到 curl.exe | 它是 Windows 的一部分，在 `C:\Windows\System32`。確認這個資料夾在 `PATH` 上。 |
 
+## MCP 與代理工作流程
+
+| 遇到的狀況 | 核對方式 |
+| --- | --- |
+| `JEditorMcp --headless` 似乎沒有反應 | 伺服器正在等候標準輸入。用程式和專案的絕對路徑[設定 MCP 用戶端](collaboration-ai.md#不開啟編輯器也能使用-mcp)，連線後要求 `tools/list`。 |
+| 少了某個工具 | 檢查 `--access` 與這個目錄已儲存的權限。兩者以較低的[權限層級](mcp-tools.md)為準。 |
+| `get_workflow_step` 找不到分享 | 確認雙方使用相同的專案根目錄和[設定資料夾](settings-file.md#設定放在哪裡)。若設了 `JEDITOR_CONFIG_DIR` 也請一併核對。保持[分享視窗](collaboration-ai.md#分享一個流程步驟)開啟，檢查期限、版本和嘗試紀錄。 |
+| 某項目已有較新的回報 | 先與分享者核對，再使用[目前版次](mcp-tools.md#回報一個流程項目)。若只遺失了回應，可用完全相同的參數重送。 |
+| 完整檢查仍未通過 | 配對本機測試組態，移除篩選條件後[從該步驟執行](workflow-checks.md)。檢查報告是否為空、是否略過案例，或執行後又有修改。 |
+| 不確定是否已貼入交辦或啟動檢查 | 再次操作前先核對原終端機、報告或目的檔。重新開啟進度後可用[核對結果不明的動作…](agent-workflows.md#換手暫停與重新開啟)標記待重驗。 |
+
 ## 當機或停電之後
 
 停止輸入幾秒後，編輯器會把未存檔的內容備份到[設定資料夾](settings-file.md#設定放在哪裡)的 `recovery`。上次沒有正常關閉時，下次啟動會詢問是否還原這些檔案。
