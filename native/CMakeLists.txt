@@ -59,6 +59,7 @@ add_library(jeditor_core STATIC
     core/HandoffImpact.cpp
     core/HandoffGaps.cpp
     core/HandoffPackage.cpp
+    core/WorkflowSensitive.cpp
     core/HandoffReply.cpp
     core/ReplyChecklist.cpp
     core/HandoffAnchors.cpp
@@ -288,6 +289,14 @@ if(JEDITOR_MCP_ONLY)
     endif()
     return()
 endif()
+
+target_sources(jeditor_core PRIVATE
+    core/WorkflowData.cpp
+    core/WorkflowFormat.cpp
+    core/WorkflowValidation.cpp)
+target_link_libraries(jeditor_core PRIVATE workflow_yaml)
+qt_add_resources(jeditor_core workflow_licenses PREFIX "/licenses/libyaml" BASE "${libyaml_SOURCE_DIR}"
+    FILES "${libyaml_SOURCE_DIR}/License")
 
 # 把 Tree-sitter 的高亮查詢嵌進程式，執行時不必找檔案
 # Embed the Tree-sitter highlight query so nothing has to be found on disk at run time.
