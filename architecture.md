@@ -28,10 +28,10 @@ the editor process stays small. Nothing runs or allocates until the user reaches
 | `tests/browser/` | Run `python tests/browser/test_promo_player.py` for optional offline playback tests with the Python Playwright package and an installed browser that supports H.264. The default is Microsoft Edge on Windows and Chrome elsewhere. Set `JEDITOR_TEST_BROWSER` to `chrome` or `msedge` to select a channel. |
 | `exe/` | `build_nuitka.py` (native build, Nuitka, plugins, `python3.dll`, dependency check, start-up check of the editor and its helpers with a throw-away settings folder), `build_release.py` (Windows: runs the steps of `windows.yml` locally, from lint to the memory and review checks, then zips `dist/launcher.dist` under the release's file name; it never tags or publishes), `check_memory.py` (runs `memory_check.perf` in the packaged editor and fails above the platform's memory budget), `agent_rehearsal.py` (creates three local worktrees and a handoff with three pytest orders per assignee. Each review exercise uses one local repository. `--shipping` reproduces the skipped test from the tour. `--lost-test` replaces a boundary test with a new receipt test in a separate file, as in the Facebook Story. `test_agent_rehearsal` checks the handoff readers, both review hints, selective restore and undo. Its `--check` mode compares registrations, original HEAD, assignment scopes and both pairs against the local `handoffs/exercise.json` record with optional Git locks disabled. `--json` returns `jeditor-rehearsal-check/1` with per-role changes and issue codes), `launcher.py`, `i18n_strings.py` (collects `tr()` strings into the tables) |
 | `tests/native/`, `tests/python/` | Qt Test suites run by CTest (integration tests drive real basedpyright, debugpy, pytest and git); pytest for the launch layer |
-| `cmake/Dependencies.cmake` | Tree-sitter and tree-sitter-python sources, pinned by version and SHA-256 |
+| `cmake/Dependencies.cmake` | Tree-sitter, tree-sitter-python and libyaml sources, pinned by version and SHA-256 |
 
-Dependencies point downwards: `app` → `ui` → `syntax` → `core`. `core` links only QtCore and
-QtConcurrent; `syntax` adds QtGui and Tree-sitter; only `ui` uses QtWidgets. No QtNetwork, QML or
+Dependencies point downwards: `app` → `ui` → `syntax` → `core`. `core` uses QtCore and
+QtConcurrent plus the static YAML reader for imports. `syntax` adds QtGui and Tree-sitter. Only `ui` uses QtWidgets. No QtNetwork, QML or
 WebEngine. The Python module depends on `app` only through `Application.h`, which includes no Qt
 header (Qt's `slots` macro clashes with `Python.h`).
 
@@ -354,6 +354,10 @@ leaves user code because the runner can catch the failure.
 represents a manual decision, a role with a scope and criteria, or a request for a local check. A check names
 a slot, never a program. Only the selected project can supply the recipient, command and evidence.
 The [v1 format](plans/agent-workflows/format.md) keeps these bindings out of exported definitions.
+`core/WorkflowFormat` validates strict JSON and a single restricted YAML document. The JSONPath reader
+and libyaml events retain duplicate keys and line numbers until validation. Only validated definitions
+have a canonical SHA-256 digest. Project path checks use the handoff rules on a worker, including for
+new paths beneath existing directories. `WorkflowSensitive` detects common credential patterns before sharing.
 
 **Agent state.** The files in `<config>/agents/`, one per agent, are the only source: every window and process reads the same ones.
 Two writers exist. The agent's own hooks run `JEditorMcp --agent-event NAME`, which reads the event from stdin, prints nothing and
@@ -1257,6 +1261,8 @@ ships the server and license under `servers/`. The build cache lives in `build/s
 
 - Tree-sitter 0.27.3 C API and tree-sitter-python 0.25.0's `queries/highlights.scm`, pinned in
   `cmake/Dependencies.cmake`; plugin grammar DLLs must use ABI 13–15.
+- libyaml 0.2.5 supplies the static event reader for workflow imports. Its license ships at
+  `:/licenses/libyaml/License`. MCP-only builds omit the reader.
 - Qt 6.10 (Core, Gui, Widgets, Concurrent, Test); `windeployqt` for the runtime.
 - CPython's stable ABI from 3.11, and `python3.dll` beside the executable in Nuitka builds.
 - Nuitka 4.4 picking up `_core.pyd` and its DLLs through `--include-package=jeditor_native`.
