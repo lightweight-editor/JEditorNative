@@ -1,4 +1,5 @@
 #include "core/WorkflowRunFile.h"
+#include "core/WorkflowAssignments.h"
 
 #include <QtTest>
 
@@ -19,6 +20,84 @@ class TestWorkflowRun : public QObject {
     const QString tree_ = QString(40, u'a');
 
 private slots:
+    void projectionAndOrder() {
+        auto plan = plan_;
+        plan.inputs = {{"issue", "What failed?"}};
+        plan.steps[1].goal = "Investigate {{input.issue}}";
+        auto& fix = std::get<WorkflowHandoff>(plan.steps[1].task);
+        fix.scope = {"billing.py", "!test_order.py"};
+        fix.criteria = {{"one", "Fix {{input.issue}}"}, {"two", "Isolate customers"}};
+        auto& tests = std::get<WorkflowHandoff>(plan.steps[2].task);
+        tests.scope = {"test_order.py", "!billing.py"};
+        tests.criteria = {{"one", "Add a case"}};
+        auto& check = std::get<WorkflowCheck>(plan.steps[0].task);
+        check.mode = WorkflowCheck::Mode::Ordered;
+        check.order = {{"test_order.py::test_currency", "test_order.py::test_refund[demo-17]"}, 1};
+        QVERIFY(!expandWorkflow(plan, {}));
+        QVERIFY(!expandWorkflow(plan, {{"issue", "a\nb"}}));
+        const auto current = expandWorkflow(plan, {{"issue", "refund"}});
+        QVERIFY(current);
+        QCOMPARE(current->steps.at(1).goal, QString("Investigate refund"));
+        QCOMPARE(current->steps.at(1).handoff()->criteria.first().text, QString("Fix refund"));
+        const auto single = expandWorkflow(plan, {{"issue", "{{input.issue}}"}});
+        QVERIFY(single);
+        QCOMPARE(single->steps[1].goal, plan.steps[1].goal);
+        QCOMPARE(workflowSequenceSteps(plan, "cache"), QStringList{"test"});
+        auto stage = prepareWorkflowStage(*current, {"cache", "tests"}, {});
+        QVERIFY2(stage.error.isEmpty(), qPrintable(stage.error));
+        auto& team = stage.team;
+        QCOMPARE(team.parts.size(), 2);
+        QCOMPARE(stage.assignments.owner(team, 1), QString("tests"));
+        QVERIFY(!stage.assignments.issues(team, "cache").isEmpty());
+        for (const auto& conflict : reviewAssignments(team))
+            QVERIFY(team.agree(conflict, conflict.leftWrites ? ScopeChoice::LeftEdits : ScopeChoice::RightEdits));
+        QVERIFY(stage.assignments.issues(team, "cache").isEmpty());
+        auto changed = team;
+        const int row = changed.addScope(0, "!test_order.py");
+        QVERIFY(changed.assign(0, row, false));
+        QVERIFY(!stage.assignments.issues(changed, "cache").isEmpty());
+        QVERIFY(!prepareWorkflowStage(*current, {"cache"}, team).error.isEmpty());
+        QCOMPARE(team.draft(0).goal, QString("Investigate refund"));
+        QCOMPARE(team.draft(0).criteria().size(), 2);
+        const auto packet = workflowPacket(current->steps.at(1), tree_, &check.order);
+        QVERIFY2(packet.error.isEmpty(), qPrintable(packet.error));
+        const auto handoff = decodePackage(encodePackage(packet.package));
+        QVERIFY(handoff.package);
+        QVERIFY(packet.sequence);
+        const auto sequence = decodeSequence(encodeSequence(*packet.sequence));
+        QVERIFY(sequence.package);
+        QVERIFY(sequenceMismatch(*handoff.package, *sequence.package).isEmpty());
+        QCOMPARE(sequence.package->orders.at(1).target, 1);
+        QCOMPARE(sequence.package->orders.at(2).nodes.first(), check.order.nodes.last());
+        const auto draft = workflowPacketDraft(*handoff.package);
+        QCOMPARE(draft.goal, QString("Investigate refund"));
+        QCOMPARE(draft.criteria().size(), 2);
+        QCOMPARE(draft.scope(), fix.scope);
+        QVERIFY(draft.testIds().isEmpty());
+    }
+
+    void limitAndContext() {
+        auto plan = plan_;
+        for (auto& step : plan.steps) {
+            if (auto* work = std::get_if<WorkflowHandoff>(&step.task)) {
+                work->criteria = {{"one", "Check"}};
+                work->scope = {step.id + ".py"};
+            }
+        }
+        const HandoffDraft context{.goal = "Selected", .items = {{HandoffItem::Kind::Comment, "Location", "Selected", 4}}};
+        auto stage = prepareWorkflowStage(plan, {"cache", "tests"}, {}, context, "tests");
+        QVERIFY(stage.error.isEmpty());
+        QVERIFY(stage.team.draft(0).commentIds().isEmpty());
+        QCOMPARE(stage.team.draft(1).commentIds(), QList<int>{4});
+        QVERIFY(!prepareWorkflowStage(plan, {"cache"}, {}, context, "tests").error.isEmpty());
+        QVERIFY(!prepareWorkflowStage(plan, {"cache", "cache"}, {}).error.isEmpty());
+        QVERIFY(!prepareWorkflowStage(plan, {"cache", "tests", "a", "b", "c", "d"}, {}).error.isEmpty());
+        auto noOwner = stage.team;
+        const int row = *stage.assignments.rows.value("cache").cbegin();
+        QVERIFY(noOwner.assign(0, row, false));
+        QVERIFY(!stage.assignments.issues(noOwner, "cache").isEmpty());
+    }
+
     void dependsOnProofNotReply() {
         auto run = WorkflowRun::start("/repo", plan_, version_);
         WorkflowSample sample{.tree = tree_};

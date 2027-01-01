@@ -363,6 +363,11 @@ dependent confirmations. Baseline trials may precede their dependencies but cann
 bytes before atomic replacement. A second window can inspect a run without taking the lease. Run files
 contain no input values, goals, command lines or test output.
 
+`core/WorkflowAssignments` expands input values once in goals and criteria. It builds each stage on a
+copy of an empty `HandoffTeam`. The original item rows bind steps to their current owners, including
+after a partial transfer. Only the chosen recipient gets the selected draft context. Cross-window
+drafts use a fresh `HandoffPackage` with optional `SequencePackage` orders and have no local receipt.
+
 **Agent state.** The files in `<config>/agents/`, one per agent, are the only source: every window and process reads the same ones.
 Two writers exist. The agent's own hooks run `JEditorMcp --agent-event NAME`, which reads the event from stdin, prints nothing and
 always succeeds, so that it can never stop the agent. `core/TerminalAgent` guesses from the title, OSC 9/777, the bell and Enter for
