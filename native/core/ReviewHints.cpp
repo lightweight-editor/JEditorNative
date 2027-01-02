@@ -229,9 +229,71 @@ QStringView functionName(QStringView name) {
     return name.sliced(name.lastIndexOf(u':') + 1);
 }
 
-struct ClassScope {
-    qsizetype indent;
-    qsizetype parentLength;
+class TestInventory {
+public:
+    void statement(qsizetype indent) {
+        while (!classes_.isEmpty() && indent <= classes_.constLast().indent) {
+            const auto closed = classes_.takeLast();
+            prefix_.truncate(closed.parentLength);
+            if (closed.indent == parent().bodyIndent && closed.first < tests_.size()) {
+                parent().children.insert(closed.name, {closed.first, tests_.size()});
+            }
+        }
+        if (parent().bodyIndent < 0) {
+            parent().bodyIndent = indent;
+        }
+    }
+
+    void enterClass(qsizetype indent, const QString& name, QStringView suffix) {
+        // 帶基底類別的宣告可能繼承原有的測試。條件分支裡的宣告也不一定會執行。
+        // A subclass can inherit the original tests. A conditional declaration might never run.
+        static const QRegularExpression plain(QStringLiteral(R"(^\s*(?:\(\s*\)\s*)?:)"));
+        auto& siblings = parent().children;
+        if (indent == parent().bodyIndent && siblings.contains(name) && plain.matchView(suffix).hasMatch()) {
+            for (const auto& previous : siblings.values(name)) {
+                for (auto i = previous.first; i < previous.end; ++i) {
+                    tests_[i].name.clear();
+                }
+            }
+            siblings.remove(name);
+            replaced_ = true;
+        }
+        classes_.append({indent, prefix_.size(), tests_.size(), name, -1, {}});
+        prefix_.append(name).append(QStringLiteral("::"));
+    }
+
+    void add(const QString& name, int line) {
+        tests_.append({prefix_.isEmpty() ? name : prefix_ + name, line});
+    }
+
+    QList<FoundTest> finish() {
+        if (replaced_) {
+            tests_.removeIf([](const FoundTest& test) { return test.name.isEmpty(); });
+        }
+        return std::move(tests_);
+    }
+
+private:
+    struct Range {
+        qsizetype first = 0;
+        qsizetype end = 0;
+    };
+    struct Scope {
+        qsizetype indent;
+        qsizetype parentLength;
+        qsizetype first;
+        QString name;
+        qsizetype bodyIndent;
+        QMultiHash<QString, Range> children;
+    };
+
+    Scope& parent() { return classes_.isEmpty() ? module_ : classes_.last(); }
+
+    Scope module_{};
+    QList<Scope> classes_;
+    QString prefix_;
+    QList<FoundTest> tests_;
+    bool replaced_ = false;
 };
 
 int lostTestLine(const QList<DiffHunk>& changes, int line, bool testFile) {
@@ -259,9 +321,7 @@ public:
 
     QList<FoundTest> tests(QHash<int, QString>* localTests = nullptr) {
         static const QRegularExpression definition(QStringLiteral(R"(^(?:async\s+)?(def|class)\s+([_\p{XID_Start}]\p{XID_Continue}*))"));
-        QList<FoundTest> result;
-        QList<ClassScope> classes;
-        QString prefix;
+        TestInventory inventory;
         qsizetype functionIndent = -1;
         for (; !rest_.isEmpty(); ++line_) {
             const QStringView line = takeLine(rest_);
@@ -276,9 +336,7 @@ public:
             }
             if (!local) {
                 functionIndent = -1;
-                while (!classes.isEmpty() && indent <= classes.constLast().indent) {
-                    prefix.truncate(classes.takeLast().parentLength);
-                }
+                inventory.statement(indent);
             }
             const std::u16string_view statement(code.utf16(), static_cast<std::size_t>(code.size()));
             if (!statement.starts_with(u"def") && !statement.starts_with(u"class") && !statement.starts_with(u"async")) {
@@ -296,16 +354,15 @@ public:
                     localTests->insert(line_, name);
                 }
             } else if (isClass) {
-                classes.append({indent, prefix.size()});
-                prefix.append(name).append(QStringLiteral("::"));
+                inventory.enterClass(indent, name, code.sliced(found.capturedEnd(2)));
             } else {
                 functionIndent = indent;
                 if (isTest) {
-                    result.append({prefix.isEmpty() ? name : prefix + name, line_});
+                    inventory.add(name, line_);
                 }
             }
         }
-        return result;
+        return inventory.finish();
     }
 
     void visit(int start, int count, const auto& report) {
