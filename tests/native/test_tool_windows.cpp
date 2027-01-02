@@ -304,6 +304,42 @@ private slots:
         QVERIFY(!dock->isVisible());
     }
 
+    void closingAHiddenWindowRestoresOnlyTheToolsThatWereOpen() {
+        {
+            je::MainWindow window;
+            window.startWith(project_.path());
+            window.show();
+            auto* project = window.findChild<QDockWidget*>("ProjectDock");
+            auto* run = window.findChild<QDockWidget*>("RunDock");
+            QVERIFY(project && run);
+            project->setFloating(true);
+            run->show();
+            run->setFloating(true);
+            QVERIFY(project->isVisible() && run->isVisible());
+            window.hide();
+            QVERIFY(!project->isVisible() && !run->isVisible());
+            run->hide();
+            QVERIFY(window.close());
+        }
+        {
+            je::MainWindow window;
+            window.startWith(project_.path());
+            auto* project = window.findChild<QDockWidget*>("ProjectDock");
+            auto* run = window.findChild<QDockWidget*>("RunDock");
+            QVERIFY(project && run && !project->isVisible() && !run->isVisible());
+            window.show();
+            QVERIFY(project->isFloating() && project->isVisible());
+            QVERIFY(run->isFloating() && !run->isVisible());
+            project->hide();
+            QVERIFY(window.close());
+        }
+        je::MainWindow reopened;
+        reopened.startWith(project_.path());
+        reopened.show();
+        auto* project = reopened.findChild<QDockWidget*>("ProjectDock");
+        QVERIFY(project && !project->isVisible());
+    }
+
     void aMinimizedLaunchKeepsTheFloatingAgentsPanelOpenForLater() {
         {
             je::MainWindow window;
