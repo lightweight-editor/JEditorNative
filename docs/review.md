@@ -90,7 +90,7 @@ After switching files with `J` or `K`, use `H` for the first hint in that file o
 
 | The hint says | Because the change |
 | --- | --- |
-| A test was removed or renamed | no longer has a Python test with that name in any changed file. A test that moved to another file is not reported |
+| A test was removed or renamed | has fewer Python tests with that function name across the changed files |
 | Skips a test | adds a mark such as `skip`, `skipif` or `xfail`, or raises `unittest.SkipTest` or `SkipTest` |
 | Skips tests if an import fails | calls `pytest.importorskip(...)`. A missing package can skip an entire module |
 | May exclude tests from pytest collection | sets `__test__ = False` or an attribute such as `test_refund.__test__ = False` in a Python test file |
@@ -105,11 +105,12 @@ After switching files with `J` or `K`, use `H` for the first hint in that file o
   `pytest --collect-only -q` to check which cases pytest found and `pytest -rs` to see why it skipped any.
 - Putting triple quotes around a test can also take it out of the run. The removal hint takes you to the definition inside the string.
   Editing a code sample in a docstring leaves the test list alone.
-- Review compares the full Python test name. If you delete `Test結帳::test_免運` and add `test_收據` in a different file,
-  you still get a hint for the missing shipping test. Moving `test_免運` to that file counts as a move.
-- When test classes are nested, the hint shows the full path. If both regions have a `TestStore` class with a
-  `test_shipping` method, deleting just the northern test gives you `TestNorth::TestStore::test_shipping`.
-  Press `H` to jump to the deletion.
+- Suppose `TestNorth` and `TestSouth` each contain a `TestStore` class with a `test_shipping` method. You move the
+  southern test to a new file and delete the northern one. Press `H` to jump to the deletion of
+  `TestNorth::TestStore::test_shipping`.
+- Review looks for the full class and method name across files first. If the class also changed names, it looks
+  for the same method name in the original file, then in other changed files. Check the assertions to see what the
+  moved test still covers. Defining a method twice in one class counts only once.
 - If a warning disappears, press `H` to check whether the change silenced it. For example, replacing `# noqa: F401` with `# noqa` broadens the exclusion.
   Within one change, each matching directive in the old text cancels one in the new text. Editing just the surrounding code keeps the hint quiet.
 - If the file changed after coverage was measured, the window says so instead of marking the wrong lines. Measure again to see them.
