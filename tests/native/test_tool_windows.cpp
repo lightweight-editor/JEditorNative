@@ -336,6 +336,36 @@ private slots:
         QVERIFY(!dock->isFloating() && dock->isVisible());
     }
 
+    void agentsMovedIntoAnEditorTabDoNotReopenAsASeparateWindow() {
+        {
+            je::MainWindow window;
+            window.startWith(project_.path());
+            window.show();
+            auto* dock = window.findChild<QDockWidget*>("AgentsDock");
+            auto* tabs = window.findChild<QTabWidget*>("EditorTabs");
+            QVERIFY(dock && tabs);
+            auto* panel = dock->widget();
+            dock->setFloating(true);
+            QVERIFY(dock->isFloating());
+            for (QAction* action : window.findChildren<QAction*>()) {
+                if (action->text().remove(u'&') == "Open as Editor Tab") {
+                    action->trigger();
+                    break;
+                }
+            }
+            QCOMPARE(tabs->currentWidget(), panel);
+            QCOMPARE(panel->window(), &window);
+            QVERIFY(window.close());
+        }
+        je::MainWindow reopened;
+        reopened.startWith(project_.path());
+        reopened.show();
+        auto* dock = reopened.findChild<QDockWidget*>("AgentsDock");
+        QVERIFY(dock && dock->isVisible());
+        QVERIFY(!dock->isFloating());
+        QCOMPARE(reopened.dockWidgetArea(dock), Qt::RightDockWidgetArea);
+    }
+
     void aWidePageDoesNotStretchTheWindow() {
         QMainWindow window;
         window.setCentralWidget(new QWidget);
