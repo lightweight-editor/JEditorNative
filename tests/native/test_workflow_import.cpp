@@ -112,6 +112,49 @@ private slots:
         QCOMPARE(skill.rows.last().group, "Review");
     }
 
+    void skillToolSubsectionsStayInTheSource() {
+        const auto skill = inspectWorkflowSource("# Review\n- Check output\n## Tools\n### Files\n- List folders\n"
+                                                 "#### Tools\n- Locate\n### Reports\n- Export\n## Checks\n- Run tests\n"
+                                                 "### 可用工具\n#### Search\n- Find\n# Summary\n- Record results\n",
+                                                 Type::Auto, "SKILL.md");
+        QVERIFY2(skill.error.isEmpty(), qPrintable(skill.error));
+        QCOMPARE(skill.kind, Type::Instructions);
+        QStringList selected;
+        for (const auto& row : skill.rows) {
+            if (row.kind == Row::Instruction) selected.append(row.title);
+        }
+        QCOMPARE(selected, QStringList({"Check output", "Run tests", "Record results"}));
+        const int checks = rowOf(skill, "Run tests");
+        QVERIFY(checks >= 0);
+        QCOMPARE(skill.rows[checks].line, 11);
+        QCOMPARE(skill.rows[checks].group, "Checks");
+
+        const auto list = source("## Tools\n### Files\n- List folders\n", Type::Markdown);
+        const int item = rowOf(list, "List folders");
+        QVERIFY(item >= 0);
+        QCOMPARE(list.rows[item].kind, Row::Manual);
+    }
+
+    void codeExamplesDoNotChangeTheSkillSection_data() {
+        QTest::addColumn<QByteArray>("example");
+        QTest::newRow("heading") << QByteArray("    # Tools");
+        QTest::newRow("tab") << QByteArray("\t# Example");
+        QTest::newRow("mixed indentation") << QByteArray(" \t## Tools");
+        QTest::newRow("fence") << QByteArray("    ~~~");
+    }
+
+    void codeExamplesDoNotChangeTheSkillSection() {
+        QFETCH(QByteArray, example);
+        const auto skill = inspectWorkflowSource("# Review\n\n" + example + "\n\n- Check output\n", Type::Auto, "SKILL.md");
+        QVERIFY2(skill.error.isEmpty(), qPrintable(skill.error));
+        QCOMPARE(skill.rows.size(), 2);
+        QCOMPARE(skill.rows.first().kind, Row::Reference);
+        QCOMPARE(skill.rows.last().kind, Row::Instruction);
+        QCOMPARE(skill.rows.last().title, "Check output");
+        QCOMPARE(skill.rows.last().line, 5);
+        QCOMPARE(skill.rows.last().group, "Review");
+    }
+
     void portableAndBranches() {
         const auto refund = example("refund.workflow.yaml");
         QVERIFY2(refund.plan, qPrintable(refund.error));
