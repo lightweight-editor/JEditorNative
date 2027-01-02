@@ -662,8 +662,10 @@ private slots:
         QVERIFY(bounds(pages).right() < bounds(usage).left());
 
         window.addDockWidget(Qt::RightDockWidgetArea, dock);
-        window.resizeDocks({dock}, {360}, Qt::Horizontal);
+        window.resizeDocks({dock}, {240}, Qt::Horizontal);
         QTRY_VERIFY(bounds(pages).bottom() < bounds(usage).top());
+        auto* send = panel->findChild<QToolButton*>("agentSend");
+        QVERIFY(send && panel->rect().contains(bounds(send)));
         QVERIFY(!dock->isFloating());
     }
 
