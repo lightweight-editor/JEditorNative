@@ -519,6 +519,42 @@ private slots:
         QVERIFY(dock->geometry().left() > reopened.centralWidget()->geometry().right());
     }
 
+    void reopeningKeepsTheSelectedRightToolTab_data() {
+        QTest::addColumn<bool>("agentsFirst");
+        QTest::newRow("Agents in front") << true;
+        QTest::newRow("Project in front") << false;
+    }
+
+    void reopeningKeepsTheSelectedRightToolTab() {
+        QFETCH(bool, agentsFirst);
+        {
+            je::MainWindow window;
+            window.startWith(project_.path());
+            window.show();
+            auto* agents = window.findChild<QDockWidget*>("AgentsDock");
+            auto* project = window.findChild<QDockWidget*>("ProjectDock");
+            QVERIFY(agents && project);
+            window.addDockWidget(Qt::RightDockWidgetArea, project);
+            window.tabifyDockWidget(project, agents);
+            auto* selected = agentsFirst ? agents : project;
+            selected->raise();
+            QCoreApplication::processEvents();
+            QVERIFY(!selected->visibleRegion().isEmpty());
+            QVERIFY(window.close());
+        }
+        je::MainWindow reopened;
+        reopened.startWith(project_.path());
+        reopened.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&reopened));
+        auto* agents = reopened.findChild<QDockWidget*>("AgentsDock");
+        auto* project = reopened.findChild<QDockWidget*>("ProjectDock");
+        QVERIFY(agents && project);
+        QCOMPARE(reopened.dockWidgetArea(agents), Qt::RightDockWidgetArea);
+        QVERIFY(reopened.tabifiedDockWidgets(project).contains(agents));
+        QCOMPARE(!agents->visibleRegion().isEmpty(), agentsFirst);
+        QCOMPARE(!project->visibleRegion().isEmpty(), !agentsFirst);
+    }
+
     void agentsKeepTheirProjectPositionRegardlessOfWindowCloseOrder_data() {
         QTest::addColumn<bool>("closeFloatingLast");
         QTest::newRow("docked project closes first") << true;
