@@ -1,8 +1,12 @@
 #include "core/ReviewHints.h"
 
+#include "core/JsonPathInternal.h"
+
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QHash>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QRegularExpression>
 #include <QSet>
 
@@ -58,34 +62,82 @@ QString settingAt(const QStringList& lines, int line) {
     return key;
 }
 
-/// package.json：最近的上層名稱 / package.json: the nearest enclosing name.
-QString objectAt(const QStringList& lines, int line) {
-    static const QRegularExpression opened(QStringLiteral(R"j(^\s*"([^"]+)"\s*:\s*\{)j"));
-    for (int i = std::min<int>(line, static_cast<int>(lines.size()) - 1); i >= 0; --i) {
-        if (const auto found = opened.match(lines.at(i)); found.hasMatch()) {
-            return found.captured(1);
+struct PackageField {
+    int first;
+    int last;
+};
+
+QList<PackageField> packageFields(QStringView text, const QSet<QString>& changed) {
+    QList<jsonpath::Node> nodes;
+    JsonPathError error;
+    const std::atomic_bool cancelled{false};
+    if (text.isEmpty() || !jsonpath::parseDocument(text, false, &nodes, error, cancelled)) {
+        return {};
+    }
+    QList<PackageField> fields;
+    for (int i = 1; i < nodes.constFirst().after; i = nodes.at(i).after) {
+        const auto& node = nodes.at(i);
+        if (changed.contains(node.key)) {
+            const auto keyEnd = text.lastIndexOf(u'"', node.start - 1);
+            const int line = node.line - 1;
+            fields.append({line - static_cast<int>(text.sliced(keyEnd, node.start - keyEnd).count(u'\n')),
+                           line + static_cast<int>(text.sliced(node.start, node.end - node.start).count(u'\n'))});
         }
     }
-    return {};
+    return fields;
 }
 
-bool isDependencySetting(const QString& file, const QStringList& lines, int line) {
-    if (file == QLatin1String("package.json")) {
-        return objectAt(lines, line).endsWith(QStringLiteral("ependencies"));
+std::optional<int> changedFieldLine(const QList<PackageField>& fields, int start, int count) {
+    for (const auto& field : fields) {
+        const int line = std::max(start, field.first);
+        if (line <= field.last && line < start + count) {
+            return line;
+        }
     }
+    return std::nullopt;
+}
+
+std::optional<int> packageDependencyLine(const QString& before, const QString& after, const QList<DiffHunk>& changes) {
+    static constexpr QStringView keys[] = {u"dependencies", u"devDependencies", u"peerDependencies", u"optionalDependencies",
+                                           u"bundleDependencies", u"bundledDependencies"};
+    const QJsonObject old = QJsonDocument::fromJson(before.toUtf8()).object();
+    const QJsonObject current = QJsonDocument::fromJson(after.toUtf8()).object();
+    QSet<QString> changed;
+    for (const auto key : keys) {
+        if (old.value(key) != current.value(key)) {
+            changed.insert(key.toString());
+        }
+    }
+    if (changed.isEmpty()) {
+        return std::nullopt;
+    }
+    const auto added = packageFields(after, changed);
+    const auto removed = packageFields(before, changed);
+    for (const DiffHunk& change : changes) {
+        if (const auto line = changedFieldLine(added, change.currentStart, change.currentCount)) {
+            return line;
+        }
+        if (changedFieldLine(removed, change.baseStart, change.baseCount)) {
+            return change.currentStart;
+        }
+    }
+    return std::nullopt;
+}
+
+bool isDependencySetting(const QStringList& lines, int line) {
     static const QRegularExpression settings = pattern(R"(^project\.(dependencies|requires-python)$|^(project\.optional-dependencies|dependency-groups|build-system)\.|^tool\.(poetry|pdm|uv|hatch)\b.*(dependencies|sources|index)|(install|extras|python)_requires$|^options\.extras_require\.)");
     return settings.match(settingAt(lines, line)).hasMatch();
 }
 
-std::optional<int> firstDependencyLine(const QString& file, const QStringList& before, const QStringList& after, const QList<DiffHunk>& changes) {
+std::optional<int> firstDependencyLine(const QStringList& before, const QStringList& after, const QList<DiffHunk>& changes) {
     for (const DiffHunk& change : changes) {
         for (int i = 0; i < change.currentCount; ++i) {
-            if (!after.value(change.currentStart + i).trimmed().isEmpty() && isDependencySetting(file, after, change.currentStart + i)) {
+            if (!after.value(change.currentStart + i).trimmed().isEmpty() && isDependencySetting(after, change.currentStart + i)) {
                 return change.currentStart + i;
             }
         }
         for (int i = 0; i < change.baseCount; ++i) {
-            if (!before.value(change.baseStart + i).trimmed().isEmpty() && isDependencySetting(file, before, change.baseStart + i)) {
+            if (!before.value(change.baseStart + i).trimmed().isEmpty() && isDependencySetting(before, change.baseStart + i)) {
                 return change.currentStart;
             }
         }
@@ -355,8 +407,10 @@ QList<ReviewHint> textHints(const QString& path, const QString& before, const QS
     const bool settings = file == QLatin1String("pyproject.toml") || file == QLatin1String("setup.cfg") || file == QLatin1String("package.json");
     if (isPackageList(path)) {
         hints.append({ReviewHint::Kind::Dependencies, first, tr("Changes which packages are installed.")});
-    } else if (settings) {
-        if (const std::optional<int> line = firstDependencyLine(file, before.split(u'\n'), after.split(u'\n'), changes)) {
+    } else if (settings && !changes.isEmpty()) {
+        const auto line = file == u"package.json" ? packageDependencyLine(before, after, changes)
+                                                 : firstDependencyLine(before.split(u'\n'), after.split(u'\n'), changes);
+        if (line) {
             hints.append({ReviewHint::Kind::Dependencies, *line, tr("Changes which packages are installed.")});
         }
     }

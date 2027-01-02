@@ -839,7 +839,9 @@ The original aligned rows still map selections, hints and comments to source lin
 changed. `core/ReviewComments` keeps the user's comments in the same folder; each one stores the content of its lines, to find its place
 again, and the tree it was written on, so a handled comment opens the comparison with that tree. MCP clients read and answer them.
 `core/ReviewHints` holds the rules for what deserves a second look; every hint has a reason and none has a score. Those that need
-only the paths and the texts are worked out with the review, off the UI thread. For Python source and stubs,
+only the paths and the texts are worked out with the review, off the UI thread. For a valid `package.json`, review
+compares the top-level dependency fields as JSON values. When a field changes, the JSONPath parser locates its lines
+on both sides of the diff. This keeps formatting and unrelated fields out of the hints. For Python source and stubs,
 `PythonScanner` tracks quoted strings across hunk boundaries on each side. It distinguishes skips, conditional imports and
 literal pytest collection exclusions in test files. It looks for diagnostic suppressions only in comments.
 Each old match cancels one identical match within the same hunk.

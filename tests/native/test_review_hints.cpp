@@ -106,6 +106,10 @@ private slots:
                                              << "{\n \"name\":\"lib\",\n \"optionalDependencies\": {\"a\":\"2\"}\n}" << 2;
         QTest::newRow("bundled array") << "{\n \"bundledDependencies\": [\n  \"a\"\n ]\n}"
                                        << "{\n \"bundledDependencies\": [\n  \"b\"\n ]\n}" << 2;
+        QTest::newRow("key on its own line") << "{\n \"scripts\":\n  {\"a\":\"1\"}\n}"
+                                             << "{\n \"devDependencies\":\n  {\"a\":\"1\"}\n}" << 1;
+        QTest::newRow("earlier unrelated edit") << "{\n \"version\":\"1\",\n \"dependencies\": {\n  \"a\":\"1\"\n }\n}"
+                                                << "{\n \"version\":\"2\",\n \"dependencies\": {\n  \"a\":\"2\"\n }\n}" << 3;
     }
 
     void packageDependencyChanges() {
