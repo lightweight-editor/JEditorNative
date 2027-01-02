@@ -584,6 +584,45 @@ private slots:
         QCOMPARE(je::coverageHints({}, {{0, 0, 0, 3}}).size(), 0);
     }
 
+    void movedMethodsKeepTheirClassAcrossFiles_data() {
+        QTest::addColumn<bool>("separate");
+        QTest::newRow("two classes from one file") << false;
+        QTest::newRow("two classes from different files") << true;
+    }
+
+    void movedMethodsKeepTheirClassAcrossFiles() {
+        QFETCH(bool, separate);
+        TestRepo repo;
+        repo.init();
+        const QByteArray first = "class TestLost:\n    def test_fee(self): pass\n";
+        const QByteArray second = "class TestMoved:\n    def test_fee(self): pass\n";
+        repo.write("test_a.py", separate ? first : first + second);
+        if (separate) {
+            repo.write("test_b.py", second);
+        }
+        repo.git({"add", "."});
+        repo.git({"commit", "-m", "stores"});
+        const auto store = je::openCheckpointStore(repo.context(), store_.path(), nullptr);
+        QVERIFY(store.isValid());
+        repo.write("test_a.py", "pass\n");
+        if (separate) {
+            repo.write("test_b.py", "pass\n");
+        }
+        repo.write("test_c.py", second);
+        const auto review = je::readReview(store, {});
+        QVERIFY2(review.error.isEmpty(), qPrintable(review.error));
+        QCOMPARE(review.files.size(), separate ? 3 : 2);
+        for (const auto& file : review.files) {
+            if (file.change.path == u"test_a.py") {
+                QCOMPARE(file.hints.size(), 1);
+                QCOMPARE(file.hints.first().kind, Kind::RemovedTest);
+                QCOMPARE(file.hints.first().text, QStringLiteral("The test TestLost::test_fee was removed or renamed."));
+            } else {
+                QVERIFY(file.hints.isEmpty());
+            }
+        }
+    }
+
     /// 測試搬到另一個檔案不算不見，刪掉整個檔案才算 / A test moved to another file is not gone; a deleted file loses its tests.
     void aWholeReviewKnowsMovedTestsFromRemovedOnes() {
         TestRepo repo;
