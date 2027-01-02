@@ -1100,6 +1100,9 @@ layout each time and never come to rest. `ToolWindows` owns the two icon stripes
 `QDockWidget` per tool. `addPanel(id, …)` wraps a panel in a `ToolDock` named from the stable id.
 `addDock(id, …)` registers an existing dock. `link(id, …)` connects the menu action that can create a tool
 on first use. `QMainWindow` saves the dock positions, tab groups, visibility and floating geometry.
+A floating `ToolDock` waits for its main window to be visible and out of the minimized state.
+It hides with that window, while an explicit close cancels the pending show. The Agents panel uses
+the requested open state when saving a session so that hiding the editor in the tray keeps it open.
 A tool created after startup calls `restoreDockWidget` when first opened. Without a saved position, it
 joins a tab group on its default side. `core/ToolWindowLayout` defines stripe order, side and pinning.
 The stripe menu saves overrides under `window/toolWindows`. Moving a panel into an editor tab hides its

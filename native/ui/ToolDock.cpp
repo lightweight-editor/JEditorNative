@@ -106,11 +106,43 @@ ToolDock::ToolDock(const QString& title, QWidget* parent) : QDockWidget(title, p
     connect(this, &QDockWidget::windowTitleChanged, this, &ToolDock::updateTitle);
     // 浮動時是一個沒有系統外框的視窗，由系統修圓角 / Floating, it is a window without a system frame; the system rounds it.
     connect(this, &QDockWidget::topLevelChanged, this, [this](bool floating) {
+        auto* owner = parentWidget();
         if (floating) {
+            if (owner) {
+                owner->installEventFilter(this);
+            }
             chrome::roundPopup(this);
+        } else if (owner) {
+            owner->removeEventFilter(this);
+            if (showWithWindow_) {
+                show();
+            }
         }
         update();
     });
+}
+
+void ToolDock::setVisible(bool visible) {
+    // Qt 還原浮動視窗時，主視窗可能還沒顯示，甚至要留在系統匣。
+    // Qt can restore a floating tool before its window opens, including a launch into the tray.
+    const auto* owner = parentWidget();
+    showWithWindow_ = visible && isFloating() && owner && (!owner->isVisible() || owner->isMinimized());
+    QDockWidget::setVisible(visible && !showWithWindow_);
+}
+
+bool ToolDock::eventFilter(QObject* watched, QEvent* event) {
+    if (watched == parentWidget()) {
+        const auto type = event->type();
+        if (type == QEvent::Hide && isVisible()) {
+            showWithWindow_ = true;
+            QDockWidget::setVisible(false);
+        } else if (showWithWindow_ && (type == QEvent::Show || type == QEvent::WindowStateChange)) {
+            // 最小化啟動後還原時，Qt 可能只送出狀態變更。
+            // Restoring a window that started minimized may only send a state change.
+            show();
+        }
+    }
+    return QDockWidget::eventFilter(watched, event);
 }
 
 QAction* ToolDock::menuAction() {

@@ -55,6 +55,8 @@ class ToolDock final : public QDockWidget {
 public:
     ToolDock(const QString& title, QWidget* parent);
     QAction* menuAction();
+    void setVisible(bool visible) override;
+    bool isOpen() const { return showWithWindow_ || !isHidden(); }
 
     /// 在收起鈕左邊加一個按鈕 / Add a button to the left of the hide button.
     QToolButton* addTitleButton(IconId icon, const QString& toolTip);
@@ -62,6 +64,7 @@ public:
 
 protected:
     void paintEvent(QPaintEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
     void changeEvent(QEvent* event) override;
 
 private:
@@ -74,6 +77,7 @@ private:
     QLabel* title_ = nullptr;
     QToolButton* options_ = nullptr;
     QToolButton* hide_ = nullptr;
+    bool showWithWindow_ = false;
 };
 
 }  // namespace je

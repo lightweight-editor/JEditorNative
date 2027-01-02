@@ -28,6 +28,7 @@
 #include "ui/TestsPanel.h"
 #include "ui/SharedDebug.h"
 #include "ui/TerminalPanel.h"
+#include "ui/ToolDock.h"
 #include "ui/ToolWindows.h"
 #include "ui/WelcomePage.h"
 #include "ui/TerminalWidget.h"
@@ -378,8 +379,8 @@ void MainWindow::rememberAgentPanel() const {
         return;
     }
     const auto* panel = findChild<AgentPanel*>();
-    const auto* dock = toolWindows_->homeOf(panel);
-    openSettings()->setValue(settings_keys::kAgentsOpen, panel && (!dock || !dock->isHidden()));
+    const auto* dock = qobject_cast<ToolDock*>(toolWindows_->homeOf(panel));
+    openSettings()->setValue(settings_keys::kAgentsOpen, panel && (!dock || dock->isOpen()));
 }
 
 AgentHandoffDialog* MainWindow::handoffDialog() {
