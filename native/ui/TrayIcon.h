@@ -85,7 +85,7 @@ private:
     void restoreAll();
     void showHiddenWindows();
     void toggleWindows();
-    void quit();
+    Q_SLOT void quit();
     void onTasksChanged();
     void stopForQuit();
 

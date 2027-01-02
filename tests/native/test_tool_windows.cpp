@@ -12,6 +12,7 @@
 #include "ui/TabPageRow.h"
 #include "ui/ToolDock.h"
 #include "ui/ToolWindows.h"
+#include "ui/TrayIcon.h"
 
 #include <QComboBox>
 #include <QDir>
@@ -338,6 +339,46 @@ private slots:
         reopened.show();
         auto* project = reopened.findChild<QDockWidget*>("ProjectDock");
         QVERIFY(project && !project->isVisible());
+    }
+
+    void quittingFromTheTrayKeepsFloatingToolsUntilTheirWindowCloses() {
+        {
+            je::MainWindow window;
+            window.startWith(project_.path());
+            window.show();
+            auto* tray = qApp->findChild<je::TrayIcon*>();
+            QVERIFY(tray);
+            auto* agents = window.findChild<QDockWidget*>("AgentsDock");
+            auto* project = window.findChild<QDockWidget*>("ProjectDock");
+            QVERIFY(agents && project);
+            agents->setFloating(true);
+            project->setFloating(true);
+            QVERIFY(agents->isVisible() && project->isVisible());
+
+            // 模擬使用者在儲存提示按「取消」 / Simulate cancelling the save prompt.
+            struct CancelClose final : QObject {
+                bool eventFilter(QObject*, QEvent* event) override {
+                    if (event->type() != QEvent::Close) {
+                        return false;
+                    }
+                    event->ignore();
+                    return true;
+                }
+            } cancel;
+            window.installEventFilter(&cancel);
+            QVERIFY(QMetaObject::invokeMethod(tray, "quit"));
+            QVERIFY(window.isVisible() && agents->isVisible() && project->isVisible());
+            window.removeEventFilter(&cancel);
+            QVERIFY(QMetaObject::invokeMethod(tray, "quit"));
+            QVERIFY(!window.isVisible() && !agents->isVisible() && !project->isVisible());
+        }
+        je::MainWindow reopened;
+        reopened.startWith(project_.path());
+        reopened.show();
+        for (const auto* name : {"AgentsDock", "ProjectDock"}) {
+            auto* dock = reopened.findChild<QDockWidget*>(name);
+            QVERIFY(dock && dock->isFloating() && dock->isVisible());
+        }
     }
 
     void aMinimizedLaunchKeepsTheFloatingAgentsPanelOpenForLater() {
