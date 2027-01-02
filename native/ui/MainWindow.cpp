@@ -766,7 +766,7 @@ void MainWindow::openProject(const QString& root, std::function<void()> opened) 
     if (!confirmLeaveProject([this, root, opened] { openProject(root, opened); })) {
         return;
     }
-    hideWelcome();
+    hideWelcome(root);
     leaveProject();
     projectRoot_ = QDir::cleanPath(root);
     loadBreakpoints();

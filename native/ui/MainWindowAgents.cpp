@@ -403,10 +403,11 @@ void MainWindow::showAgentPanel(bool restorePosition) {
     auto* panel = findChild<AgentPanel*>();
     if (panel == nullptr) {
         panel = new AgentPanel(agents_, agentWatch_, agentLimits_, configDirectory(), this);
-        toolWindows_->addPanel(QLatin1StringView(kAgentsTool), panel, tr("Agents"));
-        if (restorePosition) {
-            restoreAgentDock(*this, projectRoot_);
-        }
+        toolWindows_->addPanel(QLatin1StringView(kAgentsTool), panel, tr("Agents"), [this, restorePosition] {
+            if (restorePosition) {
+                restoreAgentDock(*this, projectRoot_);
+            }
+        });
         panel->setProject(projectRoot_);
         connectAgentPanel(panel);
     }
@@ -421,16 +422,21 @@ void MainWindow::openAgentPanelAtStart() {
     }
 }
 
-void MainWindow::restoreTemporaryLayout(const QByteArray& layout) {
-    // 進入專注模式或放大工具後可能已切換專案，還原時保留目前的代理位置。
-    // The project may have changed since entering a focus mode or maximizing a tool.
+void MainWindow::restoreTemporaryLayout(const QByteArray& layout, const QString& project) {
     auto* dock = agentDock(*this);
-    const auto area = dock ? dockWidgetArea(dock) : Qt::NoDockWidgetArea;
-    const bool floating = dock && dock->isFloating();
-    restoreState(layout);
-    if (dock) {
-        placeAgentDock(*this, dock, area, floating);
+    if (!dock) {
+        restoreState(layout);
+        return;
     }
+    // 歡迎畫面也能開啟代理。先保留目前位置，再套用即將開啟的專案所記的位置。
+    // Agents can already be open on Welcome. Keep the current position unless the incoming project has its own.
+    const auto area = dockWidgetArea(dock);
+    const bool floating = dock->isFloating();
+    dock->restorePlacement([&] {
+        restoreState(layout);
+        placeAgentDock(*this, dock, area, floating);
+        restoreAgentDock(*this, project);
+    });
 }
 
 void MainWindow::rememberAgentPanel() const {

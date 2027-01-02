@@ -8,6 +8,7 @@
 #include <QPointer>
 #include <QToolButton>
 
+#include <functional>
 #include <optional>
 
 class QAction;
@@ -52,7 +53,7 @@ public:
     QToolBar* leftStripe() const { return left_; }
 
     void addDock(const QString& id, QDockWidget* dock);
-    void addPanel(const QString& id, QWidget* panel, const QString& title);
+    void addPanel(const QString& id, QWidget* panel, const QString& title, const std::function<void()>& place = {});
     /// 開啟它的選單動作：還沒建立的工具視窗靠它第一次打開，提示也顯示它的快捷鍵
     /// The menu action that opens it. A tool window not yet created opens through it, and the tooltip shows its shortcut.
     void link(const QString& id, QAction* action, const QString& title = {});

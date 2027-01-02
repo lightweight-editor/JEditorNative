@@ -217,7 +217,7 @@ void MainWindow::showWelcome() {
     setWindowTitle(tr("Welcome to JEditor Native"));
 }
 
-void MainWindow::hideWelcome() {
+void MainWindow::hideWelcome(const QString& project) {
     if (welcome_ == nullptr || !welcome_->isVisible()) {
         return;
     }
@@ -227,7 +227,7 @@ void MainWindow::hideWelcome() {
     }
     tabs_->show();
     if (!welcomeState_.isEmpty()) {
-        restoreState(welcomeState_);
+        restoreTemporaryLayout(welcomeState_, project);
     }
     for (QToolBar* toolbar : findChildren<QToolBar*>(QString(), Qt::FindDirectChildrenOnly)) {
         toolbar->show();

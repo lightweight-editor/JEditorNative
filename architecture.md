@@ -678,7 +678,10 @@ an idle distribution go to rest. Their process numbers belong to Linux, so `List
 project unless `window/agentsOpen` says that it was closed.
 Each project stores `agentsDockArea` and `agentsFloating` under `project-<hash>`. A floating panel
 keeps the side it will return to when docked. Another project may have saved the shared window layout last, so the
-project setting takes precedence when opening or switching projects. Qt still supplies the tab group
+project setting takes precedence when opening or switching projects. Welcome can already have an
+Agents panel before the first project opens. Both the Welcome layout and a late `ToolWindows::addPanel`
+apply the target project's position inside `ToolDock::restorePlacement` before showing a floating
+window, so a previous layout cannot briefly open a separate window. Qt still supplies the tab group
 and floating geometry. Older layouts use the shared position, except when an open editor tab left a
 hidden floating dock behind. Leaving a focus mode or restoring a maximized tool keeps the current
 Agents position even if the saved layout came from a different project. Restoring the default

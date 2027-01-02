@@ -257,7 +257,7 @@ void ToolWindows::addDock(const QString& id, QDockWidget* dock) {
     watch(dock);
 }
 
-void ToolWindows::addPanel(const QString& id, QWidget* panel, const QString& title) {
+void ToolWindows::addPanel(const QString& id, QWidget* panel, const QString& title, const std::function<void()>& place) {
     auto* dock = new ToolDock(title, window_);
     dock->setObjectName(id.left(1).toUpper() + id.mid(1) + QStringLiteral("Dock"));
     dock->setWindowIcon(icon(iconFor(id)));
@@ -272,9 +272,14 @@ void ToolWindows::addPanel(const QString& id, QWidget* panel, const QString& tit
     tool.panel = panel;
     tool.title = title;
     tool.dock = dock;
-    if (!window_->restoreDockWidget(dock)) {
-        placeDock(dock, layout_.side(id));
-    }
+    dock->restorePlacement([&] {
+        if (!window_->restoreDockWidget(dock)) {
+            placeDock(dock, layout_.side(id));
+        }
+        if (place) {
+            place();
+        }
+    });
     watch(dock);
 }
 

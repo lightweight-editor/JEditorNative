@@ -11,6 +11,7 @@
 #include <QEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QScopedValueRollback>
 #include <QStackedWidget>
 #include <QToolButton>
 
@@ -122,11 +123,21 @@ ToolDock::ToolDock(const QString& title, QWidget* parent) : QDockWidget(title, p
     });
 }
 
+void ToolDock::restorePlacement(const std::function<void()>& restore) {
+    {
+        QScopedValueRollback guard(restoring_, true);
+        restore();
+    }
+    if (!restoring_ && showWithWindow_) {
+        show();
+    }
+}
+
 void ToolDock::setVisible(bool visible) {
     // Qt 還原浮動視窗時，主視窗可能還沒顯示，甚至要留在系統匣。
     // Qt can restore a floating tool before its window opens, including a launch into the tray.
     const auto* owner = parentWidget();
-    showWithWindow_ = visible && isFloating() && owner && (!owner->isVisible() || owner->isMinimized());
+    showWithWindow_ = visible && isFloating() && owner && (restoring_ || !owner->isVisible() || owner->isMinimized());
     QDockWidget::setVisible(visible && !showWithWindow_);
 }
 

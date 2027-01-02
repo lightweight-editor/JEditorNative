@@ -7,6 +7,8 @@
 #include <QPointer>
 #include <QWidget>
 
+#include <functional>
+
 class QLabel;
 class QStackedWidget;
 class QToolButton;
@@ -55,6 +57,8 @@ class ToolDock final : public QDockWidget {
 public:
     ToolDock(const QString& title, QWidget* parent);
     QAction* menuAction();
+    /// 等共用版面和專案位置都套用後才顯示浮動窗 / Show a floating tool only after both the layout and project position apply.
+    void restorePlacement(const std::function<void()>& restore);
     void setVisible(bool visible) override;
     bool isOpen() const { return showWithWindow_ || !isHidden(); }
 
@@ -78,6 +82,7 @@ private:
     QToolButton* options_ = nullptr;
     QToolButton* hide_ = nullptr;
     bool showWithWindow_ = false;
+    bool restoring_ = false;
 };
 
 }  // namespace je
