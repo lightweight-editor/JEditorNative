@@ -938,7 +938,9 @@ servers' diagnostics.
 
 **Tray, inline values, HTTP Client, rebase and fixtures.** `TrayIcon` owns one `QSystemTrayIcon` for
 the process and turns run, test, task, debugger and agent events into rate-limited notifications
-(`core/SystemNotifications`). `InlineDebugValuesController` paints `name: value` after line ends from the
+(`core/SystemNotifications`). Tray Quit lets modal dialogs cancel first. It then closes registered
+editor windows before any remaining windows so a floating tool cannot close ahead of the session save.
+`InlineDebugValuesController` paints `name: value` after line ends from the
 Locals the Debug window already loaded (`core/InlineDebugValues` picks the names per line). The HTTP Client
 parses `.http` files in `core/HttpRequests` and runs curl with an argument list and the body on stdin, so
 the editor still links no network module; history lives under the config folder. Requests are filled in one at a

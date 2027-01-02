@@ -454,9 +454,22 @@ void TrayIcon::toggleWindows() {
 }
 
 void TrayIcon::quit() {
-    // 藏起來的視窗也要經過關閉流程（問要不要存檔、記下工作階段）/ Hidden windows go through closing too (asking to
-    // save, recording the session).
+    // 先讓開著的對話框決定能否離開 / Let an open modal dialog cancel the quit first.
+    while (auto* dialog = QApplication::activeModalWidget()) {
+        if (!dialog->close() || QApplication::activeModalWidget() == dialog) {
+            return;
+        }
+    }
     showHiddenWindows();
+    // Qt 可能先關浮動工具。讓主視窗先詢問存檔並記下版面，對話框期間視窗清單可能改變。
+    // Qt may close floating tools first. Let their owners confirm and save the layout first.
+    // A save prompt can change the window list.
+    const auto windows = windows_;
+    for (const Entry& item : windows) {
+        if (item.window && item.window->isVisible() && !item.window->close()) {
+            return;
+        }
+    }
     QApplication::closeAllWindows();
 }
 

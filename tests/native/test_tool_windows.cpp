@@ -15,6 +15,7 @@
 #include "ui/TrayIcon.h"
 
 #include <QComboBox>
+#include <QDialog>
 #include <QDir>
 #include <QLabel>
 #include <QLayout>
@@ -365,6 +366,15 @@ private slots:
                     return true;
                 }
             } cancel;
+            QDialog prompt(&window);
+            prompt.setModal(true);
+            prompt.installEventFilter(&cancel);
+            prompt.show();
+            QCOMPARE(QApplication::activeModalWidget(), &prompt);
+            QVERIFY(QMetaObject::invokeMethod(tray, "quit"));
+            QVERIFY(prompt.isVisible() && window.isVisible() && agents->isVisible() && project->isVisible());
+            prompt.hide();
+
             window.installEventFilter(&cancel);
             QVERIFY(QMetaObject::invokeMethod(tray, "quit"));
             QVERIFY(window.isVisible() && agents->isVisible() && project->isVisible());
