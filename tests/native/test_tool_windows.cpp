@@ -290,6 +290,51 @@ private slots:
         QVERIFY(!dock->isVisible());
     }
 
+    void aMinimizedLaunchKeepsTheFloatingAgentsPanelOpenForLater() {
+        {
+            je::MainWindow window;
+            window.startWith(project_.path());
+            window.show();
+            auto* dock = window.findChild<QDockWidget*>("AgentsDock");
+            QVERIFY(dock);
+            dock->setFloating(true);
+            QVERIFY(window.close());
+        }
+        {
+            je::MainWindow window;
+            window.startWith(project_.path());
+            auto* dock = window.findChild<QDockWidget*>("AgentsDock");
+            QVERIFY(dock && dock->isFloating() && !dock->isVisible());
+            window.showMinimized();
+            QVERIFY(!dock->isVisible());
+            window.showNormal();
+            QTRY_VERIFY(dock->isVisible());
+            window.hide();
+            QVERIFY(window.close());
+        }
+        je::MainWindow reopened;
+        reopened.startWith(project_.path());
+        reopened.show();
+        auto* dock = reopened.findChild<QDockWidget*>("AgentsDock");
+        QVERIFY(dock && dock->isFloating() && dock->isVisible());
+    }
+
+    void aToolDockedWhileTheWindowIsHiddenReappearsWithIt() {
+        QMainWindow window;
+        je::ToolWindows tools(&window);
+        auto* panel = new QLabel("agents");
+        tools.addPanel("agents", panel, "Agents");
+        window.show();
+        QVERIFY(tools.reveal(panel));
+        auto* dock = tools.homeOf(panel);
+        dock->setFloating(true);
+        window.hide();
+        dock->setFloating(false);
+        QVERIFY(!dock->isVisible());
+        window.show();
+        QVERIFY(!dock->isFloating() && dock->isVisible());
+    }
+
     void aWidePageDoesNotStretchTheWindow() {
         QMainWindow window;
         window.setCentralWidget(new QWidget);
