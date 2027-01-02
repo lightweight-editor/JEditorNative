@@ -528,11 +528,15 @@ private slots:
 
     void reopeningAnEnlargedWindowKeepsAgentsOnTheRight() {
         QFETCH(bool, fullScreen);
+        QSize enlarged;
+        int dockWidth = 0;
         {
             je::MainWindow window;
             window.startWith(project_.path());
             window.show();
             QVERIFY(QTest::qWaitForWindowExposed(&window));
+            // 寬面板在放大前的視窗裡放不下 / The wide panel cannot fit at the window's normal size.
+            window.resize(window.minimumSizeHint());
             if (fullScreen) {
                 window.showFullScreen();
             } else {
@@ -542,6 +546,10 @@ private slots:
             auto* dock = window.findChild<QDockWidget*>("AgentsDock");
             QVERIFY(dock && dock->isVisible() && !dock->isFloating());
             QCOMPARE(window.dockWidgetArea(dock), Qt::RightDockWidgetArea);
+            enlarged = window.size();
+            window.resizeDocks({dock}, {enlarged.width() / 2}, Qt::Horizontal);
+            QCoreApplication::processEvents();
+            dockWidth = dock->width();
             QVERIFY(window.close());
         }
         FloatingAgentShows floating;
@@ -555,6 +563,8 @@ private slots:
         // An unplaced child also reports that it isn't floating. Check its position beside the editor.
         QCOMPARE(reopened.dockWidgetArea(dock), Qt::RightDockWidgetArea);
         QVERIFY(dock->geometry().left() > reopened.centralWidget()->geometry().right());
+        QCOMPARE(reopened.size(), enlarged);
+        QCOMPARE(dock->width(), dockWidth);
     }
 
     void reopeningKeepsTheSelectedRightToolTab_data() {
