@@ -342,7 +342,9 @@ public:
             if (!statement.starts_with(u"def") && !statement.starts_with(u"class") && !statement.starts_with(u"async")) {
                 continue;
             }
-            const auto found = definition.matchView(code);
+            const QString continued = joined_ ? continuedDeclaration(code) : QString();
+            const QStringView header = joined_ ? QStringView(continued) : code;
+            const auto found = definition.matchView(header);
             if (!found.hasMatch()) {
                 continue;
             }
@@ -354,7 +356,7 @@ public:
                     localTests->insert(line_, name);
                 }
             } else if (isClass) {
-                inventory.enterClass(indent, name, code.sliced(found.capturedEnd(2)));
+                inventory.enterClass(indent, name, header.sliced(found.capturedEnd(2)));
             } else {
                 functionIndent = indent;
                 if (isTest) {
@@ -395,6 +397,22 @@ private:
             return {};
         }
         return ascii ? spelling.toString() : spelling.toString().normalized(QString::NormalizationForm_KC);
+    }
+
+    // 只往前看，讓掃描器照常逐行追蹤縮排、引號和行號。
+    // Look ahead without moving the scanner past the original lines, quotes and indentation.
+    QString continuedDeclaration(QStringView line) const {
+        auto rest = rest_;
+        QString header;
+        while (line.endsWith(u'\\') && !rest.isEmpty()) {
+            header.append(line.chopped(1)).append(u' ');
+            line = takeLine(rest);
+            if (line.endsWith(u'\r')) {
+                line.chop(1);
+            }
+        }
+        header.append(line);
+        return header;
     }
 
     QStringView statementStart(QStringView line) {
