@@ -222,9 +222,12 @@ std::optional<ReviewHint::Kind> testHint(QStringView line, qsizetype start, Test
 
 struct FoundTest {
     QString name;
-    QString function;
     int line = 0;
 };
+
+QStringView functionName(QStringView name) {
+    return name.sliced(name.lastIndexOf(u':') + 1);
+}
 
 struct ClassScope {
     qsizetype indent;
@@ -298,7 +301,7 @@ public:
             } else {
                 functionIndent = indent;
                 if (isTest) {
-                    result.append({prefix.isEmpty() ? name : prefix + name, name, line_});
+                    result.append({prefix.isEmpty() ? name : prefix + name, line_});
                 }
             }
         }
@@ -463,25 +466,26 @@ TestChanges testChanges(const QString& oldPath, const QString& path, const QStri
     TestChanges result;
     const bool testFile = isTestFile(path);
     const auto testsBefore = isTestFile(oldPath) ? PythonScanner(before, true).tests() : QList<FoundTest>();
-    QHash<QString, int> lastLine;
-    lastLine.reserve(testsBefore.size());
+    QHash<int, QString> localTests;
+    const auto testsAfter = testFile ? PythonScanner(after, true).tests(testsBefore.isEmpty() ? nullptr : &localTests) : QList<FoundTest>();
+    constexpr int kStillPresent = -1;
+    QHash<QStringView, int> lastLine;
+    lastLine.reserve(std::max(testsBefore.size(), testsAfter.size()));
     for (const auto& test : testsBefore) {
         lastLine.insert(test.name, test.line);
     }
-    QHash<int, QString> localTests;
-    QSet<QString> current;
-    if (testFile) {
-        for (const auto& test : PythonScanner(after, true).tests(testsBefore.isEmpty() ? nullptr : &localTests)) {
-            if (!lastLine.contains(test.name) && !current.contains(test.name)) {
-                result.gained.append(test.name);
-            }
-            current.insert(test.name);
+    for (const auto& test : testsAfter) {
+        const auto known = lastLine.size();
+        lastLine.insert(test.name, kStillPresent);
+        if (lastLine.size() > known) {
+            result.gained.append(test.name);
         }
     }
     for (const auto& test : testsBefore) {
-        if (lastLine.value(test.name) == test.line && !current.contains(test.name)) {
+        if (lastLine.value(test.name) == test.line) {
             const int line = lostTestLine(changes, test.line, testFile);
-            result.lost.append({test.name, line, localTests.value(line) == test.function});
+            const auto local = localTests.constFind(line);
+            result.lost.append({test.name, line, local != localTests.cend() && local.value() == functionName(test.name)});
         }
     }
     return result;
@@ -489,7 +493,9 @@ TestChanges testChanges(const QString& oldPath, const QString& path, const QStri
 
 namespace {
 
-bool takeTest(QHash<QString, int>& counts, const QString& name) {
+using TestCounts = QHash<QStringView, int>;
+
+bool takeTest(TestCounts& counts, QStringView name) {
     auto it = counts.find(name);
     if (it == counts.end()) {
         return false;
@@ -500,24 +506,7 @@ bool takeTest(QHash<QString, int>& counts, const QString& name) {
     return true;
 }
 
-QString functionName(const QString& name) {
-    return name.sliced(name.lastIndexOf(u':') + 1);
-}
-
-QHash<QString, int> matchQualifiedNames(QList<TestChanges>& files) {
-    QHash<QString, int> qualified;
-    for (const auto& file : std::as_const(files)) {
-        for (const auto& name : file.gained) {
-            ++qualified[name];
-        }
-    }
-    for (auto& file : files) {
-        file.lost.removeIf([&](const TestChanges::Lost& test) { return takeTest(qualified, test.name); });
-    }
-    return qualified;
-}
-
-void matchClassRenames(QList<TestChanges>& files, QHash<QString, int>& remaining) {
+void matchClassRenames(QList<TestChanges>& files, TestCounts& remaining) {
     for (auto& file : files) {
         if (remaining.isEmpty()) {
             break;
@@ -525,7 +514,7 @@ void matchClassRenames(QList<TestChanges>& files, QHash<QString, int>& remaining
         if (file.lost.isEmpty() || file.gained.isEmpty()) {
             continue;
         }
-        QMultiHash<QString, QString> local;
+        QMultiHash<QStringView, QStringView> local;
         for (const auto& name : std::as_const(file.gained)) {
             if (remaining.contains(name)) {
                 local.insert(functionName(name), name);
@@ -538,15 +527,45 @@ void matchClassRenames(QList<TestChanges>& files, QHash<QString, int>& remaining
     }
 }
 
-}  // namespace
-
-QList<QList<ReviewHint>> lostTestHints(QList<TestChanges> files) {
-    auto remaining = matchQualifiedNames(files);
+TestCounts unmatchedFunctions(QList<TestChanges>& files) {
+    qsizetype changedFiles = 0;
+    qsizetype additions = 0;
+    for (const auto& file : std::as_const(files)) {
+        if (!file.lost.isEmpty() || !file.gained.isEmpty()) {
+            ++changedFiles;
+            additions += file.gained.size();
+        }
+    }
+    // 同檔的完整名稱已經比過了。只有一個檔案變動時，只剩類別改名。
+    // A single file already matched its qualified names in testChanges. Only class renames remain.
+    TestCounts remaining;
+    remaining.reserve(additions);
+    for (const auto& file : std::as_const(files)) {
+        for (const auto& name : file.gained) {
+            ++remaining[changedFiles == 1 ? functionName(name) : QStringView(name)];
+        }
+    }
+    if (changedFiles == 1 || remaining.isEmpty()) {
+        return remaining;
+    }
+    for (auto& file : files) {
+        file.lost.removeIf([&](const TestChanges::Lost& test) { return takeTest(remaining, test.name); });
+    }
     matchClassRenames(files, remaining);
-    QHash<QString, int> functions;
+    TestCounts functions;
     for (auto it = remaining.cbegin(); it != remaining.cend(); ++it) {
         functions[functionName(it.key())] += it.value();
     }
+    return functions;
+}
+
+}  // namespace
+
+QList<QList<ReviewHint>> lostTestHints(QList<TestChanges> files) {
+    if (std::all_of(files.cbegin(), files.cend(), [](const TestChanges& file) { return file.lost.isEmpty(); })) {
+        return QList<QList<ReviewHint>>(files.size());
+    }
+    auto functions = unmatchedFunctions(files);
     QList<QList<ReviewHint>> result;
     result.reserve(files.size());
     for (auto& file : files) {
