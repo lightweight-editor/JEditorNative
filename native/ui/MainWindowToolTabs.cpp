@@ -167,7 +167,7 @@ void MainWindow::restoreDefaultLayout() {
     restoreState(defaultLayout_);
     toolWindows_->resetLateDocks();
     if (!projectRoot_.isEmpty()) {
-        showAgentPanel();
+        showAgentPanel(false);
     }
 }
 

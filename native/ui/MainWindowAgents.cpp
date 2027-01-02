@@ -65,7 +65,46 @@ constexpr int kStatusMs = 8000;
 constexpr int kFirstLimitsMs = 2000;
 constexpr char kNotificationGroup[] = "Agents";
 constexpr char kAgentsTool[] = "agents";
+constexpr char kAgentsDock[] = "AgentsDock";
+constexpr char kAgentsDockArea[] = "agentsDockArea";
 constexpr char kEscape[] = "\x1b";
+
+ToolDock* agentDock(const QMainWindow& window) {
+    return window.findChild<ToolDock*>(QLatin1StringView(kAgentsDock), Qt::FindDirectChildrenOnly);
+}
+
+void restoreAgentDock(QMainWindow& window, const QString& project) {
+    auto* dock = agentDock(window);
+    if (!dock || !dock->widget() || project.isEmpty()) {
+        return;
+    }
+    // Qt 的版面由最後關閉的視窗儲存，可能屬於另一個專案。位置一致時保留原來的分頁群組。
+    // Another project may have saved the shared Qt layout. Leave matching tab groups in place.
+    const auto settings = openSettings();
+    bool ok = false;
+    const int area = settings->value(projectKey(project, QLatin1StringView(kAgentsDockArea))).toInt(&ok);
+    if (!ok) {
+        // 舊版把代理移到編輯器分頁後，面板仍開著，空的浮動窗卻藏起來了。
+        // An older editor tab left Agents open but its empty floating dock hidden.
+        if (dock->isFloating() && !dock->isOpen() && settings->value(settings_keys::kAgentsOpen, true).toBool()) {
+            dock->setFloating(false);
+        }
+        return;
+    }
+    if (area == Qt::NoDockWidgetArea) {
+        if (!dock->isFloating()) {
+            dock->setFloating(true);
+        }
+    } else if (area == Qt::LeftDockWidgetArea || area == Qt::RightDockWidgetArea ||
+               area == Qt::TopDockWidgetArea || area == Qt::BottomDockWidgetArea) {
+        if (dock->isFloating()) {
+            dock->setFloating(false);
+        }
+        if (window.dockWidgetArea(dock) != area) {
+            window.addDockWidget(static_cast<Qt::DockWidgetArea>(area), dock);
+        }
+    }
+}
 
 void addAgentCopy(QMenu* menu, MainWindow* window, const QString& text) {
     QAction* copy = menu->addAction(icon(IconId::Copy), MainWindow::tr("The Clipboard"), window, [window, text] {
@@ -111,7 +150,7 @@ void MainWindow::createAgentMonitor() {
     connect(agents_, &AgentMonitor::changed, agentLimits_, &AgentLimitWatch::refreshSoon);
     QTimer::singleShot(kFirstLimitsMs, agentLimits_, &AgentLimitWatch::refresh);
     agentLimitStrip_ = new AgentLimitStrip(agentLimits_, this);
-    connect(agentLimitStrip_, &AgentLimitStrip::clicked, this, &MainWindow::showAgentPanel);
+    connect(agentLimitStrip_, &AgentLimitStrip::clicked, this, [this] { showAgentPanel(); });
 }
 
 void MainWindow::updateAgentStatus() {
@@ -356,11 +395,14 @@ void MainWindow::recordAgentProgress(const QJsonObject& arguments, std::function
     });
 }
 
-void MainWindow::showAgentPanel() {
+void MainWindow::showAgentPanel(bool restorePosition) {
     auto* panel = findChild<AgentPanel*>();
     if (panel == nullptr) {
         panel = new AgentPanel(agents_, agentWatch_, agentLimits_, configDirectory(), this);
         toolWindows_->addPanel(QLatin1StringView(kAgentsTool), panel, tr("Agents"));
+        if (restorePosition) {
+            restoreAgentDock(*this, projectRoot_);
+        }
         panel->setProject(projectRoot_);
         connectAgentPanel(panel);
     }
@@ -368,7 +410,9 @@ void MainWindow::showAgentPanel() {
 }
 
 void MainWindow::openAgentPanelAtStart() {
-    if (!std::exchange(agentPanelOffered_, true) && openSettings()->value(settings_keys::kAgentsOpen, true).toBool()) {
+    if (std::exchange(agentPanelOffered_, true)) {
+        restoreAgentDock(*this, projectRoot_);
+    } else if (openSettings()->value(settings_keys::kAgentsOpen, true).toBool()) {
         showAgentPanel();
     }
 }
@@ -378,9 +422,13 @@ void MainWindow::rememberAgentPanel() const {
     if (!agentPanelOffered_ || projectRoot_.isEmpty() || hidesChrome() || !layoutBeforeMaximize_.isEmpty() || (welcome_ != nullptr && welcome_->isVisible())) {
         return;
     }
-    const auto* panel = findChild<AgentPanel*>();
-    const auto* dock = qobject_cast<ToolDock*>(toolWindows_->homeOf(panel));
-    openSettings()->setValue(settings_keys::kAgentsOpen, panel && (!dock || dock->isOpen()));
+    auto* dock = agentDock(*this);
+    const auto settings = openSettings();
+    settings->setValue(settings_keys::kAgentsOpen, dock && (!dock->widget() || dock->isOpen()));
+    if (dock) {
+        const auto area = dock->isFloating() ? Qt::NoDockWidgetArea : dockWidgetArea(dock);
+        settings->setValue(projectKey(projectRoot_, QLatin1StringView(kAgentsDockArea)), static_cast<int>(area));
+    }
 }
 
 AgentHandoffDialog* MainWindow::handoffDialog() {
@@ -427,7 +475,7 @@ void MainWindow::showAgentWorkflows() {
         });
         connect(workflows_, &AgentWorkflows::showTestsRequested, this, [this] { showToolPanel(tests_); });
         connect(workflows_, &AgentWorkflows::editConfigsRequested, this, &MainWindow::editRunConfigs);
-        connect(workflows_, &AgentWorkflows::agentsRequested, this, &MainWindow::showAgentPanel);
+        connect(workflows_, &AgentWorkflows::agentsRequested, this, [this] { showAgentPanel(); });
         connect(workflows_, &AgentWorkflows::worktreesRequested, git_, &GitIntegration::showWorktrees);
     }
     workflows_->display();

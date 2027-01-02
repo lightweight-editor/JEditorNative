@@ -547,7 +547,7 @@ private:
     void forgetOwnAgents();
     void addAgentHookActions(QMenu* menu);
     /// 代理工具視窗：操控代理與看用量 / The Agents tool window, to control agents and see what they used.
-    void showAgentPanel();
+    void showAgentPanel(bool restorePosition = true);
     AgentHandoffDialog* handoffDialog();
     void showAgentWorkflows();
     /// 第一次開專案時打開代理視窗，除非上次離開時是關著的 / Opens the Agents window with the first project, unless it was closed when the editor ended.
