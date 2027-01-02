@@ -217,7 +217,7 @@ void MainWindow::leaveViewMode() {
         restoreEditorZoom(viewModeSnapshot_.editorZoom);
     }
     if (chrome) {
-        restoreState(viewModeSnapshot_.layout);
+        restoreTemporaryLayout(viewModeSnapshot_.layout);
         for (const QPointer<QWidget>& bar : std::as_const(viewModeSnapshot_.hiddenBars)) {
             if (bar != nullptr) {
                 bar->show();

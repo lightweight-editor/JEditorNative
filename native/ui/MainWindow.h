@@ -553,6 +553,7 @@ private:
     /// 第一次開專案時打開代理視窗，除非上次離開時是關著的 / Opens the Agents window with the first project, unless it was closed when the editor ended.
     void openAgentPanelAtStart();
     void rememberAgentPanel() const;
+    void restoreTemporaryLayout(const QByteArray& layout);
     void connectAgentPanel(AgentPanel* panel);
     /// prompt 是先填好的要做的事 / prompt fills in the task beforehand.
     void startAgentHere(const QString& prompt = {});

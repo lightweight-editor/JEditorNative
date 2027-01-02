@@ -74,13 +74,27 @@ ToolDock* agentDock(const QMainWindow& window) {
     return window.findChild<ToolDock*>(QLatin1StringView(kAgentsDock), Qt::FindDirectChildrenOnly);
 }
 
+void placeAgentDock(QMainWindow& window, ToolDock* dock, int area, bool floating) {
+    if (area != Qt::LeftDockWidgetArea && area != Qt::RightDockWidgetArea &&
+        area != Qt::TopDockWidgetArea && area != Qt::BottomDockWidgetArea) {
+        return;
+    }
+    // 位置相同時保留原來的分頁群組 / Leave a matching tab group in place.
+    if (window.dockWidgetArea(dock) != area) {
+        window.addDockWidget(static_cast<Qt::DockWidgetArea>(area), dock);
+    }
+    if (dock->isFloating() != floating) {
+        dock->setFloating(floating);
+    }
+}
+
 void restoreAgentDock(QMainWindow& window, const QString& project) {
     auto* dock = agentDock(window);
     if (!dock || !dock->widget() || project.isEmpty()) {
         return;
     }
-    // Qt 的版面由最後關閉的視窗儲存，可能屬於另一個專案。位置一致時保留原來的分頁群組。
-    // Another project may have saved the shared Qt layout. Leave matching tab groups in place.
+    // Qt 的版面由最後關閉的視窗儲存，可能屬於另一個專案。
+    // Another project may have saved the shared Qt layout.
     const auto settings = openSettings();
     const QString group = projectGroup(project) + u'/';
     bool ok = false;
@@ -93,17 +107,7 @@ void restoreAgentDock(QMainWindow& window, const QString& project) {
         }
         return;
     }
-    if (area != Qt::LeftDockWidgetArea && area != Qt::RightDockWidgetArea &&
-        area != Qt::TopDockWidgetArea && area != Qt::BottomDockWidgetArea) {
-        return;
-    }
-    if (window.dockWidgetArea(dock) != area) {
-        window.addDockWidget(static_cast<Qt::DockWidgetArea>(area), dock);
-    }
-    const bool floating = settings->value(group + QLatin1StringView(kAgentsFloating)).toBool();
-    if (dock->isFloating() != floating) {
-        dock->setFloating(floating);
-    }
+    placeAgentDock(window, dock, area, settings->value(group + QLatin1StringView(kAgentsFloating)).toBool());
 }
 
 void addAgentCopy(QMenu* menu, MainWindow* window, const QString& text) {
@@ -414,6 +418,18 @@ void MainWindow::openAgentPanelAtStart() {
         restoreAgentDock(*this, projectRoot_);
     } else if (openSettings()->value(settings_keys::kAgentsOpen, true).toBool()) {
         showAgentPanel();
+    }
+}
+
+void MainWindow::restoreTemporaryLayout(const QByteArray& layout) {
+    // 進入專注模式或放大工具後可能已切換專案，還原時保留目前的代理位置。
+    // The project may have changed since entering a focus mode or maximizing a tool.
+    auto* dock = agentDock(*this);
+    const auto area = dock ? dockWidgetArea(dock) : Qt::NoDockWidgetArea;
+    const bool floating = dock && dock->isFloating();
+    restoreState(layout);
+    if (dock) {
+        placeAgentDock(*this, dock, area, floating);
     }
 }
 

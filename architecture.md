@@ -680,7 +680,9 @@ Each project stores `agentsDockArea` and `agentsFloating` under `project-<hash>`
 keeps the side it will return to when docked. Another project may have saved the shared window layout last, so the
 project setting takes precedence when opening or switching projects. Qt still supplies the tab group
 and floating geometry. Older layouts use the shared position, except when an open editor tab left a
-hidden floating dock behind. Restoring the default layout bypasses the saved position.
+hidden floating dock behind. Leaving a focus mode or restoring a maximized tool keeps the current
+Agents position even if the saved layout came from a different project. Restoring the default
+layout bypasses the saved position.
 
 Every tool has a `McpAccess` level (read, run, change). The user chooses the level per project (`project-<hash>/mcpAccess`, read
 by default, never exported). The helper lists only allowed tools, but `MainWindow::mcpBridge` makes the decision for each call.

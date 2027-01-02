@@ -409,7 +409,7 @@ void MainWindow::jumpToLastToolWindow() {
 
 void MainWindow::toggleMaximizeToolWindow(QDockWidget* dock) {
     if (!layoutBeforeMaximize_.isEmpty()) {
-        restoreState(std::exchange(layoutBeforeMaximize_, {}));
+        restoreTemporaryLayout(std::exchange(layoutBeforeMaximize_, {}));
         return;
     }
     if (!dock) {
