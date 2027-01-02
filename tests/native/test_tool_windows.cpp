@@ -582,13 +582,15 @@ private slots:
         {
             je::MainWindow window;
             window.startWith(project_.path());
-            window.show();
-            QVERIFY(QTest::qWaitForWindowExposed(&window));
             auto* agents = window.findChild<QDockWidget*>("AgentsDock");
             auto* project = window.findChild<QDockWidget*>("ProjectDock");
             QVERIFY(agents && project);
+            // 顯示前先分組，兩次開啟的視窗才有相同的最小寬度。
+            // Group before showing so both launches have the same minimum window width.
             window.addDockWidget(Qt::RightDockWidgetArea, project);
             window.tabifyDockWidget(project, agents);
+            window.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&window));
             auto* selected = agentsFirst ? agents : project;
             selected->raise();
             window.resizeDocks({selected}, {window.width() / 2}, Qt::Horizontal);
