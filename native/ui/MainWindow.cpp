@@ -67,6 +67,7 @@
 #include <QCloseEvent>
 #include <QDesktopServices>
 #include <QDir>
+#include <QEvent>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -76,6 +77,7 @@
 #include <QHeaderView>
 #include <QInputDialog>
 #include <QLabel>
+#include <QLayout>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPlainTextEdit>
@@ -114,6 +116,31 @@ constexpr double kFirstRunBottomShare = 0.28;
 // 以 16 像素行高設計的尺寸，經 scaled() 跟著字型縮放 / Sizes designed at a 16-pixel line height, scaled with the font.
 constexpr int kStatusBarHeight = 28;
 constexpr int kStatusLabelMargin = 5;
+
+// 最大化前的視窗可能比儲存的面板還窄。等到可見的視窗收到尺寸，最遲在第一次繪製前才分配空間。
+// The normal window can be narrower than a saved dock. Fit the layout on the first visible resize,
+// or before the first paint if the window system already gave us the final size.
+class InitialDockLayout final : public QObject {
+public:
+    explicit InitialDockLayout(QMainWindow* window) : QObject(window) {
+        window->layout()->setEnabled(false);
+        window->installEventFilter(this);
+    }
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        auto* window = qobject_cast<QMainWindow*>(watched);
+        if (window && (event->type() == QEvent::Paint || (event->type() == QEvent::Resize && window->isVisible()))) {
+            window->removeEventFilter(this);
+            auto* layout = window->layout();
+            layout->setEnabled(true);
+            layout->invalidate();
+            layout->activate();
+            deleteLater();
+        }
+        return false;
+    }
+};
 
 QPlainTextEdit* createLogView(QWidget* parent) {
     auto* log = new QPlainTextEdit(parent);
@@ -1396,7 +1423,7 @@ void MainWindow::restoreLayout(bool openingProject) {
     // 先還原版面。若已設為最大化或全螢幕，Qt 可能在顯示時重套專案調整前的舊停駐區。
     // Restore docks before geometry. Otherwise Qt can replay a maximized or full-screen layout
     // on show with stale dock entries from before the project's changes.
-    restoreState(state);
+    const bool restored = restoreState(state);
     if (!restoreGeometry(settings->value(settings_keys::kWindowGeometry).toByteArray())) {
         // 第一次啟動：佔螢幕可用區域的大部分並置中 / First start: most of the available screen, centred.
         if (const QScreen* screen = QGuiApplication::primaryScreen()) {
@@ -1408,6 +1435,15 @@ void MainWindow::restoreLayout(bool openingProject) {
             // Tool panels follow the window size, so the editor keeps its room on small or scaled screens.
             resizeDocks({projectDock_}, {static_cast<int>(size.width() * kFirstRunProjectShare)}, Qt::Horizontal);
             resizeDocks({toolWindows_->homeOf(run_)}, {static_cast<int>(size.height() * kFirstRunBottomShare)}, Qt::Vertical);
+        }
+    }
+    if (openingProject && restored && !isVisible() && (isMaximized() || isFullScreen()) && screen()) {
+        // 小於最小尺寸的螢幕要先算出版面，再讓系統把視窗縮到螢幕內。
+        // On very small screens let the window system fit the window after Qt sets its minimum.
+        const QSize available = isFullScreen() ? screen()->size() : screen()->availableSize();
+        const QSize minimum = minimumSizeHint();
+        if (minimum.width() <= available.width() && minimum.height() <= available.height()) {
+            new InitialDockLayout(this);
         }
     }
     const QStringList deferred = settings->value(settings_keys::kDeferredDocks).toStringList();

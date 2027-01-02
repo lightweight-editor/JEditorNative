@@ -1117,7 +1117,10 @@ At startup `MainWindow` checks whether a project will open. When the saved layou
 Agents panel, it creates the dock before `restoreState` so Qt knows which tab was selected. Welcome
 and closed panels still use lazy creation. Restore the dock layout before `restoreGeometry`. Otherwise
 Qt can replay a maximized or full-screen layout on first show, losing a late dock or referring to a
-dock entry that changed when the project applied its own position.
+dock entry that changed when the project applied its own position. For a maximized or full-screen project,
+`InitialDockLayout` lets Qt fit the saved sizes on the first visible resize or paint. This keeps the
+normal window's smaller dimensions from permanently shrinking wide docks. The filter then removes itself.
+Screens smaller than the layout minimum use the normal order so the platform can fit the window last.
 A floating `ToolDock` waits for its main window to be visible and out of the minimized state.
 It hides with that window, while an explicit close cancels the pending show. On exit with a hidden
 or minimized window, `window/deferredDocks` lists tools waiting for the window to return. This lets
