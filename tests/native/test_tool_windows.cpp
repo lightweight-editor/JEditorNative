@@ -59,6 +59,24 @@ private:
     QEvent::Type type_;
 };
 
+// 停駐窗可能到開啟專案時才建立，從應用程式觀察它是否曾以浮動視窗出現。
+// The dock may be created as the project opens. Watch the application for even a brief floating window.
+class FloatingAgentShows final : public QObject {
+public:
+    FloatingAgentShows() { qApp->installEventFilter(this); }
+    bool seen = false;
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        if (event->type() == QEvent::Show && watched->objectName() == "AgentsDock") {
+            if (const auto* dock = qobject_cast<QDockWidget*>(watched); dock && dock->isFloating()) {
+                seen = true;
+            }
+        }
+        return false;
+    }
+};
+
 /// Qt 在 macOS 上停用 Alt 加字母的助記符 / Qt turns Alt mnemonics off on macOS.
 bool hasMnemonics() {
     return !QKeySequence::mnemonic("&E").isEmpty();
@@ -511,6 +529,53 @@ private slots:
         redock->click();
         QVERIFY(!dock->isFloating());
         QCOMPARE(reopened.dockWidgetArea(dock), Qt::RightDockWidgetArea);
+    }
+
+    void openingFromWelcomeKeepsAgentsDocked_data() {
+        QTest::addColumn<bool>("restart");
+        QTest::addColumn<bool>("redockFirst");
+        QTest::newRow("same window") << false << false;
+        QTest::newRow("new session") << true << false;
+        QTest::newRow("docked on welcome") << true << true;
+    }
+
+    void openingFromWelcomeKeepsAgentsDocked() {
+        QFETCH(bool, restart);
+        QFETCH(bool, redockFirst);
+        QTemporaryDir other;
+        const RestoreWorkingDirectory restore;
+        QVERIFY(other.isValid());
+        auto window = std::make_unique<je::MainWindow>();
+        window->startWith(project_.path());
+        window->show();
+        window->openProject(other.path());
+        auto* dock = window->findChild<QDockWidget*>("AgentsDock");
+        QVERIFY(dock);
+        window->addDockWidget(Qt::BottomDockWidgetArea, dock);
+        dock->setFloating(true);
+        QVERIFY(triggerCommand(*window, "Close Project"));
+        if (restart) {
+            QVERIFY(window->close());
+            window.reset();
+            window = std::make_unique<je::MainWindow>();
+            window->startWith(QString());
+            window->show();
+        }
+        if (redockFirst) {
+            QVERIFY(triggerCommand(*window, "Agents"));
+            dock = window->findChild<QDockWidget*>("AgentsDock");
+            QVERIFY(dock && dock->isFloating());
+            dock->setFloating(false);
+            QVERIFY(dock->isVisible());
+        }
+        FloatingAgentShows floating;
+        window->openProject(project_.path());
+        QCoreApplication::processEvents();
+        dock = window->findChild<QDockWidget*>("AgentsDock");
+        QVERIFY(dock && dock->isVisible() && !dock->isFloating());
+        QCOMPARE(window->dockWidgetArea(dock), Qt::RightDockWidgetArea);
+        QVERIFY(!floating.seen);
+        QVERIFY(window->close());
     }
 
     void maximizingAToolKeepsTheNewAgentsDockPosition() {
