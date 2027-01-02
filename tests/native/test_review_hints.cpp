@@ -356,7 +356,11 @@ private slots:
         QTest::newRow("new methods") << QStringLiteral("class TestShop:\n    def test_receipt(self): pass\n") << true;
         QTest::newRow("empty class") << QStringLiteral("class TestShop: pass\n") << true;
         QTest::newRow("normalized name") << QStringLiteral("class TestＳhop( ) : pass\n") << true;
+        QTest::newRow("empty multiline bases") << QStringLiteral("class TestShop(\n): pass\n") << true;
+        QTest::newRow("commented out base") << QStringLiteral("class TestShop(  # old base\n\n    # TestShop,\n): pass\n") << true;
+        QTest::newRow("joined name and colon") << QStringLiteral("class \\\r\n    TestＳhop(\r\n) \\\r\n    : pass\r\n") << true;
         QTest::newRow("inherits earlier class") << QStringLiteral("class TestShop(TestShop): pass\n") << false;
+        QTest::newRow("base after a comment") << QStringLiteral("class TestShop(  # ): \\\n    TestShop,\n): pass\n") << false;
         QTest::newRow("conditional") << QStringLiteral("if enabled:\n    class TestShop: pass\n") << false;
         QTest::newRow("other parent") << QStringLiteral("class TestNorth:\n    class TestShop: pass\n") << false;
     }
