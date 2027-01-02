@@ -757,6 +757,30 @@ private slots:
         QVERIFY(simultaneous.at(3).isEmpty());
     }
 
+    void classDeclarationOrderDoesNotChangeTheSourceOfADeletion() {
+        const QString path = QStringLiteral("test_prices.py");
+        const auto method = [](const QString& region) {
+            return QStringLiteral("class Test%1:\n    def test_fee(self): pass\n").arg(region);
+        };
+        const auto changes = [&](const QString& before, const QString& after) {
+            return je::testChanges(path, path, before, after, changesOf(before, after));
+        };
+        const auto removed = changes(method("Lost"), {});
+        const auto moved = method("Moved");
+        const auto renamed = method("BlueNew");
+        const auto green = changes(method("Green"), moved);
+        const auto source = changes(moved, {});
+        for (const auto& order : {moved + renamed, renamed + moved}) {
+            const auto blue = changes(method("Blue"), order);
+            const auto hints = je::lostTestHints({removed, blue, green, source});
+            QCOMPARE(hints.first().size(), 1);
+            QVERIFY(hints.first().first().text.contains(QStringLiteral("TestLost::test_fee")));
+            QVERIFY(hints.at(1).isEmpty());
+            QVERIFY(hints.at(2).isEmpty());
+            QVERIFY(hints.at(3).isEmpty());
+        }
+    }
+
     void aMoveBeyondTheHintLimitStillCountsOnlyOnce() {
         constexpr int kHintLimit = 50;
         je::TestChanges many;
