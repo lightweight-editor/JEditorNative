@@ -379,6 +379,19 @@ private slots:
         }
     }
 
+    void aPlainClassCanReplaceBothAnOriginalAndItsSubclass() {
+        const QString path = QStringLiteral("test_shop.py");
+        const QString before = QStringLiteral("class TestShop:\n    def test_fee(self): pass\n"
+                                              "class TestStore:\n    def test_store(self): pass\n"
+                                              "class TestShop(TestShop):\n    def test_delivery(self): pass\n");
+        const auto after = before + QStringLiteral("class TestShop: pass\nclass TestShop: pass\n");
+        const auto delta = je::testChanges(path, path, before, after, changesOf(before, after));
+        QCOMPARE(delta.lost.size(), 2);
+        QCOMPARE(delta.lost.first().name, QStringLiteral("TestShop::test_fee"));
+        QCOMPARE(delta.lost.last().name, QStringLiteral("TestShop::test_delivery"));
+        QVERIFY(delta.gained.isEmpty());
+    }
+
     void replacingANestedClassLeavesItsSiblingsAlone() {
         const QString path = QStringLiteral("test_regions.py");
         const QString shop = QStringLiteral("    class TestShop:\n        class TestWeb:\n            def test_fee(self): pass\n");
