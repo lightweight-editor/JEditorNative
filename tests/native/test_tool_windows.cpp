@@ -239,6 +239,57 @@ private slots:
         QCOMPARE(restored.dockWidgetArea(dock), Qt::BottomDockWidgetArea);
     }
 
+    void aRestoredFloatingToolWaitsForItsWindow() {
+        QMainWindow source;
+        je::ToolWindows tools(&source);
+        auto* agents = new QLabel("agents");
+        tools.addPanel("agents", agents, "Agents");
+        source.show();
+        QVERIFY(tools.reveal(agents));
+        tools.homeOf(agents)->setFloating(true);
+
+        QMainWindow restored;
+        je::ToolWindows other(&restored);
+        QVERIFY(restored.restoreState(source.saveState()));
+        auto* copy = new QLabel("agents");
+        other.addPanel("agents", copy, "Agents");
+        auto* dock = other.homeOf(copy);
+        QVERIFY(dock && dock->isFloating());
+        QVERIFY(!dock->isVisible());
+        QVERIFY(other.reveal(copy));
+        QVERIFY(!dock->isVisible());
+        restored.show();
+        QVERIFY(dock->isFloating() && dock->isVisible());
+        restored.hide();
+        QVERIFY(!dock->isVisible());
+        restored.show();
+        QVERIFY(dock->isVisible());
+        QVERIFY(restored.close());
+        QVERIFY(!dock->isVisible());
+    }
+
+    void hidingAWindowKeepsOnlyItsOpenFloatingTools() {
+        QMainWindow window;
+        je::ToolWindows tools(&window);
+        auto* panel = new QLabel("agents");
+        tools.addPanel("agents", panel, "Agents");
+        window.show();
+        QVERIFY(tools.reveal(panel));
+        auto* dock = tools.homeOf(panel);
+        dock->setFloating(true);
+        window.hide();
+        QVERIFY(!dock->isVisible());
+        tools.conceal(panel);
+        window.show();
+        QVERIFY(!dock->isVisible());
+        QVERIFY(tools.reveal(panel));
+        QVERIFY(dock->isVisible());
+        tools.conceal(panel);
+        window.hide();
+        window.show();
+        QVERIFY(!dock->isVisible());
+    }
+
     void aWidePageDoesNotStretchTheWindow() {
         QMainWindow window;
         window.setCentralWidget(new QWidget);
