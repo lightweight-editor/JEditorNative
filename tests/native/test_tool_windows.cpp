@@ -454,6 +454,51 @@ private slots:
         QCOMPARE(reopened.dockWidgetArea(dock), Qt::BottomDockWidgetArea);
     }
 
+    void leavingATemporaryLayoutKeepsAgentsInTheCurrentProject_data() {
+        QTest::addColumn<QString>("command");
+        QTest::addColumn<bool>("closeInMode");
+        QTest::newRow("close in focus mode") << QString("Toggle Distraction Free Mode") << true;
+        QTest::newRow("leave Zen mode") << QString("Toggle Zen Mode") << false;
+        QTest::newRow("restore tool size") << QString("Maximize Tool Window") << false;
+    }
+
+    void leavingATemporaryLayoutKeepsAgentsInTheCurrentProject() {
+        QFETCH(QString, command);
+        QFETCH(bool, closeInMode);
+        QTemporaryDir other;
+        const RestoreWorkingDirectory restore;
+        QVERIFY(other.isValid());
+        {
+            je::MainWindow window;
+            window.startWith(project_.path());
+            window.show();
+            auto* dock = window.findChild<QDockWidget*>("AgentsDock");
+            QVERIFY(dock);
+            window.addDockWidget(Qt::BottomDockWidgetArea, dock);
+            window.openProject(other.path());
+            window.addDockWidget(Qt::RightDockWidgetArea, dock);
+            if (command != "Maximize Tool Window") {
+                dock->setFloating(true);
+            }
+            QVERIFY(triggerCommand(window, command));
+            window.openProject(project_.path());
+            QVERIFY(!dock->isFloating());
+            QCOMPARE(window.dockWidgetArea(dock), Qt::BottomDockWidgetArea);
+            if (!closeInMode) {
+                QVERIFY(triggerCommand(window, command));
+                QVERIFY(dock->isVisible() && !dock->isFloating());
+                QCOMPARE(window.dockWidgetArea(dock), Qt::BottomDockWidgetArea);
+            }
+            QVERIFY(window.close());
+        }
+        je::MainWindow reopened;
+        reopened.startWith(project_.path());
+        reopened.show();
+        auto* dock = reopened.findChild<QDockWidget*>("AgentsDock");
+        QVERIFY(dock && dock->isVisible() && !dock->isFloating());
+        QCOMPARE(reopened.dockWidgetArea(dock), Qt::BottomDockWidgetArea);
+    }
+
     void aLayoutResetReopensClosedAgentsOnTheDefaultSide() {
         {
             je::MainWindow window;
