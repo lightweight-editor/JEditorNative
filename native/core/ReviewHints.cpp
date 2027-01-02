@@ -229,6 +229,40 @@ QStringView functionName(QStringView name) {
     return name.sliced(name.lastIndexOf(u':') + 1);
 }
 
+// 括號裡的註解和換行不算基底類別。括號外只有反斜線能讓宣告接到下一行。
+// Comments and newlines inside parentheses are not bases. Outside, only a backslash joins lines.
+QStringView skipDeclarationSpace(QStringView text, bool insideBases = false) {
+    constexpr QStringView kJoinLf = u"\\\n";
+    constexpr QStringView kJoinCrlf = u"\\\r\n";
+    while (!text.isEmpty()) {
+        const auto ch = text.front();
+        if (ch.isSpace() && (insideBases || ch != u'\n')) {
+            text = text.sliced(1);
+        } else if (insideBases && ch == u'#') {
+            takeLine(text);
+        } else if (ch == u'\\' && text.startsWith(kJoinLf)) {
+            text = text.sliced(kJoinLf.size());
+        } else if (ch == u'\\' && text.startsWith(kJoinCrlf)) {
+            text = text.sliced(kJoinCrlf.size());
+        } else {
+            break;
+        }
+    }
+    return text;
+}
+
+bool hasNoBases(QStringView suffix) {
+    suffix = skipDeclarationSpace(suffix);
+    if (suffix.startsWith(u'(')) {
+        suffix = skipDeclarationSpace(suffix.sliced(1), true);
+        if (!suffix.startsWith(u')')) {
+            return false;
+        }
+        suffix = skipDeclarationSpace(suffix.sliced(1));
+    }
+    return suffix.startsWith(u':');
+}
+
 class TestInventory {
 public:
     void statement(qsizetype indent) {
@@ -247,9 +281,8 @@ public:
     void enterClass(qsizetype indent, const QString& name, QStringView suffix) {
         // 帶基底類別的宣告可能繼承原有的測試。條件分支裡的宣告也不一定會執行。
         // A subclass can inherit the original tests. A conditional declaration might never run.
-        static const QRegularExpression plain(QStringLiteral(R"(^\s*(?:\(\s*\)\s*)?:)"));
         auto& siblings = parent().children;
-        if (indent == parent().bodyIndent && siblings.contains(name) && plain.matchView(suffix).hasMatch()) {
+        if (indent == parent().bodyIndent && siblings.contains(name) && hasNoBases(suffix)) {
             for (const auto& previous : siblings.values(name)) {
                 for (auto i = previous.first; i < previous.end; ++i) {
                     tests_[i].name.clear();
@@ -323,6 +356,7 @@ public:
         TestInventory inventory;
         qsizetype functionIndent = -1;
         for (; !rest_.isEmpty(); ++line_) {
+            const auto source = rest_;
             const QStringView line = takeLine(rest_);
             const QStringView code = statementStart(line);
             if (code.isEmpty()) {
@@ -341,9 +375,9 @@ public:
             if (!statement.starts_with(u"def") && !statement.starts_with(u"class") && !statement.starts_with(u"async")) {
                 continue;
             }
-            const QString continued = joined_ ? continuedDeclaration(code) : QString();
-            const QStringView header = joined_ ? QStringView(continued) : code;
-            const auto found = declaration(header);
+            // 在副本上往前看，掃描器仍逐行追蹤縮排、引號和行號。
+            // Look ahead on a separate view. The scanner still tracks indentation, quotes and line numbers.
+            const auto found = declaration(source.sliced(indent));
             if (!found) {
                 continue;
             }
@@ -394,10 +428,15 @@ private:
     };
 
     static bool takeKeyword(QStringView& header, QStringView word) {
-        if (header.size() <= word.size() || !header.startsWith(word) || !header.at(word.size()).isSpace()) {
+        if (!header.startsWith(word)) {
             return false;
         }
-        header = header.sliced(word.size()).trimmed();
+        const auto suffix = header.sliced(word.size());
+        const auto next = skipDeclarationSpace(suffix);
+        if (next.size() == suffix.size()) {
+            return false;
+        }
+        header = next;
         return true;
     }
 
@@ -412,7 +451,8 @@ private:
         for (const QChar ch : header) {
             if (ch.unicode() > kLastAscii) {
                 static const QRegularExpression identifier(QStringLiteral(R"(^[_\p{XID_Start}]\p{XID_Continue}*)"));
-                const auto spelling = identifier.matchView(header).capturedView();
+                auto rest = header;
+                const auto spelling = identifier.matchView(takeLine(rest)).capturedView();
                 if (spelling.isEmpty()) {
                     return std::nullopt;
                 }
@@ -429,22 +469,6 @@ private:
         const auto spelling = header.first(length);
         const QString name = isClass || spelling.startsWith(u"test") ? spelling.toString() : QString();
         return Declaration{isClass, name, header.sliced(length)};
-    }
-
-    // 只往前看，讓掃描器照常逐行追蹤縮排、引號和行號。
-    // Look ahead without moving the scanner past the original lines, quotes and indentation.
-    QString continuedDeclaration(QStringView line) const {
-        auto rest = rest_;
-        QString header;
-        while (line.endsWith(u'\\') && !rest.isEmpty()) {
-            header.append(line.chopped(1)).append(u' ');
-            line = takeLine(rest);
-            if (line.endsWith(u'\r')) {
-                line.chop(1);
-            }
-        }
-        header.append(line);
-        return header;
     }
 
     QStringView statementStart(QStringView line) {

@@ -851,13 +851,14 @@ Each old match cancels one identical match within the same hunk.
 The test inventory uses the same scanner over string views. It ignores definitions inside strings and local to a function,
 including methods of classes defined inside a function. Neither can account for a test that moved to another file.
 Only a new statement at the same or lower indentation ends the enclosing function or class. Comments, blank lines,
-open brackets and explicit line continuations preserve the scope. For a declaration split by a backslash,
-the scanner reads ahead to find the name and keeps the first line as the hint location.
+open brackets and explicit line continuations preserve the scope. The scanner reads a declaration through
+a separate view of the source so a name after a backslash still points to the first line.
 Each open class contributes its name to a single prefix. Its indentation and the length of the parent prefix
 let a dedent restore the enclosing path.
 `TestInventory` remembers the tests in each completed sibling class. A class without bases at the top
 level of a module or class body replaces earlier definitions of that name in the same scope, including
-their nested methods. A conditional declaration or a subclass can leave earlier methods available.
+their nested methods. A base list containing only whitespace and comments counts as empty even when it
+spans several lines. A conditional declaration or a subclass can leave earlier methods available.
 Within a file, the full path distinguishes methods with the same name. Each file contributes unmatched
 qualified names to the review. `lostTestHints` matches exact names across all files first. Among the remaining
 tests with the same function name, a class rename in the same file takes priority over a move to another file.
