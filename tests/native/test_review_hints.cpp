@@ -71,6 +71,10 @@ private slots:
         row("unrelated option", "setup.cfg", "[options]\ninstall_requires = a\nzip_safe: true\n", "[options]\ninstall_requires = a\nzip_safe: false\n", {});
         row("indented key", "pyproject.toml", "[project]\n  dependencies = ['a']\n", "[project]\n  dependencies = ['b']\n", {Kind::Dependencies}, 1);
         row("quoted key", "pyproject.toml", "[project]\n\"requires-python\" = '>=3.10'\n", "[project]\n\"requires-python\" = '>=3.11'\n", {Kind::Dependencies}, 1);
+        row("quoted table", "pyproject.toml", "[\"project\"]\ndependencies = ['x']\n", "[\"project\"]\ndependencies = ['y']\n", {Kind::Dependencies}, 1);
+        row("dotted key", "pyproject.toml", "project . 'dependencies' = ['x']\n", "project . 'dependencies' = ['y']\n", {Kind::Dependencies});
+        row("literal dot", "pyproject.toml", "\"project.dependencies\" = ['x']\n", "\"project.dependencies\" = ['y']\n", {});
+        row("pin inside list", "pyproject.toml", "[project]\ndependencies = [\n 'a==1'\n]\n", "[project]\ndependencies = [\n 'a==2'\n]\n", {Kind::Dependencies}, 2);
         row("after dependencies", "pyproject.toml", "[project]\ndependencies = []\n  name = 'a'\n", "[project]\ndependencies = []\n  name = 'b'\n", {});
         row("comment in a list", "pyproject.toml", "[project]\ndependencies = [\n  # note\n  'a'\n]\n", "[project]\ndependencies = [\n  # edited\n  'a'\n]\n", {});
         row("later hunk", "pyproject.toml", "[project]\nname = 'a'\nversion = '1'\n  dependencies = [\n    'x'\n  ]\n",
