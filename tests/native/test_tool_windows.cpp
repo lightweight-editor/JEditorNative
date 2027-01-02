@@ -482,6 +482,43 @@ private slots:
         QCOMPARE(reopened.dockWidgetArea(dock), Qt::RightDockWidgetArea);
     }
 
+    void reopeningAnEnlargedWindowKeepsAgentsOnTheRight_data() {
+        QTest::addColumn<bool>("fullScreen");
+        QTest::newRow("maximized") << false;
+        QTest::newRow("full screen") << true;
+    }
+
+    void reopeningAnEnlargedWindowKeepsAgentsOnTheRight() {
+        QFETCH(bool, fullScreen);
+        {
+            je::MainWindow window;
+            window.startWith(project_.path());
+            window.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&window));
+            if (fullScreen) {
+                window.showFullScreen();
+            } else {
+                window.showMaximized();
+            }
+            QCoreApplication::processEvents();
+            auto* dock = window.findChild<QDockWidget*>("AgentsDock");
+            QVERIFY(dock && dock->isVisible() && !dock->isFloating());
+            QCOMPARE(window.dockWidgetArea(dock), Qt::RightDockWidgetArea);
+            QVERIFY(window.close());
+        }
+        FloatingAgentShows floating;
+        je::MainWindow reopened;
+        reopened.startWith(QString());
+        reopened.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&reopened));
+        auto* dock = reopened.findChild<QDockWidget*>("AgentsDock");
+        QVERIFY(dock && dock->isVisible() && !dock->isFloating() && !floating.seen);
+        // 沒有停駐區的子元件也會回報未浮動。確認它確實排在編輯區右邊。
+        // An unplaced child also reports that it isn't floating. Check its position beside the editor.
+        QCOMPARE(reopened.dockWidgetArea(dock), Qt::RightDockWidgetArea);
+        QVERIFY(dock->geometry().left() > reopened.centralWidget()->geometry().right());
+    }
+
     void agentsKeepTheirProjectPositionRegardlessOfWindowCloseOrder_data() {
         QTest::addColumn<bool>("closeFloatingLast");
         QTest::newRow("docked project closes first") << true;
