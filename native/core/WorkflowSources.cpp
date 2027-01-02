@@ -52,9 +52,15 @@ public:
         for (const auto& line : lines) {
             ++line_;
             const auto text = line.trimmed();
-            if (text.isEmpty() || special(text)) continue;
-            if (heading(text)) continue;
-            if (line.startsWith("    ") || line.startsWith(u'\t') || tools_ || link(text)) {
+            if (text.isEmpty()) continue;
+            // 縮排範例中的標題或圍欄不能改變後續條文的章節。
+            // Headings and fences in indented examples must not change the following section.
+            if (indentedCode(line)) {
+                if (!front_ && fence_.isEmpty()) reference(tr("Code blocks stay in the source."));
+                continue;
+            }
+            if (special(text) || heading(text)) continue;
+            if (toolsLevel_ || link(text)) {
                 reference(tr("Links, code and tool lists are for reference."));
                 continue;
             }
@@ -67,13 +73,21 @@ private:
     bool guidance_;
     int line_ = 0;
     bool front_ = false;
-    bool tools_ = false;
+    qsizetype toolsLevel_ = 0;
     QString fence_;
     QString group_;
     QSet<QString> seen_;
 
     void reference(const QString& reason) {
         input_.rows.append({Row::Reference, line_, {}, group_, {}, reason});
+    }
+
+    static bool indentedCode(QStringView line) {
+        constexpr qsizetype kCodeIndent = 4;
+        for (const QChar ch : line.left(kCodeIndent)) {
+            if (ch != u' ') return ch == u'\t';
+        }
+        return line.size() >= kCodeIndent;
     }
 
     bool special(const QString& text) {
@@ -105,14 +119,19 @@ private:
     }
 
     bool heading(const QString& text) {
-        static const QRegularExpression header(QStringLiteral(R"(^#{1,6}\s+(.+))"));
+        static const QRegularExpression header(QStringLiteral(R"(^(#{1,6})\s+(.+))"));
         const auto match = header.match(text);
         if (!match.hasMatch()) return false;
-        group_ = match.captured(1).trimmed();
+        const auto level = match.capturedLength(1);
+        group_ = match.captured(2).trimmed();
         static const QRegularExpression tools(QStringLiteral(R"(^(?:(?:allowed[- ]|available )?tools?\b|工具|可用工具|ツール))"),
                                               QRegularExpression::CaseInsensitiveOption);
-        tools_ = guidance_ && group_.contains(tools);
-        if (tools_ || link(text)) reference(tr("Links, code and tool lists are for reference."));
+        // 保留最外層工具章節的層級，直到遇到同層或更高的標題。
+        // A tools section includes all its subheadings until a heading at the same or higher level.
+        if (!toolsLevel_ || level <= toolsLevel_) {
+            toolsLevel_ = guidance_ && group_.contains(tools) ? level : 0;
+        }
+        if (toolsLevel_ || link(text)) reference(tr("Links, code and tool lists are for reference."));
         else if (!guidance_) input_.rows.append({Row::Manual, line_, {}, group_, group_});
         return true;
     }

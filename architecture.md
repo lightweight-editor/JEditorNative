@@ -369,6 +369,10 @@ and libyaml events retain duplicate keys and line numbers until validation. Only
 have a canonical SHA-256 digest. Project path checks use the handoff rules on a worker, including for
 new paths beneath existing directories. `WorkflowSensitive` detects common credential patterns before sharing.
 `core/WorkflowSources` and `WorkflowLists` read selected text into position-aware candidates.
+When reading project instructions or `SKILL.md`, `WorkflowSources` treats a tools section and all its
+subsections as reference material. A heading at the same or a higher level ends the section.
+Indented examples cannot change the current section or start a fenced block. Ordinary Markdown
+checklists still allow manual steps under a tools heading.
 `WorkflowImport` applies explicit selections and ID mappings to a copy. Static CI job dependencies can
 become prerequisites. Other CI settings require review. Commands, instructions and JUnit reports never
 start processes. Local source notes contain digests, line numbers and advisory counts only.
