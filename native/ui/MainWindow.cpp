@@ -1396,6 +1396,12 @@ void MainWindow::restoreLayout() {
         }
     }
     restoreState(settings->value(settings_keys::kWindowState).toByteArray());
+    const QStringList deferred = settings->value(settings_keys::kDeferredDocks).toStringList();
+    for (const auto& name : deferred) {
+        if (auto* dock = findChild<ToolDock*>(name, Qt::FindDirectChildrenOnly); dock && dock->isFloating()) {
+            dock->show();
+        }
+    }
     recentFiles_ = settings->value(settings_keys::kRecentFiles).toStringList();
 }
 
@@ -1425,6 +1431,19 @@ void MainWindow::saveSession() {
     const std::unique_ptr<QSettings> settings = openSettings();
     settings->setValue(settings_keys::kWindowGeometry, saveGeometry());
     settings->setValue(settings_keys::kWindowState, layoutToSave());
+    // Qt 會把跟著主視窗暫時隱藏的浮動工具存成關閉，另記下仍要顯示的工具。
+    // Qt saves floating tools hidden with their owner as closed. Remember which ones should return.
+    QStringList deferred;
+    for (const auto* dock : findChildren<ToolDock*>(QString(), Qt::FindDirectChildrenOnly)) {
+        if (dock->isHidden() && dock->isOpen()) {
+            deferred.append(dock->objectName());
+        }
+    }
+    if (deferred.isEmpty()) {
+        settings->remove(settings_keys::kDeferredDocks);
+    } else {
+        settings->setValue(settings_keys::kDeferredDocks, deferred);
+    }
     settings->setValue(settings_keys::kLastProject, projectRoot_);
     settings->setValue(settings_keys::kRecentFiles, recentFiles_);
     saveBreakpoints();
