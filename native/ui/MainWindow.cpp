@@ -721,18 +721,23 @@ void MainWindow::startWith(const QString& target) {
 }
 
 void MainWindow::start(const LaunchRequest& request) {
-    restoreLayout();
+    const QFileInfo info(request.path);
+    const bool requested = !request.path.isEmpty() && info.exists();
+    const QString previous = requested ? QString() : openSettings()->value(settings_keys::kLastProject).toString();
+    const bool welcome = !requested && !shouldOpenLastProject(previous);
+    restoreLayout(!welcome);
     // 在背景啟動時不問問題；備份會留到下次正常啟動 / A start in the background asks nothing. Backups stay for the next normal start.
     if (!request.background) {
         recovery_->offerRecovery();
     }
     updates_->scheduleAutomaticCheck();
-    const QFileInfo info(request.path);
-    if (request.path.isEmpty() || !info.exists()) {
-        restoreSession();
-        return;
+    if (welcome) {
+        showWelcome();
+    } else if (requested) {
+        openProject(info.isDir() ? request.path : findProjectRoot(info.absolutePath()), [this, request] { showRequested(request); });
+    } else {
+        restoreSession(previous);
     }
-    openProject(info.isDir() ? request.path : findProjectRoot(info.absolutePath()), [this, request] { showRequested(request); });
 }
 
 void MainWindow::showRequested(const LaunchRequest& request) {
@@ -1380,8 +1385,18 @@ ReplaceJob* MainWindow::startWorkspaceEdit(const WorkspaceEdits& edits, Workspac
     return job;
 }
 
-void MainWindow::restoreLayout() {
+void MainWindow::restoreLayout(bool openingProject) {
     const std::unique_ptr<QSettings> settings = openSettings();
+    // Qt 還原分頁時就要有代理停駐窗，才能保留原來選取的分頁。
+    // Qt needs the Agents dock when it restores the tab group to keep the selected tab.
+    const QByteArray state = settings->value(settings_keys::kWindowState).toByteArray();
+    if (openingProject && !state.isEmpty() && settings->value(settings_keys::kAgentsOpen, true).toBool()) {
+        showAgentPanel(false);
+    }
+    // 先還原版面。若已設為最大化或全螢幕，Qt 可能在顯示時重套專案調整前的舊停駐區。
+    // Restore docks before geometry. Otherwise Qt can replay a maximized or full-screen layout
+    // on show with stale dock entries from before the project's changes.
+    restoreState(state);
     if (!restoreGeometry(settings->value(settings_keys::kWindowGeometry).toByteArray())) {
         // 第一次啟動：佔螢幕可用區域的大部分並置中 / First start: most of the available screen, centred.
         if (const QScreen* screen = QGuiApplication::primaryScreen()) {
@@ -1395,7 +1410,6 @@ void MainWindow::restoreLayout() {
             resizeDocks({toolWindows_->homeOf(run_)}, {static_cast<int>(size.height() * kFirstRunBottomShare)}, Qt::Vertical);
         }
     }
-    restoreState(settings->value(settings_keys::kWindowState).toByteArray());
     const QStringList deferred = settings->value(settings_keys::kDeferredDocks).toStringList();
     for (const auto& name : deferred) {
         if (auto* dock = findChild<ToolDock*>(name, Qt::FindDirectChildrenOnly); dock && dock->isFloating()) {
@@ -1405,21 +1419,12 @@ void MainWindow::restoreLayout() {
     recentFiles_ = settings->value(settings_keys::kRecentFiles).toStringList();
 }
 
-void MainWindow::restoreSession() {
-    const std::unique_ptr<QSettings> settings = openSettings();
-    const QString root = settings->value(settings_keys::kLastProject).toString();
-    // 沒有上次的專案（或它不見了、是程式自己的資料夾）時顯示歡迎畫面，像 PyCharm
-    // With no last project (or it is gone, or it is the program's own folder) the welcome screen
-    // shows, as in PyCharm.
-    if (!shouldOpenLastProject(root)) {
-        showWelcome();
-        return;
-    }
+void MainWindow::restoreSession(const QString& root) {
     openProject(root);
     // 舊版只存一份全域的開啟檔案清單；專案自己還沒有紀錄時沿用它
     // Older versions kept one global list of open files; use it while the project has none of its own.
     if (tabs_->count() == 0) {
-        for (const QString& path : settings->value(settings_keys::kOpenFiles).toStringList()) {
+        for (const QString& path : openSettings()->value(settings_keys::kOpenFiles).toStringList()) {
             if (QFileInfo(path).isFile()) {
                 openFile(path);
             }

@@ -415,9 +415,13 @@ void MainWindow::showAgentPanel(bool restorePosition) {
 }
 
 void MainWindow::openAgentPanelAtStart() {
-    if (std::exchange(agentPanelOffered_, true)) {
+    const bool first = !std::exchange(agentPanelOffered_, true);
+    auto* dock = agentDock(*this);
+    if (dock) {
         restoreAgentDock(*this, projectRoot_);
-    } else if (openSettings()->value(settings_keys::kAgentsOpen, true).toBool()) {
+    }
+    // 保留 Qt 還原的作用中分頁 / Keep the tab selection that Qt restored.
+    if (first && (!dock || !dock->isOpen()) && openSettings()->value(settings_keys::kAgentsOpen, true).toBool()) {
         showAgentPanel();
     }
 }

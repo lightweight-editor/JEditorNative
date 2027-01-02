@@ -1113,6 +1113,11 @@ layout each time and never come to rest. `ToolWindows` owns the two icon stripes
 `QDockWidget` per tool. `addPanel(id, …)` wraps a panel in a `ToolDock` named from the stable id.
 `addDock(id, …)` registers an existing dock. `link(id, …)` connects the menu action that can create a tool
 on first use. `QMainWindow` saves the dock positions, tab groups, visibility and floating geometry.
+At startup `MainWindow` checks whether a project will open. When the saved layout includes an open
+Agents panel, it creates the dock before `restoreState` so Qt knows which tab was selected. Welcome
+and closed panels still use lazy creation. Restore the dock layout before `restoreGeometry`. Otherwise
+Qt can replay a maximized or full-screen layout on first show, losing a late dock or referring to a
+dock entry that changed when the project applied its own position.
 A floating `ToolDock` waits for its main window to be visible and out of the minimized state.
 It hides with that window, while an explicit close cancels the pending show. On exit with a hidden
 or minimized window, `window/deferredDocks` lists tools waiting for the window to return. This lets

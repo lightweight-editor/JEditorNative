@@ -257,8 +257,8 @@ private:
     void appendLog(const QString& text);
     void updateMemoryLabel();
 
-    void restoreLayout();
-    void restoreSession();
+    void restoreLayout(bool openingProject);
+    void restoreSession(const QString& root);
     void saveSession();
 
     // 專案與視窗（MainWindowProject.cpp）/ Projects and windows (MainWindowProject.cpp).
