@@ -569,16 +569,21 @@ private slots:
 
     void reopeningKeepsTheSelectedRightToolTab_data() {
         QTest::addColumn<bool>("agentsFirst");
-        QTest::newRow("Agents in front") << true;
-        QTest::newRow("Project in front") << false;
+        QTest::addColumn<bool>("savedGeometry");
+        QTest::newRow("Agents in front") << true << true;
+        QTest::newRow("Project in front") << false << true;
+        QTest::newRow("layout without window geometry") << true << false;
     }
 
     void reopeningKeepsTheSelectedRightToolTab() {
         QFETCH(bool, agentsFirst);
+        QFETCH(bool, savedGeometry);
+        int tabWidth = 0;
         {
             je::MainWindow window;
             window.startWith(project_.path());
             window.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&window));
             auto* agents = window.findChild<QDockWidget*>("AgentsDock");
             auto* project = window.findChild<QDockWidget*>("ProjectDock");
             QVERIFY(agents && project);
@@ -586,9 +591,14 @@ private slots:
             window.tabifyDockWidget(project, agents);
             auto* selected = agentsFirst ? agents : project;
             selected->raise();
+            window.resizeDocks({selected}, {window.width() / 2}, Qt::Horizontal);
             QCoreApplication::processEvents();
             QVERIFY(!selected->visibleRegion().isEmpty());
+            tabWidth = selected->width();
             QVERIFY(window.close());
+        }
+        if (!savedGeometry) {
+            je::openSettings()->remove(je::settings_keys::kWindowGeometry);
         }
         je::MainWindow reopened;
         reopened.startWith(project_.path());
@@ -601,6 +611,7 @@ private slots:
         QVERIFY(reopened.tabifiedDockWidgets(project).contains(agents));
         QCOMPARE(!agents->visibleRegion().isEmpty(), agentsFirst);
         QCOMPARE(!project->visibleRegion().isEmpty(), !agentsFirst);
+        QCOMPARE((agentsFirst ? agents : project)->width(), tabWidth);
     }
 
     void agentsKeepTheirProjectPositionRegardlessOfWindowCloseOrder_data() {
