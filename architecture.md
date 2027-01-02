@@ -855,6 +855,8 @@ open brackets and explicit line continuations preserve the scope. Each open clas
 prefix. Its indentation and the length of the parent prefix let a dedent restore the enclosing path.
 Within a file, the full path distinguishes methods with the same name. A move still matches by function name.
 The scanner compares class and function names using [Python’s NFKC normalization](https://docs.python.org/3/reference/lexical_analysis.html#non-ascii-characters-in-names).
+When a file defines the same qualified name more than once, only its last declaration counts. A repeated
+definition cannot take the place of a removed method in another class.
 When a string surrounds an unchanged definition, the removal hint uses the line offset after the preceding hunk.
 For a missing test, a local declaration with the same normalized function name at that mapped line sets
 `TestChanges::Lost::insideFunction`. If no move accounts for the loss, Review suggests checking the indentation.

@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <optional>
 #include <string_view>
+#include <utility>
 
 namespace je {
 
@@ -225,6 +226,17 @@ struct FoundTest {
     int line = 0;
 };
 
+void keepLastDefinitions(QList<FoundTest>& tests) {
+    QHash<QString, int> lastLine;
+    lastLine.reserve(tests.size());
+    for (const auto& test : std::as_const(tests)) {
+        lastLine.insert(test.name, test.line);
+    }
+    if (lastLine.size() != tests.size()) {
+        tests.removeIf([&](const FoundTest& test) { return lastLine.value(test.name) != test.line; });
+    }
+}
+
 struct ClassScope {
     qsizetype indent;
     qsizetype parentLength;
@@ -301,6 +313,7 @@ public:
                 }
             }
         }
+        keepLastDefinitions(result);
         return result;
     }
 
