@@ -32,8 +32,8 @@ enum class IconId;
 class AgentUsageView;
 class AgentWatch;
 
-/// 代理工具視窗：上面是額度，中間是執行中的代理、以前的對話與所有視窗待處理的回合，下面是用量。
-/// The Agents tool window. Between limits and usage are running agents, past conversations and pending turns across windows.
+/// 代理工具視窗顯示額度、用量、執行中的代理、以前的對話與各視窗待處理的回合。
+/// The Agents tool window shows limits, usage, running agents, conversations and pending turns across windows.
 class AgentPanel final : public QWidget {
     Q_OBJECT
 

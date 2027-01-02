@@ -18,6 +18,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QScrollArea>
 #include <QSplitter>
 #include <QTabWidget>
 #include <QToolButton>
@@ -33,7 +34,64 @@ namespace {
 constexpr int kAgentsShare = 1;
 constexpr int kUsageShare = 1;
 constexpr int kAgentsHeight = 280;
+constexpr int kTwoColumnWidth = 640;
 constexpr int kIdRole = Qt::UserRole;
+
+// 側邊停駐時上下排列。下方停駐時讓代理和用量並排，空間再小也能捲到每個控制項。
+// Stack the sections in a sidebar. In a shallow dock, put usage beside the agents and keep every control reachable.
+class AgentSections final : public QScrollArea {
+public:
+    AgentSections(AgentLimitsView* limits, QTabWidget* pages, AgentUsageView* usage, QWidget* parent)
+        : QScrollArea(parent), limits_(limits), parts_(new QSplitter(Qt::Vertical)) {
+        setFrameShape(QFrame::NoFrame);
+        setWidgetResizable(true);
+        auto* body = new QWidget;
+        stack_ = new QVBoxLayout(body);
+        stack_->setContentsMargins(0, 0, 0, 0);
+        stack_->addWidget(limits_);
+        stack_->addWidget(parts_, 1);
+        auto* lower = new QWidget;
+        usage_ = new QVBoxLayout(lower);
+        usage_->setContentsMargins(toolBarMargins());
+        usage_->addWidget(usage, 1);
+        parts_->setChildrenCollapsible(false);
+        parts_->addWidget(pages);
+        parts_->addWidget(lower);
+        parts_->setStretchFactor(0, kAgentsShare);
+        parts_->setStretchFactor(1, kUsageShare);
+        // 沒有指定大小時，用量的清單會把代理擠到只剩一列 / Without sizes the usage list leaves agents a single row.
+        parts_->setSizes({scaled(kAgentsHeight), scaled(kAgentsHeight) * kUsageShare / kAgentsShare});
+        setWidget(body);
+        body->setAutoFillBackground(false);
+        viewport()->setAutoFillBackground(false);
+    }
+
+protected:
+    void resizeEvent(QResizeEvent* event) override {
+        const bool columns = width() >= scaled(kTwoColumnWidth) && height() < scaled(2 * kAgentsHeight);
+        const auto direction = columns ? Qt::Horizontal : Qt::Vertical;
+        if (parts_->orientation() != direction) {
+            parts_->setOrientation(direction);
+            // 額度跟用量排在同一欄，讓代理清單用滿高度。無額度時保持隱藏。
+            // Give the list the full height by grouping limits with usage. Keep empty limits hidden.
+            const bool hidden = limits_->isHidden();
+            (columns ? stack_ : usage_)->removeWidget(limits_);
+            (columns ? usage_ : stack_)->insertWidget(0, limits_);
+            limits_->setVisible(!hidden);
+        }
+        // 窄欄的摘要與價格說明會換行，保留兩個清單需要的高度。
+        // Let controls shrink to the sidebar width and leave room for both lists when labels wrap.
+        const bool narrow = !columns && width() < widget()->minimumSizeHint().width();
+        widget()->setSizePolicy(QSizePolicy::Ignored, narrow ? QSizePolicy::Minimum : QSizePolicy::Preferred);
+        QScrollArea::resizeEvent(event);
+    }
+
+private:
+    AgentLimitsView* limits_;
+    QSplitter* parts_;
+    QVBoxLayout* stack_;
+    QVBoxLayout* usage_;
+};
 
 bool isWorking(const ListedAgent& agent) {
     return agent.knowsPhase && agent.session.phase == AgentSession::Phase::Working;
@@ -57,12 +115,6 @@ AgentPanel::AgentPanel(AgentMonitor* monitor, AgentWatch* watch, AgentLimitWatch
       empty_(new QLabel(tr("No agent is running on this computer. Start one here, or run it in any terminal."), this)), message_(new QLineEdit(this)),
       send_(new QToolButton(this)), usage_(new AgentUsageView(configFolder, this)),
       conversations_(new AgentConversationsView(watch, usage_, this)) {
-    auto* lower = new QWidget(this);
-    auto* usage = new QVBoxLayout(lower);
-    usage->setContentsMargins(toolBarMargins());
-    usage->addWidget(usage_);
-    auto* parts = new QSplitter(Qt::Vertical, this);
-    parts->setChildrenCollapsible(false);
     pages_->setObjectName(QStringLiteral("agentPages"));
     pages_->setDocumentMode(true);
     pages_->addTab(createAgents(), tr("Running"));
@@ -72,17 +124,10 @@ AgentPanel::AgentPanel(AgentMonitor* monitor, AgentWatch* watch, AgentLimitWatch
     pages_->setCornerWidget(refresh);
     connect(refresh, &QToolButton::clicked, usage_, &AgentUsageView::manualRefreshRequested);
     connect(usage_, &AgentUsageView::manualRefreshRequested, limits_, &AgentLimitWatch::manualRefresh);
-    parts->addWidget(pages_);
-    parts->addWidget(lower);
-    parts->setStretchFactor(0, kAgentsShare);
-    parts->setStretchFactor(1, kUsageShare);
-    // 沒有指定大小時，用量的清單會把代理擠到只剩一列 / Without sizes the list of the usage leaves the agents a single row.
-    parts->setSizes({scaled(kAgentsHeight), scaled(kAgentsHeight) * kUsageShare / kAgentsShare});
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     auto* left = new AgentLimitsView(limits, this);
-    layout->addWidget(left);
-    layout->addWidget(parts, 1);
+    layout->addWidget(new AgentSections(left, pages_, usage_, this));
     connectAgents();
     connect(left, &AgentLimitsView::claudeLimitsRequested, this, &AgentPanel::claudeLimitsRequested);
     connect(usage_, &AgentUsageView::updated, this, &AgentPanel::showAgents);
