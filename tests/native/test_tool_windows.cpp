@@ -1,3 +1,5 @@
+#include "RestoreWorkingDirectory.h"
+
 #include "core/GitRepository.h"
 #include "core/Settings.h"
 #include "ui/ActionRow.h"
@@ -28,6 +30,8 @@
 #include <QTest>
 #include <QToolBar>
 #include <QToolButton>
+
+#include <memory>
 
 namespace {
 
@@ -364,6 +368,50 @@ private slots:
         QVERIFY(dock && dock->isVisible());
         QVERIFY(!dock->isFloating());
         QCOMPARE(reopened.dockWidgetArea(dock), Qt::RightDockWidgetArea);
+    }
+
+    void agentsKeepTheirProjectPositionRegardlessOfWindowCloseOrder_data() {
+        QTest::addColumn<bool>("closeFloatingLast");
+        QTest::newRow("docked project closes first") << true;
+        QTest::newRow("floating project closes first") << false;
+    }
+
+    void agentsKeepTheirProjectPositionRegardlessOfWindowCloseOrder() {
+        QFETCH(bool, closeFloatingLast);
+        QTemporaryDir other;
+        const RestoreWorkingDirectory restore;
+        QVERIFY(other.isValid());
+        {
+            je::MainWindow first;
+            first.startWith(project_.path());
+            first.show();
+            auto* dock = first.findChild<QDockWidget*>("AgentsDock");
+            QVERIFY(dock);
+            dock->setFloating(true);
+            std::unique_ptr<je::MainWindow> second(first.openProjectWindow(other.path()));
+            second->setAttribute(Qt::WA_DeleteOnClose, false);
+            auto* floating = second->findChild<QDockWidget*>("AgentsDock");
+            QVERIFY(floating && floating->isFloating());
+            dock->setFloating(false);
+            first.addDockWidget(Qt::BottomDockWidgetArea, dock);
+            QVERIFY(dock->isVisible() && !dock->isFloating());
+            QVERIFY(closeFloatingLast ? first.close() : second->close());
+            QVERIFY(closeFloatingLast ? second->close() : first.close());
+        }
+        {
+            je::MainWindow reopened;
+            reopened.startWith(project_.path());
+            reopened.show();
+            auto* dock = reopened.findChild<QDockWidget*>("AgentsDock");
+            QVERIFY(dock && dock->isVisible() && !dock->isFloating());
+            QCOMPARE(reopened.dockWidgetArea(dock), Qt::BottomDockWidgetArea);
+            QVERIFY(reopened.close());
+        }
+        je::MainWindow reopened;
+        reopened.startWith(other.path());
+        reopened.show();
+        auto* dock = reopened.findChild<QDockWidget*>("AgentsDock");
+        QVERIFY(dock && dock->isVisible() && dock->isFloating());
     }
 
     void aWidePageDoesNotStretchTheWindow() {
