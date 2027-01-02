@@ -67,6 +67,7 @@ constexpr char kNotificationGroup[] = "Agents";
 constexpr char kAgentsTool[] = "agents";
 constexpr char kAgentsDock[] = "AgentsDock";
 constexpr char kAgentsDockArea[] = "agentsDockArea";
+constexpr char kAgentsFloating[] = "agentsFloating";
 constexpr char kEscape[] = "\x1b";
 
 ToolDock* agentDock(const QMainWindow& window) {
@@ -81,8 +82,9 @@ void restoreAgentDock(QMainWindow& window, const QString& project) {
     // Qt 的版面由最後關閉的視窗儲存，可能屬於另一個專案。位置一致時保留原來的分頁群組。
     // Another project may have saved the shared Qt layout. Leave matching tab groups in place.
     const auto settings = openSettings();
+    const QString group = projectGroup(project) + u'/';
     bool ok = false;
-    const int area = settings->value(projectKey(project, QLatin1StringView(kAgentsDockArea))).toInt(&ok);
+    const int area = settings->value(group + QLatin1StringView(kAgentsDockArea)).toInt(&ok);
     if (!ok) {
         // 舊版把代理移到編輯器分頁後，面板仍開著，空的浮動窗卻藏起來了。
         // An older editor tab left Agents open but its empty floating dock hidden.
@@ -91,18 +93,16 @@ void restoreAgentDock(QMainWindow& window, const QString& project) {
         }
         return;
     }
-    if (area == Qt::NoDockWidgetArea) {
-        if (!dock->isFloating()) {
-            dock->setFloating(true);
-        }
-    } else if (area == Qt::LeftDockWidgetArea || area == Qt::RightDockWidgetArea ||
-               area == Qt::TopDockWidgetArea || area == Qt::BottomDockWidgetArea) {
-        if (dock->isFloating()) {
-            dock->setFloating(false);
-        }
-        if (window.dockWidgetArea(dock) != area) {
-            window.addDockWidget(static_cast<Qt::DockWidgetArea>(area), dock);
-        }
+    if (area != Qt::LeftDockWidgetArea && area != Qt::RightDockWidgetArea &&
+        area != Qt::TopDockWidgetArea && area != Qt::BottomDockWidgetArea) {
+        return;
+    }
+    if (window.dockWidgetArea(dock) != area) {
+        window.addDockWidget(static_cast<Qt::DockWidgetArea>(area), dock);
+    }
+    const bool floating = settings->value(group + QLatin1StringView(kAgentsFloating)).toBool();
+    if (dock->isFloating() != floating) {
+        dock->setFloating(floating);
     }
 }
 
@@ -418,16 +418,20 @@ void MainWindow::openAgentPanelAtStart() {
 }
 
 void MainWindow::rememberAgentPanel() const {
-    // 歡迎畫面、專注模式與放到最大時收起的，不是使用者關的 / What the welcome screen, a focus mode or a maximized tool hides was not closed by the user.
-    if (!agentPanelOffered_ || projectRoot_.isEmpty() || hidesChrome() || !layoutBeforeMaximize_.isEmpty() || (welcome_ != nullptr && welcome_->isVisible())) {
+    if (!agentPanelOffered_ || projectRoot_.isEmpty() || (welcome_ != nullptr && welcome_->isVisible())) {
         return;
     }
     auto* dock = agentDock(*this);
     const auto settings = openSettings();
-    settings->setValue(settings_keys::kAgentsOpen, dock && (!dock->widget() || dock->isOpen()));
+    // 專注模式與放到最大只會暫時收起工具，仍要記住新位置。
+    // Focus modes and maximized tools can hide a panel temporarily. Its position still matters.
+    if (!hidesChrome() && layoutBeforeMaximize_.isEmpty()) {
+        settings->setValue(settings_keys::kAgentsOpen, dock && (!dock->widget() || dock->isOpen()));
+    }
     if (dock) {
-        const auto area = dock->isFloating() ? Qt::NoDockWidgetArea : dockWidgetArea(dock);
-        settings->setValue(projectKey(projectRoot_, QLatin1StringView(kAgentsDockArea)), static_cast<int>(area));
+        const QString group = projectGroup(projectRoot_) + u'/';
+        settings->setValue(group + QLatin1StringView(kAgentsDockArea), static_cast<int>(dockWidgetArea(dock)));
+        settings->setValue(group + QLatin1StringView(kAgentsFloating), dock->isFloating());
     }
 }
 

@@ -676,8 +676,8 @@ setup. Agents in WSL come from `core/WslAgents`: one `sh` script per distributio
 an idle distribution go to rest. Their process numbers belong to Linux, so `ListedAgent::pid` stays 0; `WSLENV` carries the terminal's name in.
 `UsageRow::conversation` links a row to its cost; sub-agents count for the conversation that started them. The window opens with the first
 project unless `window/agentsOpen` says that it was closed.
-Each project saves the Agents dock area in `project-<hash>/agentsDockArea`. `Qt::NoDockWidgetArea`
-means the panel was floating. Another project may have saved the shared window layout last, so the
+Each project stores `agentsDockArea` and `agentsFloating` under `project-<hash>`. A floating panel
+keeps the side it will return to when docked. Another project may have saved the shared window layout last, so the
 project setting takes precedence when opening or switching projects. Qt still supplies the tab group
 and floating geometry. Older layouts use the shared position, except when an open editor tab left a
 hidden floating dock behind. Restoring the default layout bypasses the saved position.
