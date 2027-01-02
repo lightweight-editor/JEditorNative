@@ -350,6 +350,46 @@ private slots:
         QCOMPARE(removed.lost.last().name, QStringLiteral("test_A"));
     }
 
+    void classRedefinition_data() {
+        QTest::addColumn<QString>("replacement");
+        QTest::addColumn<bool>("replaces");
+        QTest::newRow("new methods") << QStringLiteral("class TestShop:\n    def test_receipt(self): pass\n") << true;
+        QTest::newRow("empty class") << QStringLiteral("class TestShop: pass\n") << true;
+        QTest::newRow("normalized name") << QStringLiteral("class TestＳhop( ) : pass\n") << true;
+        QTest::newRow("inherits earlier class") << QStringLiteral("class TestShop(TestShop): pass\n") << false;
+        QTest::newRow("conditional") << QStringLiteral("if enabled:\n    class TestShop: pass\n") << false;
+        QTest::newRow("other parent") << QStringLiteral("class TestNorth:\n    class TestShop: pass\n") << false;
+    }
+
+    void classRedefinition() {
+        QFETCH(QString, replacement);
+        QFETCH(bool, replaces);
+        const QString path = QStringLiteral("test_shop.py");
+        const QString original = QStringLiteral("class TestShop:\n    def test_fee(self): pass\n");
+        const QString unrelated = QStringLiteral("class TestOther:\n    def test_receipt(self): pass\n");
+        const auto before = original + unrelated;
+        const auto after = before + replacement;
+        const auto delta = je::testChanges(path, path, before, after, changesOf(before, after));
+        QCOMPARE(delta.lost.size(), replaces ? 1 : 0);
+        if (replaces) {
+            QCOMPARE(delta.lost.first().name, QStringLiteral("TestShop::test_fee"));
+            QCOMPARE(delta.lost.first().line, 1);
+            const auto restored = je::testChanges(path, path, after, before, changesOf(after, before));
+            QCOMPARE(restored.gained, QStringList{QStringLiteral("TestShop::test_fee")});
+        }
+    }
+
+    void replacingANestedClassLeavesItsSiblingsAlone() {
+        const QString path = QStringLiteral("test_regions.py");
+        const QString shop = QStringLiteral("    class TestShop:\n        class TestWeb:\n            def test_fee(self): pass\n");
+        const auto before = QStringLiteral("class TestNorth:\n") + shop + QStringLiteral("class TestSouth:\n") + shop;
+        const auto after = before + QStringLiteral("    class TestShop:\n        def test_receipt(self): pass\n");
+        const auto delta = je::testChanges(path, path, before, after, changesOf(before, after));
+        QCOMPARE(delta.lost.size(), 1);
+        QCOMPARE(delta.lost.first().name, QStringLiteral("TestSouth::TestShop::TestWeb::test_fee"));
+        QCOMPARE(delta.gained, QStringList{QStringLiteral("TestSouth::TestShop::test_receipt")});
+    }
+
     void classNamesFollowTheEnclosingBlocks() {
         const QString path = QStringLiteral("test_blocks.py");
         const QString before = QStringLiteral(
