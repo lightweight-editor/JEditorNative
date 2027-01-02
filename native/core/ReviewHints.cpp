@@ -600,14 +600,19 @@ TestChanges testChanges(const QString& oldPath, const QString& path, const QStri
 
 namespace {
 
-using TestCounts = QHash<QStringView, int>;
+struct TestCount {
+    int added = 0;
+    int matched = 0;
+};
+
+using TestCounts = QHash<QStringView, TestCount>;
 
 bool takeTest(TestCounts& counts, QStringView name) {
     auto it = counts.find(name);
     if (it == counts.end()) {
         return false;
     }
-    if (--it.value() == 0) {
+    if (++it->matched == it->added) {
         counts.erase(it);
     }
     return true;
@@ -636,19 +641,25 @@ void matchClassRenames(QList<TestChanges>& files, TestCounts& remaining) {
         if (file.lost.isEmpty() || file.gained.isEmpty()) {
             continue;
         }
-        QMultiHash<QStringView, QStringView> local;
+        QHash<QStringView, QList<std::pair<int, QStringView>>> local;
         for (const auto& name : std::as_const(file.gained)) {
-            if (remaining.contains(name)) {
-                local.insert(functionName(name), name);
+            const auto count = remaining.constFind(name);
+            if (count != remaining.cend()) {
+                local[functionName(name)].emplaceBack(count->matched, name);
             }
+        }
+        // 優先用還沒配對的名稱，讓已搬移的同名方法能留給其他檔案。完整名稱打破平手。
+        // Leave names already used for moves available to other files. Break ties by full name.
+        for (auto& choices : local) {
+            std::sort(choices.rbegin(), choices.rend());
         }
         for (bool nested : {false, true}) {
             file.lost.removeIf([&](const TestChanges::Lost& test) {
                 if (test.insideFunction != nested) {
                     return false;
                 }
-                const auto match = local.take(functionName(test.name));
-                return !match.isEmpty() && takeTest(remaining, match);
+                auto choices = local.find(functionName(test.name));
+                return choices != local.end() && !choices->isEmpty() && takeTest(remaining, choices->takeLast().second);
             });
         }
     }
@@ -669,7 +680,7 @@ TestCounts unmatchedFunctions(QList<TestChanges>& files) {
     remaining.reserve(additions);
     for (const auto& file : std::as_const(files)) {
         for (const auto& name : file.gained) {
-            ++remaining[changedFiles == 1 ? functionName(name) : QStringView(name)];
+            ++remaining[changedFiles == 1 ? functionName(name) : QStringView(name)].added;
         }
     }
     if (changedFiles == 1 || remaining.isEmpty()) {
@@ -679,7 +690,7 @@ TestCounts unmatchedFunctions(QList<TestChanges>& files) {
     matchClassRenames(files, remaining);
     TestCounts functions;
     for (auto it = remaining.cbegin(); it != remaining.cend(); ++it) {
-        functions[functionName(it.key())] += it.value();
+        functions[functionName(it.key())].added += it->added - it->matched;
     }
     return functions;
 }

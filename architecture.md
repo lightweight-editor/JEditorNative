@@ -861,6 +861,8 @@ their nested methods. A conditional declaration or a subclass can leave earlier 
 Within a file, the full path distinguishes methods with the same name. Each file contributes unmatched
 qualified names to the review. `lostTestHints` matches exact names across all files first. Among the remaining
 tests with the same function name, a class rename in the same file takes priority over a move to another file.
+If several local names fit, Review prefers the one used for the fewest moves so far. It breaks ties by full
+name so that reordering the new declarations cannot change which file gets a warning.
 Each added test cancels at most one removal. Warnings stay in source order within each file.
 The scanner reads ASCII identifiers directly. On the first non-ASCII character, it checks the entire name
 against Unicode identifier rules and applies [Python’s NFKC normalization](https://docs.python.org/3/reference/lexical_analysis.html#non-ascii-characters-in-names).
