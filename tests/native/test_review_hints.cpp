@@ -467,6 +467,20 @@ private slots:
         QCOMPARE(delta.lost.front().name, QStringLiteral("test_a·b"));
     }
 
+    void keepDigitsAndUnicodeInPythonIdentifiers() {
+        const QString path = QStringLiteral("test_prices.py");
+        const QString text = QStringLiteral("class\tTestV2:\n"
+                                            "    def test1(self): pass\n"
+                                            "    async  def\ttest2_Ａ(self): pass\n"
+                                            "    def ｔest3(self): pass\n"
+                                            "    def _test4(self): pass\n"
+                                            "def test5_0(): pass\n");
+        const auto delta = je::testChanges(path, path, {}, text, changesOf({}, text));
+        const QStringList expected{QStringLiteral("TestV2::test1"), QStringLiteral("TestV2::test2_A"),
+                                   QStringLiteral("TestV2::test3"), QStringLiteral("test5_0")};
+        QCOMPARE(delta.gained, expected);
+    }
+
     void continuedTestDeclarations_data() {
         QTest::addColumn<QString>("before");
         QTest::addColumn<QString>("after");

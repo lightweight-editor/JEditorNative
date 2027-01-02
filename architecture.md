@@ -862,7 +862,8 @@ Within a file, the full path distinguishes methods with the same name. Each file
 qualified names to the review. `lostTestHints` matches exact names across all files first. Among the remaining
 tests with the same function name, a class rename in the same file takes priority over a move to another file.
 Each added test cancels at most one removal. Warnings stay in source order within each file.
-The scanner compares class and function names using [Python’s NFKC normalization](https://docs.python.org/3/reference/lexical_analysis.html#non-ascii-characters-in-names).
+The scanner reads ASCII identifiers directly. On the first non-ASCII character, it checks the entire name
+against Unicode identifier rules and applies [Python’s NFKC normalization](https://docs.python.org/3/reference/lexical_analysis.html#non-ascii-characters-in-names).
 When a file defines the same qualified name more than once, only its last declaration counts. A repeated
 definition cannot take the place of a removed method in another class.
 When a string surrounds an unchanged definition, the removal hint uses the line offset after the preceding hunk.

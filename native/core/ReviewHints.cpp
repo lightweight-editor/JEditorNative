@@ -320,7 +320,6 @@ public:
     PythonScanner(QStringView text, bool testFile) : rest_(text), testFile_(testFile) {}
 
     QList<FoundTest> tests(QHash<int, QString>* localTests = nullptr) {
-        static const QRegularExpression definition(QStringLiteral(R"(^(?:async\s+)?(def|class)\s+([_\p{XID_Start}]\p{XID_Continue}*))"));
         TestInventory inventory;
         qsizetype functionIndent = -1;
         for (; !rest_.isEmpty(); ++line_) {
@@ -344,23 +343,21 @@ public:
             }
             const QString continued = joined_ ? continuedDeclaration(code) : QString();
             const QStringView header = joined_ ? QStringView(continued) : code;
-            const auto found = definition.matchView(header);
-            if (!found.hasMatch()) {
+            const auto found = declaration(header);
+            if (!found) {
                 continue;
             }
-            const bool isClass = found.capturedView(1) == u"class";
-            const QString name = declarationName(found.capturedView(2), isClass);
-            const bool isTest = !isClass && name.startsWith(u"test");
+            const bool isTest = !found->isClass && found->name.startsWith(u"test");
             if (local) {
                 if (isTest) {
-                    localTests->insert(line_, name);
+                    localTests->insert(line_, found->name);
                 }
-            } else if (isClass) {
-                inventory.enterClass(indent, name, header.sliced(found.capturedEnd(2)));
+            } else if (found->isClass) {
+                inventory.enterClass(indent, found->name, found->suffix);
             } else {
                 functionIndent = indent;
                 if (isTest) {
-                    inventory.add(name, line_);
+                    inventory.add(found->name, line_);
                 }
             }
         }
@@ -390,13 +387,48 @@ public:
     }
 
 private:
-    static QString declarationName(QStringView spelling, bool isClass) {
-        constexpr char16_t kLastAscii = 0x7f;
-        const bool ascii = std::all_of(spelling.begin(), spelling.end(), [](QChar ch) { return ch.unicode() <= kLastAscii; });
-        if (!isClass && ascii && !spelling.startsWith(u"test")) {
-            return {};
+    struct Declaration {
+        bool isClass;
+        QString name;
+        QStringView suffix;
+    };
+
+    static bool takeKeyword(QStringView& header, QStringView word) {
+        if (header.size() <= word.size() || !header.startsWith(word) || !header.at(word.size()).isSpace()) {
+            return false;
         }
-        return ascii ? spelling.toString() : spelling.toString().normalized(QString::NormalizationForm_KC);
+        header = header.sliced(word.size()).trimmed();
+        return true;
+    }
+
+    static std::optional<Declaration> declaration(QStringView header) {
+        const bool isAsync = takeKeyword(header, u"async");
+        const bool isClass = !isAsync && takeKeyword(header, u"class");
+        if (!isClass && !takeKeyword(header, u"def")) {
+            return std::nullopt;
+        }
+        constexpr char16_t kLastAscii = 0x7f;
+        qsizetype length = 0;
+        for (const QChar ch : header) {
+            if (ch.unicode() > kLastAscii) {
+                static const QRegularExpression identifier(QStringLiteral(R"(^[_\p{XID_Start}]\p{XID_Continue}*)"));
+                const auto spelling = identifier.matchView(header).capturedView();
+                if (spelling.isEmpty()) {
+                    return std::nullopt;
+                }
+                return Declaration{isClass, spelling.toString().normalized(QString::NormalizationForm_KC), header.sliced(spelling.size())};
+            }
+            if (ch != u'_' && !ch.isLetter() && (length == 0 || !ch.isDigit())) {
+                break;
+            }
+            ++length;
+        }
+        if (length == 0) {
+            return std::nullopt;
+        }
+        const auto spelling = header.first(length);
+        const QString name = isClass || spelling.startsWith(u"test") ? spelling.toString() : QString();
+        return Declaration{isClass, name, header.sliced(length)};
     }
 
     // 只往前看，讓掃描器照常逐行追蹤縮排、引號和行號。
