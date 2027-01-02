@@ -306,6 +306,7 @@ private slots:
             auto* dock = window.findChild<QDockWidget*>("AgentsDock");
             QVERIFY(dock && dock->isFloating() && !dock->isVisible());
             window.showMinimized();
+            QCoreApplication::processEvents();
             QVERIFY(!dock->isVisible());
             window.showNormal();
             QTRY_VERIFY(dock->isVisible());
