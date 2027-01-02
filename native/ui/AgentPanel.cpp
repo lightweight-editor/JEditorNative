@@ -18,6 +18,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QResizeEvent>
 #include <QScrollArea>
 #include <QSplitter>
 #include <QTabWidget>
@@ -37,6 +38,25 @@ constexpr int kAgentsHeight = 280;
 constexpr int kTwoColumnWidth = 640;
 constexpr int kIdRole = Qt::UserRole;
 
+// 分隔器只讀取最小尺寸，須把摘要與價格說明在目前欄寬的換行高度算進去。
+// The splitter uses the minimum size. Include wrapped totals and price notes at the current width.
+class UsageColumn final : public QWidget {
+public:
+    QSize minimumSizeHint() const override {
+        auto size = QWidget::minimumSizeHint();
+        size.setHeight(qMax(size.height(), layout()->minimumHeightForWidth(width())));
+        return size;
+    }
+
+protected:
+    void resizeEvent(QResizeEvent* event) override {
+        QWidget::resizeEvent(event);
+        if (event->oldSize().width() != width()) {
+            updateGeometry();
+        }
+    }
+};
+
 // 側邊停駐時上下排列。下方停駐時讓代理和用量並排，空間再小也能捲到每個控制項。
 // Stack the sections in a sidebar. In a shallow dock, put usage beside the agents and keep every control reachable.
 class AgentSections final : public QScrollArea {
@@ -46,11 +66,12 @@ public:
         setFrameShape(QFrame::NoFrame);
         setWidgetResizable(true);
         auto* body = new QWidget;
+        body->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         stack_ = new QVBoxLayout(body);
         stack_->setContentsMargins(0, 0, 0, 0);
         stack_->addWidget(limits_);
         stack_->addWidget(parts_, 1);
-        auto* lower = new QWidget;
+        auto* lower = new UsageColumn;
         usage_ = new QVBoxLayout(lower);
         usage_->setContentsMargins(toolBarMargins());
         usage_->addWidget(usage, 1);
@@ -79,10 +100,6 @@ protected:
             (columns ? usage_ : stack_)->insertWidget(0, limits_);
             limits_->setVisible(!hidden);
         }
-        // 窄欄的摘要與價格說明會換行，保留兩個清單需要的高度。
-        // Let controls shrink to the sidebar width and leave room for both lists when labels wrap.
-        const bool narrow = !columns && width() < widget()->minimumSizeHint().width();
-        widget()->setSizePolicy(QSizePolicy::Ignored, narrow ? QSizePolicy::Minimum : QSizePolicy::Preferred);
         QScrollArea::resizeEvent(event);
     }
 
