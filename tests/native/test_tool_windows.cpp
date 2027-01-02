@@ -417,6 +417,41 @@ private slots:
         reopened.show();
         auto* dock = reopened.findChild<QDockWidget*>("AgentsDock");
         QVERIFY(dock && dock->isVisible() && dock->isFloating());
+        auto* redock = dock->findChild<QToolButton*>("floatTool");
+        QVERIFY(redock);
+        redock->click();
+        QVERIFY(!dock->isFloating());
+        QCOMPARE(reopened.dockWidgetArea(dock), Qt::RightDockWidgetArea);
+    }
+
+    void maximizingAToolKeepsTheNewAgentsDockPosition() {
+        {
+            je::MainWindow window;
+            window.startWith(project_.path());
+            window.show();
+            auto* dock = window.findChild<QDockWidget*>("AgentsDock");
+            QVERIFY(dock);
+            dock->setFloating(true);
+            QVERIFY(window.close());
+        }
+        {
+            je::MainWindow window;
+            window.startWith(project_.path());
+            window.show();
+            auto* dock = window.findChild<QDockWidget*>("AgentsDock");
+            QVERIFY(dock && dock->isFloating());
+            dock->setFloating(false);
+            window.addDockWidget(Qt::BottomDockWidgetArea, dock);
+            QVERIFY(triggerCommand(window, "Maximize Tool Window"));
+            QVERIFY(!dock->isFloating());
+            QVERIFY(window.close());
+        }
+        je::MainWindow reopened;
+        reopened.startWith(project_.path());
+        reopened.show();
+        auto* dock = reopened.findChild<QDockWidget*>("AgentsDock");
+        QVERIFY(dock && dock->isVisible() && !dock->isFloating());
+        QCOMPARE(reopened.dockWidgetArea(dock), Qt::BottomDockWidgetArea);
     }
 
     void aLayoutResetReopensClosedAgentsOnTheDefaultSide() {
