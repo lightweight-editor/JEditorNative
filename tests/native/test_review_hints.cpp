@@ -87,6 +87,39 @@ private slots:
         QTEST(kinds, "kinds");
     }
 
+    void packageDependencyChanges_data() {
+        QTest::addColumn<QString>("before");
+        QTest::addColumn<QString>("after");
+        QTest::addColumn<int>("line");
+        QTest::newRow("compact manifest") << R"({"dependencies":{"a":"1"}})" << R"({"dependencies":{"a":"2"}})" << 0;
+        QTest::newRow("after the closing brace") << "{\n \"dependencies\": {\"a\":\"1\"},\n \"version\":\"1\"\n}"
+                                                << "{\n \"dependencies\": {\"a\":\"1\"},\n \"version\":\"2\"\n}" << -1;
+        QTest::newRow("same line as a version") << R"({"version":"1","dependencies":{"a":"1"}})"
+                                                << R"({"version":"2","dependencies":{"a":"1"}})" << -1;
+        QTest::newRow("nested metadata") << "{\n \"metadata\": {\n  \"dependencies\": {\"a\":\"1\"}\n }\n}"
+                                         << "{\n \"metadata\": {\n  \"dependencies\": {\"a\":\"2\"}\n }\n}" << -1;
+        QTest::newRow("format only") << R"({"devDependencies":{"a":"1","b":"2"}})"
+                                     << "{\n \"devDependencies\": {\n  \"b\":\"2\",\n  \"a\":\"1\"\n }\n}" << -1;
+        QTest::newRow("remove a group") << "{\n \"name\":\"app\",\n \"peerDependencies\": {\"a\":\"1\"}\n}"
+                                        << "{\n \"name\":\"app\"\n}" << 1;
+        QTest::newRow("two edits in a hunk") << "{\n \"name\":\"app\",\n \"optionalDependencies\": {\"a\":\"1\"}\n}"
+                                             << "{\n \"name\":\"lib\",\n \"optionalDependencies\": {\"a\":\"2\"}\n}" << 2;
+        QTest::newRow("bundled array") << "{\n \"bundledDependencies\": [\n  \"a\"\n ]\n}"
+                                       << "{\n \"bundledDependencies\": [\n  \"b\"\n ]\n}" << 2;
+    }
+
+    void packageDependencyChanges() {
+        QFETCH(QString, before);
+        QFETCH(QString, after);
+        QFETCH(int, line);
+        const auto hints = textHints("web/package.json", before, after);
+        QCOMPARE(hints.size(), line < 0 ? 0 : 1);
+        if (line >= 0) {
+            QCOMPARE(hints.first().kind, Kind::Dependencies);
+            QCOMPARE(hints.first().line, line);
+        }
+    }
+
     void testsThatAreNewlySkipped_data() {
         QTest::addColumn<QString>("line");
         QTest::addColumn<bool>("skips");
