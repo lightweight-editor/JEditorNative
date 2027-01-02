@@ -467,6 +467,43 @@ private slots:
         QCOMPARE(delta.lost.front().name, QStringLiteral("test_a·b"));
     }
 
+    void continuedTestDeclarations_data() {
+        QTest::addColumn<QString>("before");
+        QTest::addColumn<QString>("after");
+        QTest::newRow("def") << QStringLiteral("def test_fee(): pass\n") << QStringLiteral("def \\\n    test_fee(): pass\n");
+        QTest::newRow("async and def") << QStringLiteral("async def test_fee(): pass\n")
+                                       << QStringLiteral("async\\\ndef\\\ntest_fee(): pass\n");
+        QTest::newRow("class") << QStringLiteral("class TestNorth:\n    def test_fee(self): pass\n")
+                               << QStringLiteral("class \\\r\n    TestNorth:\r\n    def test_fee(self): pass\r\n");
+        QTest::newRow("helper") << QStringLiteral("def helper():\n    def test_local(): pass\n")
+                                << QStringLiteral("def \\\n    helper():\n    def test_local(): pass\n");
+    }
+
+    void continuedTestDeclarations() {
+        QFETCH(QString, before);
+        QFETCH(QString, after);
+        const QString path = QStringLiteral("test_shop.py");
+        const auto delta = je::testChanges(path, path, before, after, changesOf(before, after));
+        QVERIFY(delta.lost.isEmpty());
+        QVERIFY(delta.gained.isEmpty());
+    }
+
+    void continuedMethodsKeepTheirOriginalLineAndScope() {
+        const QString path = QStringLiteral("test_shop.py");
+        const QString header = QStringLiteral("class TestShop:\n    def helper(self):\n        pass\n");
+        const QString method = QStringLiteral("async \\\n        def \\\n        test_fee(self): pass\n");
+        const QString tail = QStringLiteral("    def test_receipt(self): pass\n");
+        const auto before = header + QStringLiteral("    ") + method + tail;
+        const auto after = header + QStringLiteral("        ") + method;
+        const auto delta = je::testChanges(path, path, before, after, changesOf(before, after));
+        QCOMPARE(delta.lost.size(), 2);
+        QCOMPARE(delta.lost.first().name, QStringLiteral("TestShop::test_fee"));
+        QCOMPARE(delta.lost.first().line, 3);
+        QVERIFY(delta.lost.first().insideFunction);
+        QCOMPARE(delta.lost.last().name, QStringLiteral("TestShop::test_receipt"));
+        QVERIFY(!delta.lost.last().insideFunction);
+    }
+
     void indentingATestIntoAnotherTestRemovesIt() {
         const QString path = QStringLiteral("test_shipping.py");
         const QString first = QStringLiteral("def test_小額():\n    assert shipping(49) == 5\n\n\n");
