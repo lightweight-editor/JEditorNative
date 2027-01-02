@@ -1106,7 +1106,8 @@ the requested open state when saving a session so that hiding the editor in the 
 A tool created after startup calls `restoreDockWidget` when first opened. Without a saved position, it
 joins a tab group on its default side. `core/ToolWindowLayout` defines stripe order, side and pinning.
 The stripe menu saves overrides under `window/toolWindows`. Moving a panel into an editor tab hides its
-dock and keeps the live widget. `takeBack` returns it to the same dock. `ToolDock` and `IslandFrame` paint
+dock and keeps the live widget. A floating dock returns to its slot before Qt saves the empty dock.
+`takeBack` returns the panel to that dock. `ToolDock` and `IslandFrame` paint
 the rounded panels. `TabPageRow` puts the find bar between a tab row and its pages and follows the active split group.
 
 **Plugin discovery.** After QApplication starts, a worker builds the registries, translated labels and

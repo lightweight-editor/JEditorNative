@@ -135,6 +135,11 @@ void MainWindow::liftToolTab(QWidget* page) {
     }
     // 搬移原本的元件，終端機、偵錯工作與目前選取都保留 / Move the live widget, keeping its terminal, debug sessions and selection.
     home->hide();
+    // Qt 連空的停駐窗也會存進版面。面板已回到主視窗，重開時也應留在裡面。
+    // Qt saves even an empty dock. Keep the panel inside the main window when it reopens.
+    if (home->isFloating()) {
+        home->setFloating(false);
+    }
     home->setWidget(nullptr);
     home->toggleViewAction()->setEnabled(false);
     tabs_->setCurrentIndex(tabs_->addTab(page, home->windowIcon(), home->windowTitle()));
