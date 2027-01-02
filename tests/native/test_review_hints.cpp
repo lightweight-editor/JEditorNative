@@ -326,6 +326,29 @@ private slots:
         QVERIFY(je::lostTestHints(delta.lost, restored.gained).isEmpty());
     }
 
+    void repeatedDeclarationsDoNotReplaceAnotherTest() {
+        const QString path = QStringLiteral("test_stores.py");
+        const QString first = QStringLiteral("class TestFirst:\n    def test_fee(self): pass\n");
+        const QString second = QStringLiteral("class TestSecond:\n    def test_fee(self): pass\n");
+        const QString before = first + second;
+        const QString after = second + QStringLiteral("    def test_fee(self): pass\n");
+        const auto delta = je::testChanges(path, path, before, after, changesOf(before, after));
+        QCOMPARE(delta.lost.size(), 1);
+        QCOMPARE(delta.lost.first().name, QStringLiteral("TestFirst::test_fee"));
+        QVERIFY(delta.gained.isEmpty());
+    }
+
+    void countOnlyTheLastDefinitionOfEachPythonName() {
+        const QString path = QStringLiteral("test_prices.py");
+        const QString text = QStringLiteral("def test_Ａ(): pass\ndef test_B(): pass\nasync def test_A(): pass\n");
+        const auto added = je::testChanges(path, path, {}, text, changesOf({}, text));
+        QCOMPARE(added.gained.size(), 2);
+        const auto removed = je::testChanges(path, path, text, {}, changesOf(text, {}));
+        QCOMPARE(removed.lost.size(), 2);
+        QCOMPARE(removed.lost.first().name, QStringLiteral("test_B"));
+        QCOMPARE(removed.lost.last().name, QStringLiteral("test_A"));
+    }
+
     void classNamesFollowTheEnclosingBlocks() {
         const QString path = QStringLiteral("test_blocks.py");
         const QString before = QStringLiteral(
