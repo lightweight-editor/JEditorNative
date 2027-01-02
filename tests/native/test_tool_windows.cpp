@@ -457,11 +457,22 @@ private slots:
         QVERIFY(!dock->isFloating() && dock->isVisible());
     }
 
+    void agentsMovedIntoAnEditorTabDoNotReopenAsASeparateWindow_data() {
+        QTest::addColumn<bool>("maximized");
+        QTest::newRow("normal") << false;
+        QTest::newRow("maximized") << true;
+    }
+
     void agentsMovedIntoAnEditorTabDoNotReopenAsASeparateWindow() {
+        QFETCH(bool, maximized);
         {
             je::MainWindow window;
             window.startWith(project_.path());
             window.show();
+            if (maximized) {
+                window.showMaximized();
+                QCoreApplication::processEvents();
+            }
             auto* dock = window.findChild<QDockWidget*>("AgentsDock");
             auto* tabs = window.findChild<QTabWidget*>("EditorTabs");
             QVERIFY(dock && tabs);
@@ -476,9 +487,36 @@ private slots:
         je::MainWindow reopened;
         reopened.startWith(project_.path());
         reopened.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&reopened));
         auto* dock = reopened.findChild<QDockWidget*>("AgentsDock");
         QVERIFY(dock && dock->isVisible());
         QVERIFY(!dock->isFloating());
+        QCOMPARE(reopened.dockWidgetArea(dock), Qt::RightDockWidgetArea);
+    }
+
+    void aMaximizedLayoutFromAnotherProjectKeepsAgentsOnTheChosenSide() {
+        QTemporaryDir other;
+        QVERIFY(other.isValid());
+        {
+            je::MainWindow window;
+            window.startWith(project_.path());
+            window.show();
+            auto* dock = window.findChild<QDockWidget*>("AgentsDock");
+            QVERIFY(dock);
+            QCOMPARE(window.dockWidgetArea(dock), Qt::RightDockWidgetArea);
+            window.openProject(other.path());
+            window.addDockWidget(Qt::LeftDockWidgetArea, dock);
+            window.showMaximized();
+            QCoreApplication::processEvents();
+            QCOMPARE(window.dockWidgetArea(dock), Qt::LeftDockWidgetArea);
+            QVERIFY(window.close());
+        }
+        je::MainWindow reopened;
+        reopened.startWith(project_.path());
+        reopened.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&reopened));
+        auto* dock = reopened.findChild<QDockWidget*>("AgentsDock");
+        QVERIFY(dock && dock->isVisible() && !dock->isFloating());
         QCOMPARE(reopened.dockWidgetArea(dock), Qt::RightDockWidgetArea);
     }
 
