@@ -239,6 +239,33 @@ private slots:
         QVERIFY(!encodeWorkflow(*plan).contains("original-invocation"));
     }
 
+    void selectingAWholeSkillKeepsToolsOutOfTheHandoff() {
+        const auto skill = inspectWorkflowSource("## Tools\n### Files\n- List folders\n## Review\n- Check headings\n",
+                                                 WorkflowSourceKind::Auto, "SKILL.md");
+        QVERIFY2(skill.error.isEmpty(), qPrintable(skill.error));
+        workflowUi::Rows rows;
+        rows.append({skill});
+        QList<int> all;
+        for (int i = 0; i < rows.rowCount(); ++i) all.append(i);
+        rows.checkRows(all, true);
+        auto selection = rows.selections();
+        QCOMPARE(selection.choices.size(), 1);
+        auto& choice = selection.choices.first();
+        choice.use = WorkflowChoice::Criterion;
+        choice.destination = "review";
+        selection.reviewed = true;
+
+        const auto input = decodeWorkflow(example("review.workflow.json"));
+        QVERIFY(input.plan);
+        const auto draft = composeWorkflow(*input.plan, {skill}, selection);
+        QVERIFY2(draft.error.isEmpty(), qPrintable(draft.error));
+        const auto* handoff = draft.plan.steps.first().handoff();
+        QVERIFY(handoff);
+        QCOMPARE(handoff->criteria.size(), 2);
+        QCOMPARE(handoff->criteria.last().text, "Check headings");
+        QCOMPARE(draft.notes.sources.first().lines, QList<int>{5});
+    }
+
     void addInstructionToExistingStep() {
         const auto input = decodeWorkflow(example("review.workflow.json"));
         QVERIFY(input.plan);
