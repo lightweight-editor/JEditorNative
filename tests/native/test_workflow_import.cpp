@@ -155,6 +155,21 @@ private slots:
         QCOMPARE(skill.rows.last().group, "Review");
     }
 
+    void skillFencesPreserveSourceLineNumbers() {
+        const auto skill = inspectWorkflowSource("---\r\nname: example\r\n---\r\n\r\n# Review\r\n~~~~text\r\n"
+                                                 "~~~\r\n## Tools\r\n~~~~ with text\r\n- Example\r\n"
+                                                 "    ~~~~\r\n- Still an example\r\n~~~~~\r\n\r\n- Check output",
+                                                 Type::Auto, "SKILL.md");
+        QVERIFY2(skill.error.isEmpty(), qPrintable(skill.error));
+        QCOMPARE(skill.rows.size(), 3);
+        QCOMPARE(skill.rows[1].kind, Row::Reference);
+        QCOMPARE(skill.rows[1].line, 6);
+        QCOMPARE(skill.rows.last().kind, Row::Instruction);
+        QCOMPARE(skill.rows.last().group, "Review");
+        QCOMPARE(skill.rows.last().title, "Check output");
+        QCOMPARE(skill.rows.last().line, 15);
+    }
+
     void portableAndBranches() {
         const auto refund = example("refund.workflow.yaml");
         QVERIFY2(refund.plan, qPrintable(refund.error));

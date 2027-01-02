@@ -8,7 +8,10 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QRegularExpression>
+#include <QStringTokenizer>
 #include <QXmlStreamReader>
+
+#include <algorithm>
 
 namespace je {
 namespace {
@@ -48,8 +51,9 @@ public:
     explicit Instructions(WorkflowSource& input) : input_(input), guidance_(input.kind == Type::Instructions) {}
 
     void read() {
-        const auto lines = input_.original.split(u'\n');
-        for (const auto& line : lines) {
+        // 保留空行的行號，不另建整份文件的行清單。
+        // Count blank lines without allocating a second copy of the document as a list of strings.
+        for (const QStringView line : QStringView(input_.original).tokenize(u'\n')) {
             ++line_;
             const auto text = line.trimmed();
             if (text.isEmpty()) continue;
@@ -90,40 +94,45 @@ private:
         return line.size() >= kCodeIndent;
     }
 
-    bool special(const QString& text) {
-        if (line_ == 1 && text == "---") {
+    bool special(QStringView text) {
+        if (line_ == 1 && text == u"---") {
             front_ = true;
             reference(tr("Front matter stays in the source."));
             return true;
         }
         if (front_) {
-            if (text == "---" || text == "...") front_ = false;
+            if (text == u"---" || text == u"...") front_ = false;
             return true;
         }
         if (!fence_.isEmpty()) {
-            if (text.startsWith(fence_) && text.sliced(fence_.size()).remove(fence_.front()).isEmpty()) fence_.clear();
+            const auto isMarker = [mark = fence_.front()](QChar ch) { return ch == mark; };
+            if (text.size() >= fence_.size() && std::all_of(text.begin(), text.end(), isMarker)) {
+                fence_.clear();
+            }
             return true;
         }
+        if (text.front() != u'`' && text.front() != u'~') return false;
         static const QRegularExpression fence(QStringLiteral(R"(^(\x60{3,}|~{3,}))"));
-        const auto match = fence.match(text);
+        const auto match = fence.matchView(text);
         if (!match.hasMatch()) return false;
         fence_ = match.captured(1);
         reference(tr("Code blocks stay in the source."));
         return true;
     }
 
-    bool link(const QString& text) const {
+    bool link(QStringView text) const {
         static const QRegularExpression links(QStringLiteral(R"((?:\]\s*[(\[]|^\[[^]]+\]:|https?://|<[^>]+>))"),
                                               QRegularExpression::CaseInsensitiveOption);
         return text.contains(links);
     }
 
-    bool heading(const QString& text) {
+    bool heading(QStringView text) {
+        if (!text.startsWith(u'#')) return false;
         static const QRegularExpression header(QStringLiteral(R"(^(#{1,6})\s+(.+))"));
-        const auto match = header.match(text);
+        const auto match = header.matchView(text);
         if (!match.hasMatch()) return false;
         const auto level = match.capturedLength(1);
-        group_ = match.captured(2).trimmed();
+        group_ = match.capturedView(2).trimmed().toString();
         static const QRegularExpression tools(QStringLiteral(R"(^(?:(?:allowed[- ]|available )?tools?\b|工具|可用工具|ツール))"),
                                               QRegularExpression::CaseInsensitiveOption);
         // 保留最外層工具章節的層級，直到遇到同層或更高的標題。
@@ -136,14 +145,14 @@ private:
         return true;
     }
 
-    void instruction(const QString& text) {
+    void instruction(QStringView text) {
         static const QRegularExpression list(QStringLiteral(R"(^(?:[-+*] +(?:\[[ xX]\] +)?|[0-9]+[.)] +)(.+))"));
-        const auto match = list.match(text);
+        const auto match = list.matchView(text);
         if (!match.hasMatch() && !guidance_) {
             reference(tr("Prose outside a list stays in the source."));
             return;
         }
-        const auto title = match.hasMatch() ? match.captured(1).trimmed() : text;
+        const auto title = (match.hasMatch() ? match.capturedView(1).trimmed() : text).toString();
         WorkflowCandidate row{guidance_ ? Row::Instruction : Row::Manual, line_, {}, group_, title};
         const auto key = workflow::ruleKey(title);
         if (seen_.contains(key)) row.reason = tr("Possible duplicate or conflicting instruction. Compare the wording.");
