@@ -45,21 +45,11 @@ bool isPackageList(const QString& path) {
     return lists.match(path).hasMatch();
 }
 
-/// 這一行屬於哪個設定，例如 project.dependencies；往上找到最近的名稱與區段
-/// The setting a line belongs to, such as project.dependencies: the nearest name and section above it.
-QString settingAt(const QStringList& lines, int line) {
-    static const QRegularExpression section(QStringLiteral(R"(^\s*\[+([^\]]+)\]+\s*(#.*)?$)"));
-    static const QRegularExpression name(QStringLiteral(R"(^([A-Za-z0-9_.-]+)\s*=)"));
-    QString key;
-    for (int i = std::min<int>(line, static_cast<int>(lines.size()) - 1); i >= 0; --i) {
-        if (const auto found = section.match(lines.at(i)); found.hasMatch()) {
-            return found.captured(1).trimmed() + u'.' + key;
-        }
-        if (const auto found = name.match(lines.at(i)); key.isEmpty() && found.hasMatch()) {
-            key = found.captured(1);
-        }
-    }
-    return key;
+QStringView takeLine(QStringView& rest) {
+    const qsizetype end = rest.indexOf(u'\n');
+    const QStringView line = end < 0 ? rest : rest.first(end);
+    rest = end < 0 ? QStringView{} : rest.sliced(end + 1);
+    return line;
 }
 
 struct PackageField {
@@ -124,22 +114,64 @@ std::optional<int> packageDependencyLine(const QString& before, const QString& a
     return std::nullopt;
 }
 
-bool isDependencySetting(const QStringList& lines, int line) {
-    static const QRegularExpression settings = pattern(R"(^project\.(dependencies|requires-python)$|^(project\.optional-dependencies|dependency-groups|build-system)\.|^tool\.(poetry|pdm|uv|hatch)\b.*(dependencies|sources|index)|(install|extras|python)_requires$|^options\.extras_require\.)");
-    return settings.match(settingAt(lines, line)).hasMatch();
-}
+class DependencySettings {
+public:
+    DependencySettings(QStringView text, bool setup) : rest_(text), setup_(setup) {}
 
-std::optional<int> firstDependencyLine(const QStringList& before, const QStringList& after, const QList<DiffHunk>& changes) {
-    for (const DiffHunk& change : changes) {
-        for (int i = 0; i < change.currentCount; ++i) {
-            if (!after.value(change.currentStart + i).trimmed().isEmpty() && isDependencySetting(after, change.currentStart + i)) {
-                return change.currentStart + i;
+    std::optional<int> firstChangedLine(int start, int count) {
+        while (line_ < start + count && !rest_.isEmpty()) {
+            const int number = line_++;
+            if (isDependency(takeLine(rest_)) && number >= start) {
+                return number;
             }
         }
-        for (int i = 0; i < change.baseCount; ++i) {
-            if (!before.value(change.baseStart + i).trimmed().isEmpty() && isDependencySetting(before, change.baseStart + i)) {
-                return change.currentStart;
-            }
+        return std::nullopt;
+    }
+
+private:
+    bool isDependency(QStringView line) {
+        static const QRegularExpression section(QStringLiteral(R"(^\[+([^\]]+)\]+\s*([#;].*)?$)"));
+        static const QRegularExpression name(QStringLiteral(R"(^(['"]?)([A-Za-z0-9_.-]+)\1\s*[:=])"));
+        static const QRegularExpression settings = pattern(R"(^project\.(dependencies|requires-python)$|^(project\.optional-dependencies|dependency-groups|build-system)\.|^tool\.(poetry|pdm|uv|hatch)\b.*(dependencies|sources|index)|(install|extras|python)_requires$|^options\.extras_require\.)");
+        const QStringView text = line.trimmed();
+        if (text.isEmpty() || text.startsWith(u'#') || (setup_ && text.startsWith(u';'))) {
+            return false;
+        }
+        const qsizetype indent = text.data() - line.data();
+        if (setup_ && optionIndent_ >= 0 && indent > optionIndent_) {
+            return dependency_;
+        }
+        if (const auto header = section.matchView(text); header.hasMatch()) {
+            prefix_ = header.captured(1).trimmed() + u'.';
+            optionIndent_ = -1;
+            dependency_ = settings.match(prefix_).hasMatch();
+        } else if (const auto key = name.matchView(text); key.hasMatch()) {
+            optionIndent_ = indent;
+            dependency_ = settings.match(prefix_ + key.captured(2)).hasMatch();
+        }
+        return dependency_;
+    }
+
+    QStringView rest_;
+    bool setup_;
+    int line_ = 0;
+    QString prefix_;
+    qsizetype optionIndent_ = -1;
+    bool dependency_ = false;
+};
+
+std::optional<int> firstDependencyLine(const QString& file, const QString& before, const QString& after, const QList<DiffHunk>& changes) {
+    if (file == u"package.json") {
+        return packageDependencyLine(before, after, changes);
+    }
+    DependencySettings old(before, file == u"setup.cfg");
+    DependencySettings current(after, file == u"setup.cfg");
+    for (const DiffHunk& change : changes) {
+        if (const auto line = current.firstChangedLine(change.currentStart, change.currentCount)) {
+            return line;
+        }
+        if (old.firstChangedLine(change.baseStart, change.baseCount)) {
+            return change.currentStart;
         }
     }
     return std::nullopt;
@@ -213,7 +245,7 @@ public:
         QString prefix;
         qsizetype functionIndent = -1;
         for (; !rest_.isEmpty(); ++line_) {
-            const QStringView line = takeLine();
+            const QStringView line = takeLine(rest_);
             const QStringView code = statementStart(line);
             if (code.isEmpty()) {
                 continue;
@@ -261,7 +293,7 @@ public:
         static const QRegularExpression directive = pattern(
             R"(#\s*(?:(?:(?:ruff|flake8)\s*:\s*)?noqa\b(?:\s*:\s*[a-z]+\d*(?:\s*,\s*[a-z]+\d*)*)?|(?:type|pyright)\s*:\s*ignore\b(?:\s*\[[^\]#]*\])?))");
         for (; line_ < start + count && !rest_.isEmpty(); ++line_) {
-            const QStringView line = takeLine();
+            const QStringView line = takeLine(rest_);
             const bool changed = line_ >= start;
             const TestHintCandidates candidates{
                 changed && testFile_ ? line.indexOf(u"__test__") : -1,
@@ -287,13 +319,6 @@ private:
             return {};
         }
         return ascii ? spelling.toString() : spelling.toString().normalized(QString::NormalizationForm_KC);
-    }
-
-    QStringView takeLine() {
-        const qsizetype end = rest_.indexOf(u'\n');
-        const QStringView line = end < 0 ? rest_ : rest_.first(end);
-        rest_ = end < 0 ? QStringView{} : rest_.sliced(end + 1);
-        return line;
     }
 
     QStringView statementStart(QStringView line) {
@@ -408,9 +433,7 @@ QList<ReviewHint> textHints(const QString& path, const QString& before, const QS
     if (isPackageList(path)) {
         hints.append({ReviewHint::Kind::Dependencies, first, tr("Changes which packages are installed.")});
     } else if (settings && !changes.isEmpty()) {
-        const auto line = file == u"package.json" ? packageDependencyLine(before, after, changes)
-                                                 : firstDependencyLine(before.split(u'\n'), after.split(u'\n'), changes);
-        if (line) {
+        if (const auto line = firstDependencyLine(file, before, after, changes)) {
             hints.append({ReviewHint::Kind::Dependencies, *line, tr("Changes which packages are installed.")});
         }
     }
