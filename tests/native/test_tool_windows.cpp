@@ -60,6 +60,16 @@ bool hasMnemonics() {
     return !QKeySequence::mnemonic("&E").isEmpty();
 }
 
+bool triggerCommand(const QMainWindow& window, const QString& text) {
+    for (QAction* action : window.findChildren<QAction*>()) {
+        if (action->text().remove(u'&') == text) {
+            action->trigger();
+            return true;
+        }
+    }
+    return false;
+}
+
 void closeMenu(je::MainMenuBar* menu) {
     while (QWidget* popup = QApplication::activePopupWidget()) {
         popup->close();
@@ -351,12 +361,7 @@ private slots:
             auto* panel = dock->widget();
             dock->setFloating(true);
             QVERIFY(dock->isFloating());
-            for (QAction* action : window.findChildren<QAction*>()) {
-                if (action->text().remove(u'&') == "Open as Editor Tab") {
-                    action->trigger();
-                    break;
-                }
-            }
+            QVERIFY(triggerCommand(window, "Open as Editor Tab"));
             QCOMPARE(tabs->currentWidget(), panel);
             QCOMPARE(panel->window(), &window);
             QVERIFY(window.close());
@@ -412,6 +417,58 @@ private slots:
         reopened.show();
         auto* dock = reopened.findChild<QDockWidget*>("AgentsDock");
         QVERIFY(dock && dock->isVisible() && dock->isFloating());
+    }
+
+    void aLayoutResetReopensClosedAgentsOnTheDefaultSide() {
+        {
+            je::MainWindow window;
+            window.startWith(project_.path());
+            window.show();
+            auto* dock = window.findChild<QDockWidget*>("AgentsDock");
+            QVERIFY(dock);
+            dock->setFloating(true);
+            dock->hide();
+            QVERIFY(window.close());
+        }
+        je::MainWindow window;
+        window.startWith(project_.path());
+        window.show();
+        QVERIFY(!window.findChild<QDockWidget*>("AgentsDock"));
+        QVERIFY(triggerCommand(window, "Restore Default Layout"));
+        auto* dock = window.findChild<QDockWidget*>("AgentsDock");
+        QVERIFY(dock && dock->isVisible() && !dock->isFloating());
+        QCOMPARE(window.dockWidgetArea(dock), Qt::RightDockWidgetArea);
+    }
+
+    void anOlderLayoutRestoresOnlyVisibleAgentsAsFloating_data() {
+        QTest::addColumn<bool>("inEditor");
+        QTest::newRow("in an editor tab") << true;
+        QTest::newRow("in a floating tool window") << false;
+    }
+
+    void anOlderLayoutRestoresOnlyVisibleAgentsAsFloating() {
+        QFETCH(bool, inEditor);
+        {
+            QMainWindow old;
+            auto* dock = new QDockWidget(&old);
+            dock->setObjectName("AgentsDock");
+            old.addDockWidget(Qt::BottomDockWidgetArea, dock);
+            old.show();
+            dock->setFloating(true);
+            dock->setVisible(!inEditor);
+            // 舊版的編輯器分頁仍算開啟，只有空的停駐窗藏起來。
+            // Older versions counted the editor tab as open while hiding the empty dock.
+            auto settings = je::openSettings();
+            settings->setValue(je::settings_keys::kAgentsOpen, true);
+            settings->setValue(je::settings_keys::kWindowState, old.saveState());
+        }
+        je::MainWindow window;
+        window.startWith(project_.path());
+        window.show();
+        auto* dock = window.findChild<QDockWidget*>("AgentsDock");
+        QVERIFY(dock && dock->isVisible());
+        QCOMPARE(dock->isFloating(), !inEditor);
+        QCOMPARE(window.dockWidgetArea(dock), Qt::BottomDockWidgetArea);
     }
 
     void aWidePageDoesNotStretchTheWindow() {
