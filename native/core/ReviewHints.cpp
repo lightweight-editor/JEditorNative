@@ -129,9 +129,24 @@ public:
     }
 
 private:
+    static QString settingPath(QStringView path) {
+        QString result;
+        for (QStringView part : path.tokenize(u'.')) {
+            part = part.trimmed();
+            if (part.size() >= 2 && (part.front() == u'"' || part.front() == u'\'') && part.front() == part.back()) {
+                part = part.sliced(1, part.size() - 2);
+            }
+            if (!result.isEmpty()) {
+                result += u'.';
+            }
+            result += part;
+        }
+        return result;
+    }
+
     bool isDependency(QStringView line) {
         static const QRegularExpression section(QStringLiteral(R"(^\[+([^\]]+)\]+\s*([#;].*)?$)"));
-        static const QRegularExpression name(QStringLiteral(R"(^(['"]?)([A-Za-z0-9_.-]+)\1\s*[:=])"));
+        static const QRegularExpression name(QStringLiteral(R"j(^((?:"[^"]*"|'[^']*'|[A-Za-z0-9_. \t-])+)[:=])j"));
         static const QRegularExpression settings = pattern(R"(^project\.(dependencies|requires-python)$|^(project\.optional-dependencies|dependency-groups|build-system)\.|^tool\.(poetry|pdm|uv|hatch)\b.*(dependencies|sources|index)|(install|extras|python)_requires$|^options\.extras_require\.)");
         const QStringView text = line.trimmed();
         if (text.isEmpty() || text.startsWith(u'#') || (setup_ && text.startsWith(u';'))) {
@@ -142,12 +157,12 @@ private:
             return dependency_;
         }
         if (const auto header = section.matchView(text); header.hasMatch()) {
-            prefix_ = header.captured(1).trimmed() + u'.';
+            prefix_ = settingPath(header.capturedView(1)) + u'.';
             optionIndent_ = -1;
             dependency_ = settings.match(prefix_).hasMatch();
         } else if (const auto key = name.matchView(text); key.hasMatch()) {
             optionIndent_ = indent;
-            dependency_ = settings.match(prefix_ + key.captured(2)).hasMatch();
+            dependency_ = settings.match(prefix_ + settingPath(key.capturedView(1))).hasMatch();
         }
         return dependency_;
     }
