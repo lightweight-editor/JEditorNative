@@ -473,6 +473,45 @@ private slots:
         QCOMPARE(hints.front().text, QStringLiteral("Test TestOrder::test_U is inside another function. Check its indentation."));
     }
 
+    void aMoveKeepsTheMoreSpecificIndentationHint_data() {
+        QTest::addColumn<bool>("separate");
+        QTest::addColumn<bool>("extraFile");
+        QTest::newRow("class renamed") << false << false;
+        QTest::newRow("class renamed alongside other additions") << false << true;
+        QTest::newRow("same class in two files") << true << false;
+        QTest::newRow("moved to another class and file") << true << true;
+    }
+
+    void aMoveKeepsTheMoreSpecificIndentationHint() {
+        QFETCH(bool, separate);
+        QFETCH(bool, extraFile);
+        const QString path = QStringLiteral("test_orders.py");
+        const auto changes = [&](const QString& before, const QString& after) {
+            return je::testChanges(path, path, before, after, changesOf(before, after));
+        };
+        const QString north = QStringLiteral("class TestNorth:\n    def helper(self): pass\n    def test_fee(self): pass\n");
+        const QString nested = QStringLiteral("class TestNorth:\n    def helper(self):\n        def test_fee(self): pass\n");
+        const QString south = QStringLiteral("class TestSouth:\n    def test_fee(self): pass\n");
+        const QString west = QStringLiteral("class TestWest:\n    def test_fee(self): pass\n");
+        QList<je::TestChanges> files;
+        if (separate) {
+            files = {changes(north, nested), changes(north, {}), changes({}, extraFile ? west : north)};
+        } else {
+            files = {changes(north + south, nested + west)};
+            if (extraFile) {
+                files.append(changes({}, QStringLiteral("def test_receipt(): pass\n")));
+            }
+        }
+        const auto hints = je::lostTestHints(files);
+        QCOMPARE(hints.size(), files.size());
+        QCOMPARE(hints.first().size(), 1);
+        QCOMPARE(hints.first().first().line, 2);
+        QCOMPARE(hints.first().first().text, QStringLiteral("Test TestNorth::test_fee is inside another function. Check its indentation."));
+        for (qsizetype i = 1; i < hints.size(); ++i) {
+            QVERIFY(hints.at(i).isEmpty());
+        }
+    }
+
     void localDefinitionsDoNotCountAsMovedTests_data() {
         QTest::addColumn<QString>("body");
         QTest::newRow("helper") << QStringLiteral("def helper():\n    def test_fee(): pass\n");
