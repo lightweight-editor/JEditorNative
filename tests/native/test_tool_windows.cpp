@@ -687,6 +687,26 @@ private slots:
         QTRY_VERIFY(scroll->viewport()->rect().contains(message->mapTo(scroll->viewport(), message->rect().center())));
     }
 
+    void wrappedPriceNotesLeaveRoomForTheUsageList() {
+        je::MainWindow window;
+        window.startWith(project_.path());
+        window.resize(1400, 900);
+        window.show();
+        auto* dock = window.findChild<QDockWidget*>("AgentsDock");
+        QVERIFY(dock);
+        window.addDockWidget(Qt::BottomDockWidgetArea, dock);
+        window.resizeDocks({dock}, {130}, Qt::Vertical);
+        QTest::qWait(kSettleMs);
+        auto* prices = dock->findChild<QLabel*>("usagePrices");
+        auto* list = dock->findChild<QWidget*>("usageList");
+        QVERIFY(prices && list);
+        // 模擬翻譯較長的價格說明 / Simulate a longer translation of the pricing note.
+        prices->setText(QStringLiteral("Model prices vary by provider. ").repeated(12));
+        QCoreApplication::processEvents();
+        QTRY_VERIFY(prices->height() >= prices->heightForWidth(prices->width()) &&
+                    list->height() >= list->minimumSizeHint().height());
+    }
+
     void aWidePageDoesNotStretchTheWindow() {
         QMainWindow window;
         window.setCentralWidget(new QWidget);
