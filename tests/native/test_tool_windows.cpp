@@ -24,6 +24,8 @@
 #include <QMenu>
 #include <QPixmap>
 #include <QProcess>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QStackedWidget>
 #include <QStandardPaths>
 #include <QStatusBar>
@@ -636,6 +638,51 @@ private slots:
         QVERIFY(dock && dock->isVisible());
         QCOMPARE(dock->isFloating(), !inEditor);
         QCOMPARE(window.dockWidgetArea(dock), Qt::BottomDockWidgetArea);
+    }
+
+    void agentsFitBesideUsageWhenDockedAcrossTheBottom() {
+        je::MainWindow window;
+        window.startWith(project_.path());
+        window.resize(1400, 900);
+        window.show();
+        auto* dock = window.findChild<QDockWidget*>("AgentsDock");
+        QVERIFY(dock && dock->widget());
+        auto* panel = dock->widget();
+        auto* pages = panel->findChild<QTabWidget*>("agentPages");
+        auto* usage = panel->findChild<QWidget*>("agentUsage");
+        auto* message = panel->findChild<QLineEdit*>("agentMessage");
+        auto* button = panel->findChild<QToolButton*>("agentStart");
+        QVERIFY(pages && usage && message && button);
+        const auto bounds = [panel](QWidget* part) { return QRect(part->mapTo(panel, QPoint()), part->size()); };
+        window.addDockWidget(Qt::BottomDockWidgetArea, dock);
+        window.resizeDocks({dock}, {220}, Qt::Vertical);
+        QCoreApplication::processEvents();
+        QVERIFY(message->height() >= message->minimumSizeHint().height());
+        QVERIFY(button->height() >= button->minimumSizeHint().height());
+        QVERIFY(bounds(pages).right() < bounds(usage).left());
+
+        window.addDockWidget(Qt::RightDockWidgetArea, dock);
+        window.resizeDocks({dock}, {360}, Qt::Horizontal);
+        QTRY_VERIFY(bounds(pages).bottom() < bounds(usage).top());
+        QVERIFY(!dock->isFloating());
+    }
+
+    void shortAgentsDocksCanScrollToTheMessageField() {
+        je::MainWindow window;
+        window.startWith(project_.path());
+        window.resize(1400, 900);
+        window.show();
+        auto* dock = window.findChild<QDockWidget*>("AgentsDock");
+        QVERIFY(dock && dock->widget());
+        window.addDockWidget(Qt::BottomDockWidgetArea, dock);
+        window.resizeDocks({dock}, {130}, Qt::Vertical);
+        QCoreApplication::processEvents();
+        auto* message = dock->findChild<QLineEdit*>("agentMessage");
+        QVERIFY(message && message->height() >= message->minimumSizeHint().height());
+        auto* scroll = dock->findChild<QScrollArea*>();
+        QVERIFY(scroll && scroll->verticalScrollBar()->maximum() > 0);
+        scroll->ensureWidgetVisible(message, 0, 0);
+        QTRY_VERIFY(scroll->viewport()->rect().contains(message->mapTo(scroll->viewport(), message->rect().center())));
     }
 
     void aWidePageDoesNotStretchTheWindow() {
