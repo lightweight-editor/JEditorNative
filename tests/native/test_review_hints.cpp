@@ -299,7 +299,9 @@ private slots:
         // 同名的還在另一個類別，不見的是這一個 / The same name lives on in another class; this one is gone.
         QCOMPARE(lost(QString(before).replace(QStringLiteral("class TestB:\n    def test_one(self):\n        pass\n\n\n"), QString())), QStringList{"TestB::test_one@8"});
         // 類別改名、測試換位置都不算 / A renamed class or a test in another place is not a loss.
-        QCOMPARE(lost(QString(before).replace(QStringLiteral("TestA"), QStringLiteral("TestAll"))), QStringList());
+        const QString renamed = QString(before).replace(QStringLiteral("TestA"), QStringLiteral("TestAll"));
+        const auto moved = je::testChanges("tests/a.py", "tests/a.py", before, renamed, changesOf(before, renamed));
+        QVERIFY(je::lostTestHints({moved}).first().isEmpty());
         QCOMPARE(lost(QStringLiteral("def test_three():\n    pass\n\n\n") + QString(before).remove(QStringLiteral("\n\ndef test_three():\n    pass\n"))), QStringList());
         QCOMPARE(lost(QString(before).replace(QStringLiteral("def test_three"), QStringLiteral("async def test_three"))), QStringList());
     }
@@ -319,11 +321,10 @@ private slots:
         QVERIFY(delta.gained.isEmpty());
         const QString renamed = QString(before).replace(QStringLiteral("Test北區"), QStringLiteral("Test西區"));
         const auto moved = je::testChanges(path, path, before, renamed, changesOf(before, renamed));
-        QVERIFY(moved.lost.isEmpty());
-        QVERIFY(moved.gained.isEmpty());
-        auto restored = je::testChanges(path, path, after, before, changesOf(after, before));
-        QCOMPARE(restored.gained, QStringList{QStringLiteral("test_免運")});
-        QVERIFY(je::lostTestHints(delta.lost, restored.gained).isEmpty());
+        QVERIFY(je::lostTestHints({moved}).first().isEmpty());
+        const auto restored = je::testChanges(path, path, after, before, changesOf(after, before));
+        QCOMPARE(restored.gained, QStringList{QStringLiteral("Test北區::Test門市::test_免運")});
+        QVERIFY(je::lostTestHints({delta, restored}).first().isEmpty());
     }
 
     void repeatedDeclarationsDoNotReplaceAnotherTest() {
@@ -393,14 +394,14 @@ private slots:
 
         const QString other = QStringLiteral("tests/test_receipt.py");
         const QString receipt = QStringLiteral("def test_收據():\n    assert True\n");
-        auto added = je::testChanges(other, other, {}, receipt, changesOf({}, receipt)).gained;
-        QCOMPARE(added, QStringList{QStringLiteral("test_收據")});
-        const auto hints = je::lostTestHints(delta.lost, added);
+        const auto added = je::testChanges(other, other, {}, receipt, changesOf({}, receipt));
+        QCOMPARE(added.gained, QStringList{QStringLiteral("test_收據")});
+        const auto hints = je::lostTestHints({delta, added}).first();
         QCOMPARE(hints.size(), 1);
         QVERIFY(hints.front().text.contains(QStringLiteral("Test結帳::test_免運")));
         const QString moved = QStringLiteral("def test_免運():\n    assert 50 >= 50\n");
-        auto relocated = je::testChanges(other, other, {}, moved, changesOf({}, moved)).gained;
-        QVERIFY(je::lostTestHints(delta.lost, relocated).isEmpty());
+        const auto relocated = je::testChanges(other, other, {}, moved, changesOf({}, moved));
+        QVERIFY(je::lostTestHints({delta, relocated}).first().isEmpty());
     }
 
     void reviewUsesPythonIdentifierSpelling() {
@@ -448,16 +449,17 @@ private slots:
         const auto before = head + QStringLiteral("def test_limit(): pass\n");
         const auto delta = je::testChanges(path, path, before, head + after, changesOf(before, head + after));
         QCOMPARE(delta.lost.size(), 1);
-        QStringList gained;
-        const auto hints = je::lostTestHints(delta.lost, gained);
+        const auto hints = je::lostTestHints({delta}).first();
         QCOMPARE(hints.size(), 1);
         QCOMPARE(hints.first().kind, Kind::RemovedTest);
         QCOMPARE(hints.first().line, 2);
         QCOMPARE(hints.first().text, nested ? QStringLiteral("Test test_limit is inside another function. Check its indentation.")
                                            : QStringLiteral("The test test_limit was removed or renamed."));
-        gained.append(QStringLiteral("test_limit"));
-        QVERIFY(je::lostTestHints(delta.lost, gained).isEmpty());
-        QVERIFY(gained.isEmpty());
+        je::TestChanges destination;
+        destination.gained.append(QStringLiteral("test_limit"));
+        const auto moved = je::lostTestHints({delta, delta, destination});
+        QVERIFY(moved.first().isEmpty());
+        QCOMPARE(moved.at(1), hints);
     }
 
     void showTheQualifiedNameOfANestedMethod() {
@@ -466,8 +468,7 @@ private slots:
         const auto before = head + QStringLiteral("    def test_U(self): pass\n");
         const auto after = head + QStringLiteral("        def test_𝔘(self): pass\n");
         const auto delta = je::testChanges(path, path, before, after, changesOf(before, after));
-        QStringList gained;
-        const auto hints = je::lostTestHints(delta.lost, gained);
+        const auto hints = je::lostTestHints({delta}).first();
         QCOMPARE(hints.size(), 1);
         QCOMPARE(hints.front().text, QStringLiteral("Test TestOrder::test_U is inside another function. Check its indentation."));
     }
@@ -492,7 +493,9 @@ private slots:
         const auto after = body + QStringLiteral("def test_other(): pass\n");
         auto added = je::testChanges(path, path, {}, after, changesOf({}, after));
         QCOMPARE(added.gained, QStringList{QStringLiteral("test_other")});
-        const auto hints = je::lostTestHints({{QStringLiteral("test_fee"), 2}}, added.gained);
+        je::TestChanges source;
+        source.lost.append({QStringLiteral("test_fee"), 2});
+        const auto hints = je::lostTestHints({source, added}).first();
         QCOMPARE(hints.size(), 1);
         QCOMPARE(hints.first().kind, Kind::RemovedTest);
         QCOMPARE(hints.first().line, 2);
@@ -582,6 +585,53 @@ private slots:
         QVERIFY(hints.first().text.contains(QStringLiteral("3")) && hints.first().text.contains(QStringLiteral("5")));
         QCOMPARE(je::coverageHints(marks, {{0, 0, 0, 1}, {5, 1, 5, 1}, {6, 0, 6, 1}}).size(), 2);
         QCOMPARE(je::coverageHints({}, {{0, 0, 0, 3}}).size(), 0);
+    }
+
+    void classRenamesPreferTheSameFileAfterExactMoves() {
+        const QString path = QStringLiteral("test_stores.py");
+        const QString north = QStringLiteral("class TestNorth:\n    def test_fee(self): pass\n");
+        const QString south = QStringLiteral("class TestSouth:\n    def test_fee(self): pass\n");
+        const QString west = QStringLiteral("class TestWest:\n    def test_fee(self): pass\n");
+        const auto first = je::testChanges(path, path, north, {}, changesOf(north, {}));
+        const auto renamed = je::testChanges(path, path, south, west, changesOf(south, west));
+        const auto local = je::lostTestHints({first, renamed});
+        QCOMPARE(local.at(0).size(), 1);
+        QVERIFY(local.at(0).first().text.contains(QStringLiteral("TestNorth::test_fee")));
+        QVERIFY(local.at(1).isEmpty());
+
+        const auto moved = je::testChanges(path, path, south, north, changesOf(south, north));
+        const auto exact = je::lostTestHints({first, moved});
+        QVERIFY(exact.at(0).isEmpty());
+        QCOMPARE(exact.at(1).size(), 1);
+        QVERIFY(exact.at(1).first().text.contains(QStringLiteral("TestSouth::test_fee")));
+
+        const auto added = je::testChanges(path, path, {}, west, changesOf({}, west));
+        const auto removed = je::testChanges(path, path, west, {}, changesOf(west, {}));
+        const auto simultaneous = je::lostTestHints({first, added, removed, renamed});
+        QCOMPARE(simultaneous.at(0), local.at(0));
+        QVERIFY(simultaneous.at(1).isEmpty());
+        QVERIFY(simultaneous.at(2).isEmpty());
+        QVERIFY(simultaneous.at(3).isEmpty());
+    }
+
+    void aMoveBeyondTheHintLimitStillCountsOnlyOnce() {
+        constexpr int kHintLimit = 50;
+        je::TestChanges many;
+        for (int line = 0; line < kHintLimit; ++line) {
+            many.lost.append({QStringLiteral("test_%1").arg(line), line});
+        }
+        many.lost.append({QStringLiteral("TestFirst::test_fee"), kHintLimit});
+        je::TestChanges other;
+        other.lost.append({QStringLiteral("TestSecond::test_fee"), 7});
+        je::TestChanges destination;
+        destination.gained.append(QStringLiteral("TestNew::test_fee"));
+        const auto hints = je::lostTestHints({many, other, destination});
+        QCOMPARE(hints.size(), 3);
+        QCOMPARE(hints.at(0).size(), kHintLimit);
+        QCOMPARE(hints.at(0).last().line, kHintLimit - 1);
+        QCOMPARE(hints.at(1).size(), 1);
+        QCOMPARE(hints.at(1).first().line, 7);
+        QVERIFY(hints.at(2).isEmpty());
     }
 
     void movedMethodsKeepTheirClassAcrossFiles_data() {

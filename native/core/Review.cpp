@@ -19,6 +19,7 @@
 #include <QtConcurrentRun>
 
 #include <algorithm>
+#include <utility>
 
 namespace je {
 
@@ -248,8 +249,8 @@ void addHunks(const CheckpointStore& store, Review& review, const QList<ReviewCo
     const QHash<QByteArray, QByteArray> contents = readBlobs(store, blobs, kMaxTextBytes);
     qint64 left = kMaxAllTextBytes;
     qsizetype previewUnits = kExtraPreviewUnits;
-    QStringList gained;
-    QHash<QString, QList<TestChanges::Lost>> lost;
+    QList<TestChanges> tests;
+    tests.reserve(review.files.size());
     for (ReviewFile& file : review.files) {
         const TreeChange& change = file.change;
         const bool known = (change.oldBlob.isEmpty() || contents.contains(change.oldBlob)) && (change.newBlob.isEmpty() || contents.contains(change.newBlob));
@@ -261,10 +262,9 @@ void addHunks(const CheckpointStore& store, Review& review, const QList<ReviewCo
             texts = {reviewText(before), reviewText(after), true};
             file.hunks = reviewHunks(change.path, texts.before, texts.after);
         }
-        file.hints = textHints(change.path, texts.before, texts.after, ranges(file));
-        const TestChanges tests = testChanges(change.oldPath, change.path, texts.before, texts.after, ranges(file));
-        gained += tests.gained;
-        lost.insert(change.path, tests.lost);
+        const auto changes = ranges(file);
+        file.hints = textHints(change.path, texts.before, texts.after, changes);
+        tests.append(testChanges(change.oldPath, change.path, texts.before, texts.after, changes));
         if (file.hunks.isEmpty()) {
             file.whole = true;
             file.hunks = {wholeFile(change)};
@@ -275,8 +275,9 @@ void addHunks(const CheckpointStore& store, Review& review, const QList<ReviewCo
         recheck(review, file, texts, comments);
         keepPreview(review, file, texts, previewUnits);
     }
-    for (ReviewFile& file : review.files) {
-        file.hints += lostTestHints(lost.value(file.change.path), gained);
+    const auto removed = lostTestHints(std::move(tests));
+    for (qsizetype i = 0; i < removed.size(); ++i) {
+        review.files[i].hints += removed.at(i);
     }
 }
 

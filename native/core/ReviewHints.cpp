@@ -226,17 +226,6 @@ struct FoundTest {
     int line = 0;
 };
 
-void keepLastDefinitions(QList<FoundTest>& tests) {
-    QHash<QString, int> lastLine;
-    lastLine.reserve(tests.size());
-    for (const auto& test : std::as_const(tests)) {
-        lastLine.insert(test.name, test.line);
-    }
-    if (lastLine.size() != tests.size()) {
-        tests.removeIf([&](const FoundTest& test) { return lastLine.value(test.name) != test.line; });
-    }
-}
-
 struct ClassScope {
     qsizetype indent;
     qsizetype parentLength;
@@ -313,7 +302,6 @@ public:
                 }
             }
         }
-        keepLastDefinitions(result);
         return result;
     }
 
@@ -474,23 +462,24 @@ QList<ReviewHint> textHints(const QString& path, const QString& before, const QS
 TestChanges testChanges(const QString& oldPath, const QString& path, const QString& before, const QString& after, const QList<DiffHunk>& changes) {
     TestChanges result;
     const bool testFile = isTestFile(path);
-    const QList<FoundTest> testsBefore = isTestFile(oldPath) ? PythonScanner(before, true).tests() : QList<FoundTest>();
-    QHash<int, QString> localTests;
-    const QList<FoundTest> testsAfter = testFile ? PythonScanner(after, true).tests(testsBefore.isEmpty() ? nullptr : &localTests) : QList<FoundTest>();
-    QHash<QString, int> left;
-    QSet<QString> kept;
-    for (const FoundTest& test : testsBefore) {
-        ++left[test.function];
+    const auto testsBefore = isTestFile(oldPath) ? PythonScanner(before, true).tests() : QList<FoundTest>();
+    QHash<QString, int> lastLine;
+    lastLine.reserve(testsBefore.size());
+    for (const auto& test : testsBefore) {
+        lastLine.insert(test.name, test.line);
     }
-    for (const FoundTest& test : testsAfter) {
-        kept.insert(test.name);
-        if (--left[test.function] < 0) {
-            result.gained.append(test.function);
+    QHash<int, QString> localTests;
+    QSet<QString> current;
+    if (testFile) {
+        for (const auto& test : PythonScanner(after, true).tests(testsBefore.isEmpty() ? nullptr : &localTests)) {
+            if (!lastLine.contains(test.name) && !current.contains(test.name)) {
+                result.gained.append(test.name);
+            }
+            current.insert(test.name);
         }
     }
-    for (const FoundTest& test : testsBefore) {
-        if (left.value(test.function) > 0 && !kept.contains(test.name)) {
-            --left[test.function];
+    for (const auto& test : testsBefore) {
+        if (lastLine.value(test.name) == test.line && !current.contains(test.name)) {
             const int line = lostTestLine(changes, test.line, testFile);
             result.lost.append({test.name, line, localTests.value(line) == test.function});
         }
@@ -498,16 +487,83 @@ TestChanges testChanges(const QString& oldPath, const QString& path, const QStri
     return result;
 }
 
-QList<ReviewHint> lostTestHints(const QList<TestChanges::Lost>& lost, QStringList& gained) {
-    QList<ReviewHint> hints;
-    for (const TestChanges::Lost& test : lost) {
-        if (!gained.removeOne(test.name.section(QStringLiteral("::"), -1)) && hints.size() < kMaxLostTests) {
+namespace {
+
+bool takeTest(QHash<QString, int>& counts, const QString& name) {
+    auto it = counts.find(name);
+    if (it == counts.end()) {
+        return false;
+    }
+    if (--it.value() == 0) {
+        counts.erase(it);
+    }
+    return true;
+}
+
+QString functionName(const QString& name) {
+    return name.sliced(name.lastIndexOf(u':') + 1);
+}
+
+QHash<QString, int> matchQualifiedNames(QList<TestChanges>& files) {
+    QHash<QString, int> qualified;
+    for (const auto& file : std::as_const(files)) {
+        for (const auto& name : file.gained) {
+            ++qualified[name];
+        }
+    }
+    for (auto& file : files) {
+        file.lost.removeIf([&](const TestChanges::Lost& test) { return takeTest(qualified, test.name); });
+    }
+    return qualified;
+}
+
+void matchClassRenames(QList<TestChanges>& files, QHash<QString, int>& remaining) {
+    for (auto& file : files) {
+        if (remaining.isEmpty()) {
+            break;
+        }
+        if (file.lost.isEmpty() || file.gained.isEmpty()) {
+            continue;
+        }
+        QMultiHash<QString, QString> local;
+        for (const auto& name : std::as_const(file.gained)) {
+            if (remaining.contains(name)) {
+                local.insert(functionName(name), name);
+            }
+        }
+        file.lost.removeIf([&](const TestChanges::Lost& test) {
+            const auto match = local.take(functionName(test.name));
+            return !match.isEmpty() && takeTest(remaining, match);
+        });
+    }
+}
+
+}  // namespace
+
+QList<QList<ReviewHint>> lostTestHints(QList<TestChanges> files) {
+    auto remaining = matchQualifiedNames(files);
+    matchClassRenames(files, remaining);
+    QHash<QString, int> functions;
+    for (auto it = remaining.cbegin(); it != remaining.cend(); ++it) {
+        functions[functionName(it.key())] += it.value();
+    }
+    QList<QList<ReviewHint>> result;
+    result.reserve(files.size());
+    for (auto& file : files) {
+        if (!functions.isEmpty()) {
+            file.lost.removeIf([&](const TestChanges::Lost& test) { return takeTest(functions, functionName(test.name)); });
+        }
+        auto& hints = result.emplaceBack();
+        for (const auto& test : std::as_const(file.lost)) {
+            if (hints.size() >= kMaxLostTests) {
+                break;
+            }
             const QString format = test.insideFunction ? tr("Test %1 is inside another function. Check its indentation.")
                                                        : tr("The test %1 was removed or renamed.");
             hints.append({ReviewHint::Kind::RemovedTest, test.line, format.arg(test.name)});
         }
     }
-    return hints;
+    return result;
 }
 
 QList<ReviewHint> problemHints(const QList<Diagnostic>& problems, const QString& before, const QString& after, const QList<DiffHunk>& changes) {

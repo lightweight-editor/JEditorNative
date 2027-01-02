@@ -853,7 +853,10 @@ including methods of classes defined inside a function. Neither can account for 
 Only a new statement at the same or lower indentation ends the enclosing function or class. Comments, blank lines,
 open brackets and explicit line continuations preserve the scope. Each open class contributes its name to a single
 prefix. Its indentation and the length of the parent prefix let a dedent restore the enclosing path.
-Within a file, the full path distinguishes methods with the same name. A move still matches by function name.
+Within a file, the full path distinguishes methods with the same name. Each file contributes unmatched
+qualified names to the review. `lostTestHints` matches exact names across all files first. Among the remaining
+tests with the same function name, a class rename in the same file takes priority over a move to another file.
+Each added test cancels at most one removal. Warnings stay in source order within each file.
 The scanner compares class and function names using [Python’s NFKC normalization](https://docs.python.org/3/reference/lexical_analysis.html#non-ascii-characters-in-names).
 When a file defines the same qualified name more than once, only its last declaration counts. A repeated
 definition cannot take the place of a removed method in another class.

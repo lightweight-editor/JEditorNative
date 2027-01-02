@@ -48,11 +48,12 @@ struct TestChanges {
         bool insideFunction = false;
     };
     QList<Lost> lost;
-    QStringList gained;  ///< 只有函式名稱 / Function names only.
+    QStringList gained;  ///< 含外層類別的名稱 / Names qualified by their enclosing classes.
 };
 TestChanges testChanges(const QString& oldPath, const QString& path, const QString& before, const QString& after, const QList<DiffHunk>& changes);
-/// 從 gained 用掉同名的；真的不見的才有提示 / Takes a test of the same name out of gained; only one that is really gone gets a hint.
-QList<ReviewHint> lostTestHints(const QList<TestChanges::Lost>& lost, QStringList& gained);
+/// 先按完整名稱配對搬移，再比對函式名稱。提示順序與輸入的檔案一致。
+/// Match moves by qualified name before allowing class renames. Return hints in input file order.
+QList<QList<ReviewHint>> lostTestHints(QList<TestChanges> files);
 
 /// 這次寫的行裡的問題。只是移動或改縮排的行不算，因為問題原本就在。
 /// 不去分析修改前的檔案：語言伺服器找不到磁碟上沒有的檔案的相對匯入，比出來的「新問題」會是假的。
