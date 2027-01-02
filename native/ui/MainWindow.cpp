@@ -1425,16 +1425,18 @@ void MainWindow::restoreLayout(bool openingProject) {
     // on show with stale dock entries from before the project's changes.
     const bool restored = restoreState(state);
     if (!restoreGeometry(settings->value(settings_keys::kWindowGeometry).toByteArray())) {
-        // 第一次啟動：佔螢幕可用區域的大部分並置中 / First start: most of the available screen, centred.
+        // 第一次啟動或舊尺寸不再適用時置中 / Centre the window on first use or if the old geometry no longer fits.
         if (const QScreen* screen = QGuiApplication::primaryScreen()) {
             const QRect available = screen->availableGeometry();
             const QSize size(static_cast<int>(available.width() * kFirstRunScreenShare),
                              static_cast<int>(available.height() * kFirstRunScreenShare));
             setGeometry(QStyle::alignedRect(Qt::LeftToRight, Qt::AlignCenter, size, available));
-            // 工具面板跟著視窗大小走，小螢幕與高縮放下編輯區才不會被擠掉
-            // Tool panels follow the window size, so the editor keeps its room on small or scaled screens.
-            resizeDocks({projectDock_}, {static_cast<int>(size.width() * kFirstRunProjectShare)}, Qt::Horizontal);
-            resizeDocks({toolWindows_->homeOf(run_)}, {static_cast<int>(size.height() * kFirstRunBottomShare)}, Qt::Vertical);
+            // 視窗尺寸失效時，工具版面仍可能有效。「專案」的預設寬度會連帶改變同組的「代理」。
+            // A saved layout can outlive the window geometry. Resizing Project also resizes Agents in the same tab group.
+            if (!restored) {
+                resizeDocks({projectDock_}, {static_cast<int>(size.width() * kFirstRunProjectShare)}, Qt::Horizontal);
+                resizeDocks({toolWindows_->homeOf(run_)}, {static_cast<int>(size.height() * kFirstRunBottomShare)}, Qt::Vertical);
+            }
         }
     }
     if (openingProject && restored && !isVisible() && (isMaximized() || isFullScreen()) && screen()) {
