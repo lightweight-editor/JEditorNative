@@ -66,6 +66,15 @@ private slots:
         row("pyproject removed", "pyproject.toml", project, "[project]\nname = 'x'\nversion = '1'\ndependencies = [\n]\n\n[tool.ruff]\nline-length = 100\n", {Kind::Dependencies}, 4);
         row("poetry group", "pyproject.toml", "[tool.poetry.group.dev.dependencies]\na = '1'\n", "[tool.poetry.group.dev.dependencies]\na = '2'\n", {Kind::Dependencies}, 1);
         row("setup.cfg", "setup.cfg", "[options]\ninstall_requires =\n    a\n", "[options]\ninstall_requires =\n    a\n    b\n", {Kind::Dependencies}, 3);
+        row("pinned requirement", "setup.cfg", "[options]\ninstall_requires =\n    a==1\n", "[options]\ninstall_requires =\n    a==2\n", {Kind::Dependencies}, 2);
+        row("colon separator", "setup.cfg", "[options]\npython_requires: >=3.10\n", "[options]\npython_requires: >=3.11\n", {Kind::Dependencies}, 1);
+        row("unrelated option", "setup.cfg", "[options]\ninstall_requires = a\nzip_safe: true\n", "[options]\ninstall_requires = a\nzip_safe: false\n", {});
+        row("indented key", "pyproject.toml", "[project]\n  dependencies = ['a']\n", "[project]\n  dependencies = ['b']\n", {Kind::Dependencies}, 1);
+        row("quoted key", "pyproject.toml", "[project]\n\"requires-python\" = '>=3.10'\n", "[project]\n\"requires-python\" = '>=3.11'\n", {Kind::Dependencies}, 1);
+        row("after dependencies", "pyproject.toml", "[project]\ndependencies = []\n  name = 'a'\n", "[project]\ndependencies = []\n  name = 'b'\n", {});
+        row("comment in a list", "pyproject.toml", "[project]\ndependencies = [\n  # note\n  'a'\n]\n", "[project]\ndependencies = [\n  # edited\n  'a'\n]\n", {});
+        row("later hunk", "pyproject.toml", "[project]\nname = 'a'\nversion = '1'\n  dependencies = [\n    'x'\n  ]\n",
+            "[project]\nname = 'b'\nversion = '1'\n  dependencies = [\n    'y'\n  ]\n", {Kind::Dependencies}, 4);
         row("package.json", "web/package.json", "{\n  \"scripts\": {\n    \"a\": \"1\"\n  },\n  \"devDependencies\": {\n    \"b\": \"1\"\n  }\n}\n",
             "{\n  \"scripts\": {\n    \"a\": \"1\"\n  },\n  \"devDependencies\": {\n    \"b\": \"2\"\n  }\n}\n", {Kind::Dependencies}, 5);
         row("package.json scripts", "web/package.json", "{\n  \"scripts\": {\n    \"a\": \"1\"\n  },\n  \"devDependencies\": {\n    \"b\": \"1\"\n  }\n}\n",
@@ -78,13 +87,14 @@ private slots:
         QFETCH(QString, after);
         QFETCH(int, line);
         const QList<je::ReviewHint> hints = textHints(path, before, after);
-        QList<int> kinds;
-        for (const je::ReviewHint& hint : hints) {
-            kinds.append(static_cast<int>(hint.kind));
+        QFETCH(QList<int>, kinds);
+        QCOMPARE(hints.size(), kinds.size());
+        for (qsizetype i = 0; i < hints.size(); ++i) {
+            const auto& hint = hints.at(i);
+            QCOMPARE(static_cast<int>(hint.kind), kinds.at(i));
             QCOMPARE(hint.line, line);
             QVERIFY(!hint.text.isEmpty());
         }
-        QTEST(kinds, "kinds");
     }
 
     void packageDependencyChanges_data() {
