@@ -506,6 +506,21 @@ bool takeTest(TestCounts& counts, QStringView name) {
     return true;
 }
 
+void matchNames(QList<TestChanges>& files, TestCounts& remaining, const auto& key) {
+    // 原處有同名的區域函式時，另一個同名測試更可能才是被搬走的那個。
+    // A local definition at the old line makes another test of the same name the likelier move.
+    for (bool nested : {false, true}) {
+        for (auto& file : files) {
+            if (remaining.isEmpty()) {
+                return;
+            }
+            file.lost.removeIf([&](const TestChanges::Lost& test) {
+                return test.insideFunction == nested && takeTest(remaining, key(test.name));
+            });
+        }
+    }
+}
+
 void matchClassRenames(QList<TestChanges>& files, TestCounts& remaining) {
     for (auto& file : files) {
         if (remaining.isEmpty()) {
@@ -520,10 +535,15 @@ void matchClassRenames(QList<TestChanges>& files, TestCounts& remaining) {
                 local.insert(functionName(name), name);
             }
         }
-        file.lost.removeIf([&](const TestChanges::Lost& test) {
-            const auto match = local.take(functionName(test.name));
-            return !match.isEmpty() && takeTest(remaining, match);
-        });
+        for (bool nested : {false, true}) {
+            file.lost.removeIf([&](const TestChanges::Lost& test) {
+                if (test.insideFunction != nested) {
+                    return false;
+                }
+                const auto match = local.take(functionName(test.name));
+                return !match.isEmpty() && takeTest(remaining, match);
+            });
+        }
     }
 }
 
@@ -548,9 +568,7 @@ TestCounts unmatchedFunctions(QList<TestChanges>& files) {
     if (changedFiles == 1 || remaining.isEmpty()) {
         return remaining;
     }
-    for (auto& file : files) {
-        file.lost.removeIf([&](const TestChanges::Lost& test) { return takeTest(remaining, test.name); });
-    }
+    matchNames(files, remaining, [](QStringView name) { return name; });
     matchClassRenames(files, remaining);
     TestCounts functions;
     for (auto it = remaining.cbegin(); it != remaining.cend(); ++it) {
@@ -566,14 +584,12 @@ QList<QList<ReviewHint>> lostTestHints(QList<TestChanges> files) {
         return QList<QList<ReviewHint>>(files.size());
     }
     auto functions = unmatchedFunctions(files);
+    matchNames(files, functions, functionName);
     QList<QList<ReviewHint>> result;
     result.reserve(files.size());
-    for (auto& file : files) {
-        if (!functions.isEmpty()) {
-            file.lost.removeIf([&](const TestChanges::Lost& test) { return takeTest(functions, functionName(test.name)); });
-        }
+    for (const auto& file : std::as_const(files)) {
         auto& hints = result.emplaceBack();
-        for (const auto& test : std::as_const(file.lost)) {
+        for (const auto& test : file.lost) {
             if (hints.size() >= kMaxLostTests) {
                 break;
             }
